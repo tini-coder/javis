@@ -18,6 +18,7 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 "compare/models":"Model race — ten brains, one harness",
                 "compare/memory":"Memory race — one brain, five places to put facts",
                 settings:"Behaviour — how a turn runs",
+                roles:"Roles & access",
                 database:"Database — everything Tini stores (state.db)"};
 function render(){
   if (!D) return;
@@ -49,6 +50,7 @@ function render(){
     document.getElementById("view").innerHTML = VIEWS[view](D, sub);
     if (keepScroll) main.scrollTop = y;
   }
+  if (view === "roles") loadRoles();
   activeView = view; activeSub = sub;
   document.getElementById("model").textContent = `${D.provider} · ${D.model}`;
   document.getElementById("n-gw").textContent = (D.chat_log||[]).length;
@@ -78,6 +80,8 @@ async function restoreDock(){
   await loadThreadInto(sid, {setSession: true});
 }
 async function refresh(){
+  if (!AUTH){ await authState(); }
+  if (!AUTH || !AUTH.user) return;
   try {
     D = await (await fetch("/api/data")).json(); lastFetch = Date.now();
     render(); tickLive();

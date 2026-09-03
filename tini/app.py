@@ -153,6 +153,7 @@ class Tini:
             classify_message,
             todays_events,
         )
+        captured = {"usage": {"in": 0, "out": 0, "calls": 0}}
 
         def quick_reply(state: dict) -> str:
             prompt = QUICK_REPLY_PROMPT.format(calendar=state.get("calendar", ""),
@@ -160,9 +161,8 @@ class Tini:
             response = self.client.messages.create(
                 model=self.settings.small_model, max_tokens=600,
                 messages=[{"role": "user", "content": prompt}])
-            notify("llm", {"iteration": 1, "stop_reason": response.stop_reason,
-                           "usage": {"in": response.usage.input_tokens,
-                                     "out": response.usage.output_tokens}})
+            captured["usage"] = {"in": response.usage.input_tokens,
+                                  "out": response.usage.output_tokens, "calls": 1}
             return "".join(b.text for b in response.content if b.type == "text")
 
         graph = build_triage_graph(

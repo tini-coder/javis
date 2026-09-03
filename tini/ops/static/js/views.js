@@ -317,6 +317,7 @@ const CONNECTION_GROUP_MAP = {
   "Calendar & Productivity": "Productivity",
   "Memory & Storage": "Memory",
   "Search & Observability": "Tools",
+  "Analytics & Publishing": "Tools",
 };
 
 function connectionDisplayGroup(item){

@@ -120,7 +120,7 @@ def test_control_the_child_normally_can_read_it(tmp_path, monkeypatch):
 # Every spawn that runs pi, or runs code pi wrote. The `pi --help` probe in
 # _pi_supports_json is deliberately absent: it prints usage and exits without
 # executing anything the model chose.
-DELEGATE_SPAWNS = 7
+DELEGATE_SPAWNS = 8
 SPAWN_FILES = ["tini/tools/experimental.py",
                "tini/tools/workspace.py",
                "tini/ops/coding_eval.py"]

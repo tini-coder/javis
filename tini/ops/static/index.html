@@ -29,6 +29,7 @@
   <a href="#models" data-v="models">Models</a>
   <a href="#connections" data-v="connections">Connections</a>
   <a href="#settings" data-v="settings">Behaviour</a>
+  <a href="#roles" data-v="roles">Roles &amp; access</a>
 </nav>
 <div class="resizer" id="nav-resizer" title="Drag to resize sidebar"></div>
 <main>
@@ -60,6 +61,14 @@
 </aside>
 <button id="nav-reopen" title="Show sidebar">&#9776;</button>
 <button id="dock-reopen" title="Open chat">&lsaquo; Chat</button>
+<div id="auth-screen" style="display:none;position:fixed;inset:0;background:var(--bg);z-index:20;padding:12vh 24px">
+  <form id="auth-form" style="max-width:380px;margin:auto" onsubmit="submitAuth(event)">
+    <h1 id="auth-title">Sign in</h1><p id="auth-copy" class="meta"></p>
+    <label class="fld">Username<input id="auth-user" required autocomplete="username"></label>
+    <label class="fld">Password<input id="auth-pass" type="password" required autocomplete="current-password"></label>
+    <button class="save" id="auth-submit">Sign in</button><span id="auth-error" class="meta"></span>
+  </form>
+</div>
 <!-- Frontend is split into focused classic scripts sharing one global scope
      (no build step, no modules). Order matters only in that main.js runs the
      bootstrap and must load LAST. See static/README.md for the file map. -->
@@ -70,6 +79,7 @@
 <script src="/static/js/diagram.js"></script>
 <script src="/static/js/graph.js"></script>
 <script src="/static/js/views.js"></script>
+<script src="/static/js/auth.js"></script>
 <script src="/static/js/compare.js"></script>
 <script src="/static/js/dock.js"></script>
 <script src="/static/js/main.js"></script></body></html>

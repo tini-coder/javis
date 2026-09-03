@@ -40,7 +40,7 @@ from tini.integrations import (
     list_providers,
     test_integration,
 )
-from tini.ops import browser_agent, commands, compare_history
+from tini.ops import auth, browser_agent, commands, compare_history
 from tini.ops.arena import (
     compare_clear,
     compare_delete_run,
@@ -61,7 +61,7 @@ PORT = 9000
 STATIC = Path(__file__).resolve().parent / "static"
 
 
-def chat(message: str) -> dict:
+def chat(message: str, permissions: set[str] | None = None) -> dict:
     """One turn, one JSON result — the non-streaming door to the same room.
 
     The dashboard itself uses /api/chat/stream; this exists for scripts and for
@@ -77,11 +77,11 @@ def chat(message: str) -> dict:
         if kind == "done":
             final.update(ev)
 
-    chat_stream(message, collect_done)
+    chat_stream(message, collect_done, permissions=permissions)
     return final
 
 
-def chat_stream(message: str, emit) -> None:
+def chat_stream(message: str, emit, permissions: set[str] | None = None) -> None:
     """Run one turn, calling emit(kind, event) for every harness event AS it
     happens — gate decision, tool calls, and the reply text token by token —
     so the browser can show thinking stream in (like the CLI/voice do). Ends
@@ -105,9 +105,14 @@ def chat_stream(message: str, emit) -> None:
     with agent_lock:
         agent = get_agent()
         maybe_rotate_session(agent)
+        previous_permissions = agent.tools.permissions
+        agent.tools.permissions = permissions
         start = datetime.now(UTC)
-        result = agent.respond(message, observer=observer, source="dashboard", stream=True)
-        latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
+        try:
+            result = agent.respond(message, observer=observer, source="dashboard", stream=True)
+            latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
+        finally:
+            agent.tools.permissions = previous_permissions
 
     gate = next((e for e in events if e["kind"] == "gate"), None)
     cons = next((e for e in events if e["kind"] == "consolidation"), None)
@@ -261,7 +266,7 @@ def _get_notion_store():
     return _notion_store
 
 
-def collect() -> dict:
+def collect(permissions: set[str] | None = None) -> dict:
     """Everything the page shows, in one JSON blob."""
     settings = load_settings()
     info = settings_info()
@@ -498,7 +503,7 @@ def collect() -> dict:
         "settings": info,
         "providers": [asdict(view) for view in list_providers()],
         "connections": [asdict(view) for view in list_connections()],
-        "tools": tools_info(),
+        "tools": tools_info(permissions),
         "usage": usage_summary(home),
     }
 
@@ -565,7 +570,7 @@ def _tool_source(name: str, mcp_servers: list[str]) -> str:
     return "other"
 
 
-def tools_info() -> dict:
+def tools_info(permissions: set[str] | None = None) -> dict:
     """The agent's available tools + any configured MCP servers — so the Tools
     tab shows CAPABILITIES, not just the artifacts tool calls produced. Reflects
     the live agent's registry when one exists (exact), else builds a display-only
@@ -633,6 +638,9 @@ def tools_info() -> dict:
 
             tools += experimental_tools.make_tools(settings)
     for t in tools:
+        required = auth.permission_for_tool(t.name)
+        if permissions is not None and required and required not in permissions:
+            continue
         catalog.append({"name": t.name, "description": t.description,
                         "source": _tool_source(t.name, mcp["servers"])})
     catalog.sort(key=lambda c: (c["source"], c["name"]))
@@ -922,6 +930,38 @@ def events_since(cursor):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def _db_user(self):
+        settings = load_settings()
+        settings.ensure_home()
+        conn = connect(settings.home)
+        return conn, auth.current_user(conn, auth.cookie_session(self.headers))
+
+    def _send_json(self, payload: dict, status: int = 200, headers: dict[str, str] | None = None) -> None:
+        body = json.dumps(payload, default=str).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _guard(self):
+        conn, user = self._db_user()
+        if user is None:
+            status = 428 if auth.user_count(conn) == 0 else 401
+            self._send_json({"error": "setup_required" if status == 428 else "login_required"}, status)
+            conn.close()
+            return None
+        conn.close()
+        return user
+
+    def _require(self, user, permission: str) -> bool:
+        if auth.has(user, permission):
+            return True
+        self._send_json({"error": "permission_denied", "permission": permission}, 403)
+        return False
+
     def _send(self, body: bytes, ctype: str, *, no_cache: bool = False) -> None:
         self.send_response(200)
         self.send_header("Content-Type", ctype)
@@ -934,8 +974,31 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/api/auth":
+            conn, user = self._db_user()
+            self._send_json({"setup_required": auth.user_count(conn) == 0,
+                             "user": auth.public_user(user),
+                             "permissions": auth.PERMISSIONS})
+            conn.close()
+            return
+        user = self._guard() if self.path.startswith("/api/") else None
+        if self.path.startswith("/api/") and user is None:
+            return
+        get_permissions = {
+            "/api/compare/history": "settings.read", "/api/models": "settings.read",
+            "/api/events": "settings.read", "/api/reveal": "memory.read",
+            "/api/roles": "admin.roles", "/api/users": "admin.roles",
+        }
+        for path, permission in get_permissions.items():
+            if (self.path == path or self.path.startswith(path + "?")) and not self._require(user, permission):
+                return
         if self.path == "/api/data":
-            self._send(json.dumps(collect(), default=str).encode(), "application/json")
+            conn, user = self._db_user()
+            if not auth.has(user, "settings.read") and not auth.has(user, "chat.use"):
+                self._send_json({"error": "permission_denied", "permission": "settings.read"}, 403)
+            else:
+                self._send(json.dumps(collect(user["permissions"]), default=str).encode(), "application/json")
+            conn.close()
         elif self.path == "/api/compare/history":
             runs = compare_history.load_runs(load_settings().home)
             self._send(json.dumps(history_response(runs)).encode(), "application/json")
@@ -999,6 +1062,20 @@ class Handler(BaseHTTPRequestHandler):
 
             prov = parse_qs(urlparse(self.path).query).get("provider", [None])[0]
             self._send(json.dumps(list_models(prov)).encode(), "application/json")
+        elif self.path == "/api/roles":
+            conn, user = self._db_user()
+            if user is None or not auth.has(user, "admin.roles"):
+                self._send_json({"error": "permission_denied"}, 403)
+            else:
+                self._send_json({"roles": auth.roles(conn), "permissions": auth.PERMISSIONS})
+            conn.close()
+        elif self.path == "/api/users":
+            conn, user = self._db_user()
+            if user is None or not auth.has(user, "admin.roles"):
+                self._send_json({"error": "permission_denied"}, 403)
+            else:
+                self._send_json({"users": auth.users(conn), "roles": auth.roles(conn)})
+            conn.close()
         elif self.path.startswith("/api/events"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1028,6 +1105,67 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
+        if self.path == "/api/auth":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            conn, user = self._db_user()
+            action = payload.get("action")
+            if action == "setup":
+                result = auth.setup_admin(conn, payload.get("username", ""), payload.get("password", ""))
+                if result is None:
+                    self._send_json({"error": "first admin requires a username and a password of at least 12 characters"}, 400)
+                else:
+                    token, _ = auth.login(conn, payload["username"], payload["password"])
+                    self._send_json({"ok": True, "user": auth.public_user(result)}, headers={
+                        "Set-Cookie": f"{auth.SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/"})
+            elif action == "login":
+                token, result = auth.login(conn, payload.get("username", ""), payload.get("password", ""))
+                if result is None:
+                    self._send_json({"error": "invalid credentials"}, 401)
+                else:
+                    self._send_json({"ok": True, "user": auth.public_user(result)}, headers={
+                        "Set-Cookie": f"{auth.SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/"})
+            elif action == "logout":
+                auth.logout(auth.cookie_session(self.headers))
+                self._send_json({"ok": True}, headers={"Set-Cookie": f"{auth.SESSION_COOKIE}=; Max-Age=0; Path=/"})
+            else:
+                self._send_json({"error": "unknown auth action"}, 400)
+            conn.close()
+            return
+        user = self._guard()
+        if self.path.startswith("/api/") and user is None:
+            return
+        required = {
+            "/api/chat": "chat.use", "/api/chat/stream": "chat.use", "/api/voice": "chat.use",
+            "/api/session": "chat.use", "/api/memory": "memory.write", "/api/query": "settings.read",
+            "/api/settings": "settings.write", "/api/connections": "settings.write",
+            "/api/connections/test": "settings.write", "/api/providers": "settings.write",
+            "/api/pin": "settings.write", "/api/compare/stream": "settings.read",
+            "/api/graph/stream": "chat.use",
+            "/api/roles": "admin.roles",
+            "/api/users": "admin.roles",
+        }
+        permission = required.get(self.path)
+        if permission and not self._require(user, permission):
+            return
+        if self.path == "/api/roles":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            conn, _ = self._db_user()
+            try:
+                out = auth.save_role(conn, payload.get("id"), payload.get("name", ""),
+                                     payload.get("description", ""), payload.get("permissions", []))
+            except Exception as exc:
+                out = {"error": f"{type(exc).__name__}: {exc}"}
+            conn.close()
+            self._send_json(out, 200 if out.get("ok") else 400)
+            return
+        if self.path == "/api/users":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            conn, _ = self._db_user()
+            out = auth.create_user(conn, payload.get("username", ""), payload.get("password", ""),
+                                   int(payload.get("role_id", 0) or 0))
+            conn.close()
+            self._send_json(out, 200 if out.get("ok") else 400)
+            return
         # /api/voice takes a raw audio blob, not JSON — handle it first.
         if self.path == "/api/voice":
             raw = self.rfile.read(length)
@@ -1053,7 +1191,7 @@ class Handler(BaseHTTPRequestHandler):
                 emit("done", {"error": "empty message"})
                 return
             try:
-                chat_stream(message, emit)
+                chat_stream(message, emit, permissions=user["permissions"])
             except Exception as exc:  # surface as a terminal event, don't 500
                 emit("done", {"error": f"{type(exc).__name__}: {exc}"})
             return

@@ -1,0 +1,183 @@
+"""Local dashboard authentication and role-based access control."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+import threading
+import time
+from http.cookies import SimpleCookie
+
+SESSION_COOKIE = "tini_session"
+SESSION_TTL = 12 * 60 * 60
+
+PERMISSIONS: dict[str, str] = {
+    "chat.use": "Use the assistant",
+    "memory.read": "Read memory",
+    "memory.write": "Edit memory and skills",
+    "tools.calendar.read": "Read calendar",
+    "tools.calendar.write": "Create calendar events",
+    "tools.notes.write": "Save notes",
+    "tools.messages.write": "Draft messages",
+    "tools.web.use": "Search the web",
+    "tools.apple.use": "Use Apple tools",
+    "tools.github.read": "Read GitHub",
+    "tools.experimental.use": "Use experimental tools",
+    "settings.read": "Read settings",
+    "settings.write": "Change settings and integrations",
+    "admin.roles": "Manage users, roles and permissions",
+}
+
+TOOL_PERMISSIONS: dict[str, str] = {
+    "create_event": "tools.calendar.write",
+    "list_events": "tools.calendar.read",
+    "save_note": "tools.notes.write",
+    "send_message": "tools.messages.write",
+    "search_web": "tools.web.use",
+    "read_apple_calendar": "tools.apple.use",
+    "read_apple_mail": "tools.apple.use",
+    "create_reminder": "tools.apple.use",
+    "create_note": "tools.apple.use",
+    "gh_read": "tools.github.read",
+    "delegate_task": "tools.experimental.use",
+}
+
+_sessions: dict[str, tuple[int, float]] = {}
+_session_lock = threading.Lock()
+
+
+def permission_for_tool(name: str) -> str | None:
+    if name in TOOL_PERMISSIONS:
+        return TOOL_PERMISSIONS[name]
+    return "tools.experimental.use" if name.startswith(("browser_", "mcp_")) else None
+
+
+def hash_password(password: str, salt: bytes | None = None) -> str:
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310_000)
+    return f"pbkdf2_sha256$310000${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, encoded: str) -> bool:
+    try:
+        algorithm, rounds, salt, digest = encoded.split("$", 3)
+        if algorithm != "pbkdf2_sha256":
+            return False
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(rounds))
+        return hmac.compare_digest(actual.hex(), digest)
+    except (ValueError, TypeError):
+        return False
+
+
+def cookie_session(headers) -> str | None:
+    cookie = SimpleCookie()
+    cookie.load(headers.get("Cookie", ""))
+    morsel = cookie.get(SESSION_COOKIE)
+    return morsel.value if morsel else None
+
+
+def current_user(conn, token: str | None) -> dict | None:
+    if not token:
+        return None
+    with _session_lock:
+        session = _sessions.get(token)
+        if not session:
+            return None
+        user_id, expires = session
+        if expires <= time.time():
+            _sessions.pop(token, None)
+            return None
+    row = conn.execute(
+        "SELECT u.id, u.username, r.name AS role, r.permissions "
+        "FROM auth_users u JOIN auth_roles r ON r.id=u.role_id "
+        "WHERE u.id=? AND u.active=1", (user_id,)
+    ).fetchone()
+    if not row:
+        return None
+    return {**dict(row), "permissions": set(filter(None, (row["permissions"] or "").split(",")))}
+
+
+def login(conn, username: str, password: str) -> tuple[str | None, dict | None]:
+    row = conn.execute(
+        "SELECT id, password_hash FROM auth_users WHERE username=? AND active=1", (username,)
+    ).fetchone()
+    if not row or not verify_password(password, row["password_hash"]):
+        return None, None
+    token = secrets.token_urlsafe(32)
+    with _session_lock:
+        _sessions[token] = (row["id"], time.time() + SESSION_TTL)
+    return token, current_user(conn, token)
+
+
+def logout(token: str | None) -> None:
+    if token:
+        with _session_lock:
+            _sessions.pop(token, None)
+
+
+def user_count(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM auth_users").fetchone()[0]
+
+
+def setup_admin(conn, username: str, password: str) -> dict | None:
+    if user_count(conn) or len(username.strip()) < 3 or len(password) < 12:
+        return None
+    role = conn.execute("SELECT id FROM auth_roles WHERE name='Administrator'").fetchone()
+    conn.execute(
+        "INSERT INTO auth_users(username,password_hash,role_id) VALUES(?,?,?)",
+        (username.strip(), hash_password(password), role[0]),
+    )
+    conn.commit()
+    return login(conn, username.strip(), password)[1]
+
+
+def has(user: dict | None, permission: str) -> bool:
+    return bool(user and permission in user["permissions"])
+
+
+def public_user(user: dict | None) -> dict | None:
+    if not user:
+        return None
+    return {"username": user["username"], "role": user["role"],
+            "permissions": sorted(user["permissions"])}
+
+
+def roles(conn) -> list[dict]:
+    return [dict(row) for row in conn.execute(
+        "SELECT id,name,description,permissions FROM auth_roles ORDER BY name"
+    ).fetchall()]
+
+
+def save_role(conn, role_id: int | None, name: str, description: str, permissions: list[str]) -> dict:
+    clean = sorted(set(permissions) & PERMISSIONS.keys())
+    if role_id:
+        conn.execute("UPDATE auth_roles SET name=?,description=?,permissions=? WHERE id=?",
+                     (name.strip(), description.strip(), ",".join(clean), role_id))
+    else:
+        conn.execute("INSERT INTO auth_roles(name,description,permissions) VALUES(?,?,?)",
+                     (name.strip(), description.strip(), ",".join(clean)))
+    conn.commit()
+    return {"ok": True}
+
+
+def users(conn) -> list[dict]:
+    return [dict(row) for row in conn.execute(
+        "SELECT u.id,u.username,u.active,r.name AS role FROM auth_users u "
+        "JOIN auth_roles r ON r.id=u.role_id ORDER BY u.username"
+    ).fetchall()]
+
+
+def create_user(conn, username: str, password: str, role_id: int) -> dict:
+    if len(username.strip()) < 3 or len(password) < 12:
+        return {"error": "username must be at least 3 characters and password at least 12 characters"}
+    role = conn.execute("SELECT id FROM auth_roles WHERE id=?", (role_id,)).fetchone()
+    if not role:
+        return {"error": "unknown role"}
+    try:
+        conn.execute("INSERT INTO auth_users(username,password_hash,role_id) VALUES(?,?,?)",
+                     (username.strip(), hash_password(password), role_id))
+        conn.commit()
+    except Exception as exc:
+        return {"error": str(exc)}
+    return {"ok": True}

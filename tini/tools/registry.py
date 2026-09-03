@@ -37,12 +37,20 @@ class Tool:
 class ToolRegistry:
     def __init__(self) -> None:
         self._tools: dict[str, Tool] = {}
+        # None keeps the existing local gateways unrestricted; the dashboard
+        # sets this to the authenticated role's permission set per request.
+        self.permissions: set[str] | None = None
 
     def register(self, tool: Tool) -> None:
         self._tools[tool.name] = tool
 
     def schemas(self) -> list[dict[str, Any]]:
-        return [t.to_api() for t in self._tools.values()]
+        from tini.ops.auth import permission_for_tool
+
+        return [t.to_api() for t in self._tools.values()
+            if self.permissions is None
+            or (permission := permission_for_tool(t.name)) is None
+            or permission in self.permissions]
 
     def execute(self, name: str, args: dict[str, Any], notify=None) -> str:
         """Run one tool call safely: the model observes errors as text instead
@@ -50,6 +58,11 @@ class ToolRegistry:
         tool = self._tools.get(name)
         if tool is None:
             return f"Error: unknown tool '{name}'"
+        from tini.ops.auth import permission_for_tool
+
+        permission = permission_for_tool(name)
+        if self.permissions is not None and permission and permission not in self.permissions:
+            return f"Permission denied: role cannot use {name}"
         try:
             if tool.wants_notify:
                 return tool.fn(**args, _notify=notify or (lambda kind, ev: None))

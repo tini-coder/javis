@@ -73,6 +73,21 @@ CREATE TABLE IF NOT EXISTS chat_log (
     session_id TEXT DEFAULT 'default',
     created_at TEXT DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS auth_roles (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    description TEXT DEFAULT '',
+    permissions TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS auth_users (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role_id INTEGER NOT NULL REFERENCES auth_roles(id),
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now'))
+);
 """
 
 
@@ -103,5 +118,21 @@ def connect(home: Path, check_same_thread: bool = True) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=3000")
     conn.executescript(SCHEMA)
+    _seed_auth_roles(conn)
     _migrate(conn)
     return conn
+
+
+def _seed_auth_roles(conn: sqlite3.Connection) -> None:
+    from tini.ops.auth import PERMISSIONS
+
+    all_permissions = ",".join(PERMISSIONS)
+    defaults = [
+        ("Administrator", "Full dashboard access", all_permissions),
+        ("Operator", "Chat, memory and operational tools",
+         ",".join(p for p in PERMISSIONS if not p.startswith("admin.") and p != "settings.write")),
+        ("Viewer", "Read-only dashboard access",
+         ",".join(p for p in PERMISSIONS if p.endswith(".read") or p in {"memory.read", "settings.read"})),
+    ]
+    conn.executemany("INSERT OR IGNORE INTO auth_roles(name,description,permissions) VALUES(?,?,?)", defaults)
+    conn.commit()
