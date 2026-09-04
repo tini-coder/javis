@@ -30,6 +30,16 @@
   <a href="#connections" data-v="connections">Connections</a>
   <a href="#settings" data-v="settings">Behaviour</a>
   <a href="#roles" data-v="roles">Roles &amp; access</a>
+  <a href="#users" data-v="users">Users</a>
+  <div id="user-account" class="user-account" style="display:none">
+    <button id="user-account-button" class="user-account-button" type="button" aria-expanded="false" onclick="toggleUserMenu(event)">
+      <span id="user-avatar" class="user-avatar"></span><span class="user-account-copy"><b id="user-name"></b><small id="user-role"></small></span><span class="user-chevron">&#9652;</span>
+    </button>
+    <div id="user-menu" class="user-menu" hidden>
+      <div class="user-menu-heading"><b id="menu-user-name"></b><small id="menu-user-role"></small></div>
+      <button type="button" onclick="signOut()">Log out</button>
+    </div>
+  </div>
 </nav>
 <div class="resizer" id="nav-resizer" title="Drag to resize sidebar"></div>
 <main>
@@ -65,7 +75,7 @@
   <form id="auth-form" style="max-width:380px;margin:auto" onsubmit="submitAuth(event)">
     <h1 id="auth-title">Sign in</h1><p id="auth-copy" class="meta"></p>
     <label class="fld">Username<input id="auth-user" required autocomplete="username"></label>
-    <label class="fld">Password<input id="auth-pass" type="password" required autocomplete="current-password"></label>
+    <label class="fld">Password<input id="auth-pass" type="password" minlength="12" required autocomplete="current-password"></label>
     <button class="save" id="auth-submit">Sign in</button><span id="auth-error" class="meta"></span>
   </form>
 </div>
@@ -79,6 +89,7 @@
 <script src="/static/js/diagram.js"></script>
 <script src="/static/js/graph.js"></script>
 <script src="/static/js/views.js"></script>
+<script src="/static/js/subagents.js"></script>
 <script src="/static/js/auth.js"></script>
 <script src="/static/js/compare.js"></script>
 <script src="/static/js/dock.js"></script>

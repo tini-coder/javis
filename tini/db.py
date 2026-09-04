@@ -88,6 +88,14 @@ CREATE TABLE IF NOT EXISTS auth_users (
     active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS auth_audit_log (
+    id INTEGER PRIMARY KEY,
+    actor_id INTEGER,
+    action TEXT NOT NULL,
+    target_user_id INTEGER,
+    result TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now'))
+);
 """
 
 
@@ -135,4 +143,11 @@ def _seed_auth_roles(conn: sqlite3.Connection) -> None:
          ",".join(p for p in PERMISSIONS if p.endswith(".read") or p in {"memory.read", "settings.read"})),
     ]
     conn.executemany("INSERT OR IGNORE INTO auth_roles(name,description,permissions) VALUES(?,?,?)", defaults)
+    admin = conn.execute("SELECT id,permissions FROM auth_roles WHERE name='Administrator'").fetchone()
+    if admin:
+        permissions = set(filter(None, (admin["permissions"] or "").split(",")))
+        missing = set(PERMISSIONS) - permissions
+        if missing:
+            conn.execute("UPDATE auth_roles SET permissions=? WHERE id=?",
+                         (",".join(sorted(permissions | missing)), admin["id"]))
     conn.commit()

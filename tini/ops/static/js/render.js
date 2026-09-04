@@ -203,6 +203,10 @@ async function sendChat(fromInput){
   const input = fromInput || document.getElementById("msg") || document.getElementById("dmsg");
   const text = (input && input.value || "").trim();
   if (!text) return;
+  if (!canUseChat()){
+    showChatPermissionMessage();
+    return;
+  }
   input.value = "";
   CHAT.push({role:"user", text});
   const pending = {role:"tini", pending:true, stream:"", started: Date.now()};
@@ -213,6 +217,15 @@ async function sendChat(fromInput){
   try {
     const res = await fetch("/api/chat/stream", {method:"POST",
       headers:{"Content-Type":"application/json"}, body:JSON.stringify({message:text})});
+    if (!res.ok){
+      const error = await res.json().catch(() => ({}));
+      pending.pending = false;
+      pending.reply = error.error === "permission_denied"
+        ? "Bạn chưa được cấp quyền sử dụng chat. Vui lòng liên hệ quản trị viên để được cấp quyền chat.use."
+        : "Không thể gửi tin nhắn: " + (error.error || `HTTP ${res.status}`);
+      syncChatLogs();
+      return;
+    }
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = "";
     for (;;){

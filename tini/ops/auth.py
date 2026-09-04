@@ -27,6 +27,10 @@ PERMISSIONS: dict[str, str] = {
     "settings.read": "Read settings",
     "settings.write": "Change settings and integrations",
     "admin.roles": "Manage users, roles and permissions",
+    "users.read": "List and count users",
+    "users.create": "Create users",
+    "users.update_role": "Change user roles",
+    "users.delete": "Disable users",
 }
 
 TOOL_PERMISSIONS: dict[str, str] = {
@@ -41,6 +45,11 @@ TOOL_PERMISSIONS: dict[str, str] = {
     "create_note": "tools.apple.use",
     "gh_read": "tools.github.read",
     "delegate_task": "tools.experimental.use",
+    "list_users": "users.read",
+    "count_users": "users.read",
+    "create_user": "users.create",
+    "update_user_role": "users.update_role",
+    "delete_user": "users.delete",
 }
 
 _sessions: dict[str, tuple[int, float]] = {}
@@ -161,23 +170,64 @@ def save_role(conn, role_id: int | None, name: str, description: str, permission
     return {"ok": True}
 
 
+def _audit(conn, actor_id: int | None, action: str, target_id: int | None, result: str) -> None:
+    conn.execute(
+        "INSERT INTO auth_audit_log(actor_id,action,target_user_id,result) VALUES(?,?,?,?)",
+        (actor_id, action, target_id, result[:500]),
+    )
+
+
+def active_user_count(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM auth_users WHERE active=1").fetchone()[0]
+
+
 def users(conn) -> list[dict]:
     return [dict(row) for row in conn.execute(
-        "SELECT u.id,u.username,u.active,r.name AS role FROM auth_users u "
+        "SELECT u.id,u.username,u.active,u.role_id,r.name AS role FROM auth_users u "
         "JOIN auth_roles r ON r.id=u.role_id ORDER BY u.username"
     ).fetchall()]
 
 
-def create_user(conn, username: str, password: str, role_id: int) -> dict:
+def create_user(conn, username: str, password: str, role_id: int, actor_id: int | None = None) -> dict:
     if len(username.strip()) < 3 or len(password) < 12:
         return {"error": "username must be at least 3 characters and password at least 12 characters"}
-    role = conn.execute("SELECT id FROM auth_roles WHERE id=?", (role_id,)).fetchone()
+    role = conn.execute("SELECT id,name FROM auth_roles WHERE id=?", (role_id,)).fetchone()
     if not role:
         return {"error": "unknown role"}
     try:
-        conn.execute("INSERT INTO auth_users(username,password_hash,role_id) VALUES(?,?,?)",
-                     (username.strip(), hash_password(password), role_id))
+        cur = conn.execute("INSERT INTO auth_users(username,password_hash,role_id) VALUES(?,?,?)",
+                   (username.strip(), hash_password(password), role_id))
+        _audit(conn, actor_id, "create_user", cur.lastrowid, f"created role={role['name']}")
         conn.commit()
     except Exception as exc:
         return {"error": str(exc)}
-    return {"ok": True}
+    return {"ok": True, "username": username.strip(), "role": role["name"]}
+
+
+def update_user_role(conn, user_id: int, role_id: int, actor_id: int | None = None) -> dict:
+    role = conn.execute("SELECT id,name FROM auth_roles WHERE id=?", (role_id,)).fetchone()
+    if not role:
+        return {"error": "unknown role"}
+    user = conn.execute("SELECT id,username FROM auth_users WHERE id=? AND active=1", (user_id,)).fetchone()
+    if not user:
+        return {"error": "unknown active user"}
+    conn.execute("UPDATE auth_users SET role_id=? WHERE id=?", (role_id, user_id))
+    _audit(conn, actor_id, "update_user_role", user_id, f"role={role['name']}")
+    conn.commit()
+    return {"ok": True, "username": user["username"], "role": role["name"]}
+
+
+def delete_user(conn, user_id: int, actor_id: int | None = None) -> dict:
+    user = conn.execute("SELECT id,username FROM auth_users WHERE id=? AND active=1", (user_id,)).fetchone()
+    if not user:
+        return {"error": "unknown active user"}
+    if actor_id == user_id:
+        return {"error": "you cannot disable your own account"}
+    admin_role = conn.execute("SELECT id FROM auth_roles WHERE name='Administrator'").fetchone()
+    target_role = conn.execute("SELECT role_id FROM auth_users WHERE id=?", (user_id,)).fetchone()[0]
+    if admin_role and target_role == admin_role[0] and active_user_count(conn) <= 1:
+        return {"error": "cannot disable the last administrator"}
+    conn.execute("UPDATE auth_users SET active=0 WHERE id=?", (user_id,))
+    _audit(conn, actor_id, "delete_user", user_id, "soft-deleted; active=0")
+    conn.commit()
+    return {"ok": True, "username": user["username"]}

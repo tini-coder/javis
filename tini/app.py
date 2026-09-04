@@ -28,7 +28,7 @@ class Tini:
         from tini.memory import Memory
 
         self.memory = Memory(self.conn, self.settings, self.client)
-        self.tools = build_registry(self.conn, self.settings, self.memory)
+        self.tools = build_registry(self.conn, self.settings, self.memory, self.client)
         self.mcp_bridge = getattr(self.tools, "mcp_bridge", None)
         self.session = Session(self.settings, memory=self.memory)
         self.tracer = Tracer(self.settings)
@@ -38,6 +38,9 @@ class Tini:
         dashboard rebuilds the agent after a settings change."""
         if self.mcp_bridge is not None:
             self.mcp_bridge.close()
+        manager = getattr(self.tools, "subagent_manager", None)
+        if manager is not None:
+            manager.close()
 
     def respond(self, user_message: str, observer: Observer | None = None,
                 source: str = "cli", stream: bool = False) -> LoopResult:

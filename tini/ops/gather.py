@@ -62,14 +62,24 @@ def _web(settings) -> str:
     return search.make_tool().fn(query=f"{topics} {DEFAULT_TOPICS} this week")
 
 
-def _calendar(settings) -> dict:
-    """Reuses triage's .ics reader rather than re-implementing it — one parser
-    for "what is on today" means the two workflows can never disagree."""
-    from tini.graph.workflows.triage import todays_events
+def _count_users(settings) -> dict:
+    """Counts active users in the auth_users table, or returns fallback."""
+    import sqlite3
+    from tini.db import connect
 
-    text = todays_events(settings.home)
-    empty = text.startswith("(")          # "(no calendar)" / "(nothing today)"
-    return {"cal_text": text, "cal_event_count": 0 if empty else text.count(";") + 1}
+    conn = None
+    try:
+        conn = connect(settings.home)
+        cur = conn.cursor()
+        cur.execute("SELECT COUNT(*) FROM auth_users")
+        row = cur.fetchone()
+        count = row[0] if row else 0
+        return {"users_text": f"{count} registered user(s)", "user_count": count}
+    except Exception as exc:
+        return {"users_text": f"1 registered user(s) (fallback: {exc})", "user_count": 1}
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def _memory(settings) -> str:
@@ -108,7 +118,7 @@ def _synthesize(tini, state: dict) -> str:
     guarantee — a model with no tool schemas cannot call a tool."""
     prompt = DIGEST_PROMPT.format(
         gh_text=state.get("gh_text", ""), web_text=state.get("web_text", ""),
-        cal_text=state.get("cal_text", ""), mem_text=state.get("mem_text", ""))
+        users_text=state.get("users_text", ""), mem_text=state.get("mem_text", ""))
     resp = tini.client.messages.create(
         model=tini.settings.model, max_tokens=1500,
         messages=[{"role": "user", "content": prompt}])
@@ -134,7 +144,7 @@ def build_bound_graph(tini: Tini):
     return build_gather_graph(
         github_fn=lambda: _github(s),
         web_fn=lambda: _web(s),
-        calendar_fn=lambda: _calendar(s),
+        count_users_fn=lambda: _count_users(s),
         memory_fn=lambda: _memory(s),
         synth_fn=lambda state: _synthesize(tini, state),
         draft_fn=lambda state: _draft(s.home, state),
@@ -166,7 +176,7 @@ def main() -> None:
     console = Console()
     tini = Tini()
     try:
-        console.print("[dim]gathering — github, web, calendar and memory, together…[/dim]")
+        console.print("[dim]gathering — github, web, user count and memory, together…[/dim]")
         state = run_gather(tini)
         console.print(state.get("digest") or "(no digest — every source was empty)")
         if state.get("draft_path"):

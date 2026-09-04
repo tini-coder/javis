@@ -4,7 +4,17 @@
 
 // --- chat sessions (the "New chat" + history picker, like a chat app)
 let SESSION = "default";
+function canUseChat(){
+  return Boolean(AUTH && AUTH.user && AUTH.user.permissions.includes("chat.use"));
+}
+function showChatPermissionMessage(){
+  CHAT.length = 0;
+  CHAT.push({role:"assistant", historical:true,
+    reply:"Bạn chưa được cấp quyền sử dụng chat. Vui lòng liên hệ quản trị viên để được cấp quyền chat.use."});
+  syncChatLogs();
+}
 async function newChat(){
+  if (!canUseChat()){ showChatPermissionMessage(); return; }
   const r = await postJSON("/api/session", {action:"new"});
   if (r.session_id){ liveView = null; SESSION = r.session_id; CHAT.length = 0; syncChatLogs(); }
   closeSessMenu();
@@ -16,8 +26,12 @@ async function newChat(){
 // Replaces CHAT + repaints, unless `guard` is set and the length is unchanged
 // (the live-poll case, to avoid a needless redraw). Returns the items or null.
 async function loadThreadInto(id, {mode = "history", setSession = false, guard = false} = {}){
+  if (!canUseChat()){ showChatPermissionMessage(); return null; }
   const r = await postJSON("/api/session", {action: mode, id});
-  if (!r.ok) return null;
+  if (!r.ok){
+    if (r.error === "permission_denied") showChatPermissionMessage();
+    return null;
+  }
   const fresh = (r.history || []).map(histItem);
   if (guard && fresh.length === CHAT.length) return fresh;   // unchanged -> skip repaint
   if (setSession) SESSION = r.session_id;
@@ -33,6 +47,7 @@ async function switchSession(id){
 // sure the dock is visible.
 let liveView = null;   // a conversation opened from the inbox, kept live-updated
 async function openConversation(id){
+  if (!canUseChat()){ showChatPermissionMessage(); return; }
   document.body.classList.remove("dock-closed");
   localStorage.setItem("dockClosed", "0");
   liveView = id;
@@ -43,6 +58,7 @@ async function openConversation(id){
 // the Loop tab but as chat. Doesn't switch the agent — your next message still
 // goes to the active thread; this is purely for reading your whole history.
 async function viewAllHistory(){
+  if (!canUseChat()){ showChatPermissionMessage(); return; }
   closeSessMenu();
   document.body.classList.remove("dock-closed");
   localStorage.setItem("dockClosed", "0");

@@ -40,6 +40,7 @@ class ToolRegistry:
         # None keeps the existing local gateways unrestricted; the dashboard
         # sets this to the authenticated role's permission set per request.
         self.permissions: set[str] | None = None
+        self.actor_id: int | None = None
 
     def register(self, tool: Tool) -> None:
         self._tools[tool.name] = tool

@@ -61,7 +61,7 @@ PORT = 9000
 STATIC = Path(__file__).resolve().parent / "static"
 
 
-def chat(message: str, permissions: set[str] | None = None) -> dict:
+def chat(message: str, permissions: set[str] | None = None, actor_id: int | None = None) -> dict:
     """One turn, one JSON result — the non-streaming door to the same room.
 
     The dashboard itself uses /api/chat/stream; this exists for scripts and for
@@ -77,11 +77,12 @@ def chat(message: str, permissions: set[str] | None = None) -> dict:
         if kind == "done":
             final.update(ev)
 
-    chat_stream(message, collect_done, permissions=permissions)
+    chat_stream(message, collect_done, permissions=permissions, actor_id=actor_id)
     return final
 
 
-def chat_stream(message: str, emit, permissions: set[str] | None = None) -> None:
+def chat_stream(message: str, emit, permissions: set[str] | None = None,
+                actor_id: int | None = None) -> None:
     """Run one turn, calling emit(kind, event) for every harness event AS it
     happens — gate decision, tool calls, and the reply text token by token —
     so the browser can show thinking stream in (like the CLI/voice do). Ends
@@ -106,13 +107,16 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None) -> None
         agent = get_agent()
         maybe_rotate_session(agent)
         previous_permissions = agent.tools.permissions
+        previous_actor_id = agent.tools.actor_id
         agent.tools.permissions = permissions
+        agent.tools.actor_id = actor_id
         start = datetime.now(UTC)
         try:
             result = agent.respond(message, observer=observer, source="dashboard", stream=True)
             latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
         finally:
             agent.tools.permissions = previous_permissions
+            agent.tools.actor_id = previous_actor_id
 
     gate = next((e for e in events if e["kind"] == "gate"), None)
     cons = next((e for e in events if e["kind"] == "consolidation"), None)
@@ -595,7 +599,7 @@ def tools_info(permissions: set[str] | None = None) -> dict:
         # Display-only: same tools minus MCP (building the real registry would
         # start MCP servers, which we don't want on a 5-second poll).
         from tini.memory import Memory
-        from tini.tools import calendar, memory_admin, messages, notes, search
+        from tini.tools import calendar, memory_admin, messages, notes, search, user_management
 
         conn = connect(settings.home)
         try:
@@ -622,6 +626,7 @@ def tools_info(permissions: set[str] | None = None) -> dict:
                  notes.make_tool(conn), messages.make_tool(settings.home),
                  search.make_tool(),
                  memory_admin.make_update_soul_tool(settings)]
+        tools += user_management.make_tools(conn, lambda: None)
         if mem is not None:
             tools += [memory_admin.make_manage_memory_tool(mem),
                       memory_admin.make_create_skill_tool(settings, mem)]
@@ -648,6 +653,47 @@ def tools_info(permissions: set[str] | None = None) -> dict:
 
     return {"catalog": catalog, "mcp": mcp, "apple_on": settings.apple_tools,
             "planned": PLANNED}   # whiteboard boxes not wired in yet (coming soon)
+
+
+def subagents_info() -> dict:
+    """Return live native child runs without creating the agent on page load."""
+    settings = load_settings()
+    live = browser_agent.current()
+    manager = getattr(getattr(live, "tools", None), "subagent_manager", None)
+    # The manager is created lazily with the dashboard agent. Do not report the
+    # feature as disabled just because nobody has opened a chat yet; the POST
+    # action can create that agent when the user presses Spawn.
+    return {"enabled": bool(settings.experimental),
+            "runs": manager.list() if manager else [],
+            "max_workers": manager.max_workers if manager else 0,
+            "max_depth": manager.max_depth if manager else 0}
+
+
+def subagent_action(payload: dict) -> dict:
+    """Spawn or cancel a child through the dashboard's live agent manager."""
+    from tini.subagents.models import SubAgentSpec
+
+    action = payload.get("action")
+    with agent_lock:
+        agent = browser_agent.get_agent()
+        manager = getattr(agent.tools, "subagent_manager", None)
+        if manager is None:
+            return {"error": "native sub-agents are off; set TINI_EXPERIMENTAL=1 and restart"}
+        if action == "cancel":
+            run = manager.cancel(str(payload.get("run_id", "")))
+            return {"run": run} if run else {"error": "sub-agent run not found"}
+        if action == "spawn":
+            raw_tools = payload.get("tool_names") or []
+            if isinstance(raw_tools, str):
+                raw_tools = raw_tools.split(",")
+            tool_names = tuple(str(x).strip() for x in raw_tools if str(x).strip())
+            run = manager.spawn(SubAgentSpec(
+                task=str(payload.get("task", "")), label=str(payload.get("label", "subagent")),
+                parent_session_id=agent.session.session_id, model=str(payload.get("model", "")),
+                tool_names=tool_names, cwd=str(payload.get("cwd", "")),
+                timeout_seconds=int(payload.get("timeout_seconds", 300) or 300)))
+            return {"run": run.public()}
+    return {"error": f"unknown action {action}"}
 
 
 def run_query(payload: dict) -> dict:
@@ -988,6 +1034,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
             "/api/roles": "admin.roles", "/api/users": "admin.roles",
+            "/api/subagents": "settings.read",
         }
         for path, permission in get_permissions.items():
             if (self.path == path or self.path.startswith(path + "?")) and not self._require(user, permission):
@@ -1076,6 +1123,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send_json({"users": auth.users(conn), "roles": auth.roles(conn)})
             conn.close()
+        elif self.path == "/api/subagents":
+            self._send_json(subagents_info())
         elif self.path.startswith("/api/events"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1141,6 +1190,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/connections/test": "settings.write", "/api/providers": "settings.write",
             "/api/pin": "settings.write", "/api/compare/stream": "settings.read",
             "/api/graph/stream": "chat.use",
+            "/api/subagents": "chat.use",
             "/api/roles": "admin.roles",
             "/api/users": "admin.roles",
         }
@@ -1161,8 +1211,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/users":
             payload = json.loads(self.rfile.read(length) or "{}")
             conn, _ = self._db_user()
-            out = auth.create_user(conn, payload.get("username", ""), payload.get("password", ""),
-                                   int(payload.get("role_id", 0) or 0))
+            if payload.get("action") == "update_role":
+                out = auth.update_user_role(conn, int(payload.get("user_id", 0) or 0),
+                                            int(payload.get("role_id", 0) or 0), actor_id=user["id"])
+            elif payload.get("action") == "delete_user":
+                out = auth.delete_user(conn, int(payload.get("user_id", 0) or 0), actor_id=user["id"])
+            else:
+                out = auth.create_user(conn, payload.get("username", ""), payload.get("password", ""),
+                                       int(payload.get("role_id", 0) or 0), actor_id=user["id"])
             conn.close()
             self._send_json(out, 200 if out.get("ok") else 400)
             return
@@ -1191,7 +1247,7 @@ class Handler(BaseHTTPRequestHandler):
                 emit("done", {"error": "empty message"})
                 return
             try:
-                chat_stream(message, emit, permissions=user["permissions"])
+                chat_stream(message, emit, permissions=user["permissions"], actor_id=user["id"])
             except Exception as exc:  # surface as a terminal event, don't 500
                 emit("done", {"error": f"{type(exc).__name__}: {exc}"})
             return
@@ -1289,7 +1345,8 @@ class Handler(BaseHTTPRequestHandler):
             graph_stream(payload, emit)
             return
         routes = {"/api/chat": None, "/api/memory": memory_action, "/api/settings": apply_settings,
-                  "/api/query": run_query, "/api/session": session_action, "/api/pin": pin_action,
+              "/api/query": run_query, "/api/session": session_action, "/api/pin": pin_action,
+              "/api/subagents": subagent_action,
                   "/api/connections": None, "/api/connections/test": None,
                   "/api/providers": None,
                   "/api/compare/clear": compare_clear,
@@ -1302,7 +1359,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/chat":
                 message = (payload.get("message") or "").strip()
-                out = chat(message) if message else {"error": "empty message"}
+                out = chat(message, permissions=user["permissions"], actor_id=user["id"]) if message else {"error": "empty message"}
             elif self.path == "/api/connections":
                 result = apply_integration(payload.get("key", ""), payload.get("values") or {},
                                            tuple(payload.get("clear") or ()), force=bool(payload.get("force")))

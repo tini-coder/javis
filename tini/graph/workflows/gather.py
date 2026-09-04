@@ -1,15 +1,15 @@
 """The morning gather — the workflow that is genuinely a graph.
 
 Every morning the same four questions: what is open on the repo, what is being
-said about the things it touches, what is on today, and what do I already know
+said about the things it touches, how many users are registered, and what do I already know
 about it. You do not discover that list — you know it before you wake up. So
 letting a model work it out one tool call at a time buys nothing and costs four
 round trips, and on a bad day it forgets one.
 
-    START ─┬─ scan_github  ─┐
-           ├─ scan_web      │
-           ├─ scan_calendar ├─► synthesize ──router──► draft_digest → END
-           └─ scan_memory  ─┘                    └──── quiet ──────► END
+    START ─┬─ scan_github ─┐
+           ├─ scan_web     │
+           ├─ count_users  ├─► synthesize ──router──► draft_digest → END
+           └─ scan_memory ─┘                    └──── quiet ──────► END
 
 The four scans have no dependencies on each other, so the engine puts them in
 one wave and runs them together. That is the whole argument for a graph here:
@@ -48,7 +48,7 @@ from tini.graph.engine import END, START, Graph, Node
 SCAN_KEYS = {
     "scan_github": ("gh_text", "gh_open_prs", "gh_open_issues"),
     "scan_web": ("web_text",),
-    "scan_calendar": ("cal_text", "cal_event_count"),
+    "count_users": ("users_text", "user_count"),
     "scan_memory": ("mem_text",),
 }
 
@@ -61,15 +61,15 @@ OPEN PULL REQUESTS AND ISSUES:
 WHAT THE WEB SAYS:
 {web_text}
 
-TODAY'S CALENDAR:
-{cal_text}
+REGISTERED USERS:
+{users_text}
 
 WHAT YOU ALREADY KNOW:
 {mem_text}
 
 Write a short briefing in markdown:
 - Lead with the two or three things that actually matter today, and say why.
-- Then anything waiting on the maintainer, grouped, one line each.
+- Mention current registered users status and anything waiting on the maintainer, grouped, one line each.
 - End with a single suggested focus for the day.
 
 You are DRAFTING A PROPOSAL for a human to act on. You have not done anything
@@ -103,14 +103,14 @@ def needs_action(state: dict) -> str:
     cheap, and a test can drive them directly.
     """
     if (state.get("gh_open_prs") or state.get("gh_open_issues")
-            or state.get("cal_event_count")):
+            or state.get("user_count")):
         return "propose"
     return "quiet"
 
 
 def build_gather_graph(*, github_fn: Callable[[], dict],
                        web_fn: Callable[[], str],
-                       calendar_fn: Callable[[], dict],
+                       count_users_fn: Callable[[], dict],
                        memory_fn: Callable[[], str],
                        synth_fn: Callable[[dict], str],
                        draft_fn: Callable[[dict], str]) -> Graph:
@@ -123,8 +123,8 @@ def build_gather_graph(*, github_fn: Callable[[], dict],
         github_fn, {"gh_text": "", "gh_open_prs": 0, "gh_open_issues": 0}), kind="tool"))
     g.add_node(Node("scan_web", lambda s: _safe(
         lambda: {"web_text": web_fn()}, {"web_text": ""}), kind="tool"))
-    g.add_node(Node("scan_calendar", lambda s: _safe(
-        calendar_fn, {"cal_text": "", "cal_event_count": 0}), kind="tool"))
+    g.add_node(Node("count_users", lambda s: _safe(
+        count_users_fn, {"users_text": "", "user_count": 0}), kind="tool"))
     g.add_node(Node("scan_memory", lambda s: _safe(
         lambda: {"mem_text": memory_fn()}, {"mem_text": ""}), kind="tool"))
 
@@ -150,8 +150,9 @@ def gather_topology() -> dict:
     return build_gather_graph(
         github_fn=lambda: {"gh_text": "", "gh_open_prs": 0, "gh_open_issues": 0},
         web_fn=lambda: "",
-        calendar_fn=lambda: {"cal_text": "", "cal_event_count": 0},
+        count_users_fn=lambda: {"users_text": "", "user_count": 0},
         memory_fn=lambda: "",
         synth_fn=lambda s: "",
         draft_fn=lambda s: "",
     ).describe()
+

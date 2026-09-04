@@ -531,6 +531,7 @@ const VIEWS = {
           : "switch the flag on first"}</div>`;
     return h;
   },
+  subagents(d){ return subagentsView(d); },
   memory(d, sub){
     sub = sub || "overview";
     const tabs = [["overview","Overview"],["semantic","Semantic",d.facts.length],
@@ -575,10 +576,12 @@ const VIEWS = {
     const t = d.tools || {catalog:[], mcp:{configured:false,servers:[],live:false}, apple_on:false};
     sub = sub || "available";
     const tabs = [["available","Available",t.catalog.length],["results","Results"],
-      ["mcp","MCP",t.mcp.servers.length||null]];
+      ["mcp","MCP",t.mcp.servers.length||null],
+      ["subagents","Sub-agents",(d.subagents && d.subagents.runs || []).length || null]];
     let h = subtabBar("tools", tabs, sub);
     if (sub === "results") return h + toolsResults(d);
     if (sub === "mcp") return h + toolsMCP(t);
+    if (sub === "subagents") return h + subagentsView(d);
     // Available: what the agent CAN do (grouped by origin), not just what it did.
     h += `<div class="meta" style="margin-bottom:12px">The capabilities the agent can call this turn.
       A tool is a name + description the model reads, a JSON schema, and a Python function — that's it.

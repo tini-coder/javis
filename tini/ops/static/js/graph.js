@@ -310,7 +310,7 @@ function graphRunPanel(){
   let h = `<h2>Run it — watch the wave <span class="meta" style="font-weight:400">
     the chart shows the shape; these cards show it happening</span></h2>
     <div class="card">${btn}
-    <span class="meta" style="margin-left:10px">fetches GitHub, the web, your calendar and your
+    <span class="meta" style="margin-left:10px">fetches GitHub, the web, user count and your
     memory — together. Proposes only: the digest lands in the outbox.</span>`;
   if (R.error) h += `<div class="meta" style="color:var(--bad);margin-top:10px">${esc(R.error)}</div>`;
   R.waves.forEach((w, i) => {
