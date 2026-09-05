@@ -96,6 +96,17 @@ CREATE TABLE IF NOT EXISTS auth_audit_log (
     result TEXT NOT NULL,
     created_at TEXT DEFAULT (datetime('now'))
 );
+
+-- Feedback Loop: Explicit user feedback on agent responses.
+CREATE TABLE IF NOT EXISTS feedbacks (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL DEFAULT 'default',
+    turn_id INTEGER,               -- reference to chat_log row
+    rating INTEGER NOT NULL,       -- +1 (up) or -1 (down)
+    category TEXT DEFAULT '',      -- 'incorrect_tool', 'hallucination', 'bad_tone', 'formatting', 'wrong_answer'
+    comment TEXT DEFAULT '',       -- user feedback notes or corrections
+    created_at TEXT DEFAULT (datetime('now'))
+);
 """
 
 
@@ -151,3 +162,59 @@ def _seed_auth_roles(conn: sqlite3.Connection) -> None:
             conn.execute("UPDATE auth_roles SET permissions=? WHERE id=?",
                          (",".join(sorted(permissions | missing)), admin["id"]))
     conn.commit()
+
+
+def add_feedback(conn: sqlite3.Connection, session_id: str, rating: int,
+                 turn_id: int | None = None, category: str = "", comment: str = "") -> int:
+    """Record explicit user feedback for a turn or session."""
+    cur = conn.execute(
+        "INSERT INTO feedbacks (session_id, turn_id, rating, category, comment) VALUES (?, ?, ?, ?, ?)",
+        (session_id or "default", turn_id, rating, category, comment)
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def get_feedbacks(conn: sqlite3.Connection, session_id: str | None = None, limit: int = 100) -> list[dict]:
+    """Retrieve explicit user feedback records."""
+    if session_id:
+        rows = conn.execute(
+            "SELECT * FROM feedbacks WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+            (session_id, limit)
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM feedbacks ORDER BY id DESC LIMIT ?",
+            (limit,)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_feedback_stats(conn: sqlite3.Connection) -> dict:
+    """Calculate feedback summary metrics for dashboard analytics."""
+    total = conn.execute("SELECT COUNT(*) FROM feedbacks").fetchone()[0] or 0
+    positive = conn.execute("SELECT COUNT(*) FROM feedbacks WHERE rating > 0").fetchone()[0] or 0
+    negative = conn.execute("SELECT COUNT(*) FROM feedbacks WHERE rating < 0").fetchone()[0] or 0
+    cat_rows = conn.execute(
+        "SELECT category, COUNT(*) as cnt FROM feedbacks WHERE category != '' GROUP BY category"
+    ).fetchall()
+    categories = {r["category"]: r["cnt"] for r in cat_rows}
+    satisfaction_rate = (positive / total * 100.0) if total > 0 else 0.0
+    # Satisfaction only describes people who chose to rate an answer. Pair it
+    # with coverage and negative-feedback-per-answer so a tiny rated sample is
+    # never mistaken for broad user satisfaction.
+    assistant_replies = conn.execute(
+        "SELECT COUNT(*) FROM chat_log WHERE role = 'assistant'"
+    ).fetchone()[0] or 0
+    feedback_rate = (total / assistant_replies * 100.0) if assistant_replies else 0.0
+    negative_feedback_rate = (negative / assistant_replies * 100.0) if assistant_replies else 0.0
+    return {
+        "total": total,
+        "positive": positive,
+        "negative": negative,
+        "satisfaction_rate": round(satisfaction_rate, 1),
+        "assistant_replies": assistant_replies,
+        "feedback_rate": round(feedback_rate, 1),
+        "negative_feedback_rate": round(negative_feedback_rate, 1),
+        "categories": categories,
+    }

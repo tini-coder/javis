@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from tini import db
 from tini.config import load_settings
 from tini.db import connect
 from tini.integrations import (
@@ -375,9 +376,25 @@ def collect(permissions: set[str] | None = None) -> dict:
 
     latencies = sorted(t["latency_ms"] for t in turns if t["latency_ms"] is not None)
     total_cost = sum(t["cost"] for t in turns)
+    tool_calls = [tool for turn in turns for tool in turn["tools"]]
+    tool_successes = sum(1 for tool in tool_calls if tool["status"] != "error")
+    tool_error_breakdown: dict[str, int] = {}
+    for tool in tool_calls:
+        if tool["status"] == "error":
+            name = tool.get("tool") or "unknown"
+            tool_error_breakdown[name] = tool_error_breakdown.get(name, 0) + 1
+    completed_turns = sum(1 for turn in turns if not turn.get("unfinished"))
+    gate_decisions = sum(1 for turn in turns if turn["gate"])
+    gate_skips = sum(1 for turn in turns if turn["gate"] and turn["gate"].get("decision") == "skip")
+    gate_retrieves = sum(1 for turn in turns if turn["gate"] and turn["gate"].get("decision") == "retrieve")
 
     def pct(p: float) -> int:
         return latencies[min(len(latencies) - 1, int(len(latencies) * p))] if latencies else 0
+
+    feedback_stats = db.get_feedback_stats(conn)
+    eval_dataset = Path(__file__).resolve().parents[2] / "evals" / "dataset.jsonl"
+    eval_dataset_cases = (sum(1 for line in eval_dataset.read_text(encoding="utf-8").splitlines()
+                              if line.strip()) if eval_dataset.exists() else 0)
 
     from tini.memory import bundled_skill_dirs
     from tini.memory.procedural.loader import SkillLoader
@@ -403,6 +420,9 @@ def collect(permissions: set[str] | None = None) -> dict:
             except json.JSONDecodeError:
                 pass
     eval_history.reverse()
+    gate_runs = eval_history
+    gate_passes = sum(1 for run in gate_runs
+                      if run.get("deterministic") == "pass" and run.get("judge") != "fail")
 
     outbox = [{"name": p.name, "text": p.read_text(encoding="utf-8")[:400]}
               for p in sorted((home / "outbox").glob("*.txt"), reverse=True)[:20]]
@@ -456,10 +476,10 @@ def collect(permissions: set[str] | None = None) -> dict:
         "model": info["model"],
         "stats": {
             "turns": len(turns),
-            "tool_calls": sum(len(t["tools"]) for t in turns),
-            "tool_errors": sum(1 for t in turns for x in t["tools"] if x["status"] == "error"),
-            "gate_skips": sum(1 for t in turns if t["gate"] and t["gate"].get("decision") == "skip"),
-            "gate_retrieves": sum(1 for t in turns if t["gate"] and t["gate"].get("decision") == "retrieve"),
+            "tool_calls": len(tool_calls),
+            "tool_errors": len(tool_calls) - tool_successes,
+            "gate_skips": gate_skips,
+            "gate_retrieves": gate_retrieves,
             "tokens_in": sum(c.get("usage", {}).get("in", 0) for t in turns for c in t["llm_calls"]),
             "tokens_out": sum(c.get("usage", {}).get("out", 0) for t in turns for c in t["llm_calls"]),
             "cost": round(total_cost, 4),
@@ -493,6 +513,27 @@ def collect(permissions: set[str] | None = None) -> dict:
         "skills": skills,
         "eval_report": eval_report,
         "eval_history": eval_history,
+        "performance": {
+            "live": {
+                "completed_turns": completed_turns,
+                "unfinished_turns": len(turns) - completed_turns,
+                "turn_completion_rate": round(completed_turns / len(turns) * 100, 1) if turns else 0.0,
+                "tool_success_rate": round(tool_successes / len(tool_calls) * 100, 1) if tool_calls else 0.0,
+                "tool_error_breakdown": tool_error_breakdown,
+                "latency_p50": pct(0.5),
+                "latency_p95": pct(0.95),
+                "cost_per_turn": total_cost / len(turns) if turns else 0.0,
+                "cost_per_completed_turn": total_cost / completed_turns if completed_turns else 0.0,
+                "retrieval_rate": round(gate_retrieves / gate_decisions * 100, 1) if gate_decisions else 0.0,
+                "gate_decisions": gate_decisions,
+            },
+            "feedback": feedback_stats,
+            "evals": {
+                "gate_runs": len(gate_runs),
+                "gate_pass_rate": round(gate_passes / len(gate_runs) * 100, 1) if gate_runs else 0.0,
+                "dataset_cases": eval_dataset_cases,
+            },
+        },
         "graph": {
             # NOTE: `enabled` gates TRIAGE ONLY — the per-message front door.
             # `tini gather` is a routine you run yourself and ignores this flag
@@ -1125,6 +1166,18 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
         elif self.path == "/api/subagents":
             self._send_json(subagents_info())
+        elif self.path == "/api/feedback" or self.path.startswith("/api/feedback?"):
+            from urllib.parse import parse_qs, urlparse
+            conn, _ = self._db_user()
+            session_id = parse_qs(urlparse(self.path).query).get("session_id", [None])[0]
+            feedbacks = db.get_feedbacks(conn, session_id=session_id)
+            conn.close()
+            self._send_json({"feedbacks": feedbacks})
+        elif self.path == "/api/feedback/stats":
+            conn, _ = self._db_user()
+            stats = db.get_feedback_stats(conn)
+            conn.close()
+            self._send_json(stats)
         elif self.path.startswith("/api/events"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1191,11 +1244,35 @@ class Handler(BaseHTTPRequestHandler):
             "/api/pin": "settings.write", "/api/compare/stream": "settings.read",
             "/api/graph/stream": "chat.use",
             "/api/subagents": "chat.use",
+            "/api/feedback": "chat.use",
             "/api/roles": "admin.roles",
             "/api/users": "admin.roles",
         }
         permission = required.get(self.path)
         if permission and not self._require(user, permission):
+            return
+        if self.path == "/api/feedback":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            conn, _ = self._db_user()
+            fid = db.add_feedback(
+                conn,
+                session_id=payload.get("session_id", "default"),
+                rating=int(payload.get("rating", 0)),
+                turn_id=payload.get("turn_id"),
+                category=payload.get("category", ""),
+                comment=payload.get("comment", "")
+            )
+            comment = (payload.get("comment") or "").strip()
+            rating = int(payload.get("rating", 0))
+            if rating < 0 and comment:
+                try:
+                    from tini.ops.feedback_loop import process_explicit_feedback
+                    process_explicit_feedback(conn, session_id=payload.get("session_id", "default"),
+                                              comment=comment, category=payload.get("category", ""))
+                except Exception:
+                    pass
+            conn.close()
+            self._send_json({"ok": True, "id": fid})
             return
         if self.path == "/api/roles":
             payload = json.loads(self.rfile.read(length) or "{}")

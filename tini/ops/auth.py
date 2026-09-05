@@ -31,6 +31,8 @@ PERMISSIONS: dict[str, str] = {
     "users.create": "Create users",
     "users.update_role": "Change user roles",
     "users.delete": "Disable users",
+    "feedback.read": "View feedback reports and analytics",
+    "feedback.write": "Submit feedback on agent responses",
 }
 
 TOOL_PERMISSIONS: dict[str, str] = {

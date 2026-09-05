@@ -12,6 +12,7 @@ Twelve files with no order is a folder nobody reads. Three groups.
 | [memory-backends-playbook.md](memory-backends-playbook.md) | seeing your memories in each provider's own console |
 | [benchmarks.md](benchmarks.md) | what has been measured, and how |
 | [integrations.md](integrations.md) | voice, Telegram, Apple, Google Calendar, MCP — all opt-in |
+| [feedback-loop.md](feedback-loop.md) | 3-level feedback loop: explicit UI ratings, online reflection & offline dataset curation |
 
 ## Write-ups — one topic, explained
 

@@ -36,6 +36,7 @@ POST_ROUTES = {
     "/api/compare/regrade",
     "/api/compare/delete_run",
     "/api/subagents",
+    "/api/feedback",
 }
 
 # Paths served on GET, either exactly or as a prefix.
@@ -45,6 +46,7 @@ GET_PATHS = {
     "/api/events",
     "/api/reveal",
     "/api/compare/history",
+    "/api/feedback",
     "/static/",
 }
 
@@ -88,6 +90,12 @@ def test_the_handlers_behind_the_routes_exist_and_are_callable():
         assert callable(fn), f"handler missing or not callable: {name}"
 
 
+def test_feedback_routes_expose_stats_and_list_contract():
+    src = _source()
+    assert '"/api/feedback/stats"' in src, "stats endpoint missing from dashboard router"
+    assert 'self.path == "/api/feedback/stats"' in src, "stats route not handled"
+
+
 def test_api_models_returns_picker_contract(monkeypatch):
     """The model picker depends on /api/models returning models and listed."""
     import io
@@ -122,11 +130,17 @@ def test_collect_returns_the_keys_the_page_reads():
     frontend indexes into; dropping one blanks a tab with no error."""
     expected = {
         "settings", "tools", "facts", "episodes", "soul", "chat_log", "sessions",
-        "turns", "stats", "db", "skills", "trace_file", "chat_pending", "graph",
+        "turns", "stats", "db", "skills", "trace_file", "chat_pending", "graph", "performance",
     }
     src = inspect.getsource(dashboard.collect)
     for key in expected:
         assert f'"{key}"' in src, f"collect() no longer returns: {key}"
+
+
+def test_collect_loads_eval_history_before_deriving_eval_kpis():
+    """A failing /api/data blanks the entire main dashboard, not just Ops."""
+    src = inspect.getsource(dashboard.collect)
+    assert src.index("eval_history = []") < src.index("gate_runs = eval_history")
 
 
 def test_the_removed_arena_duplicate_stays_removed():

@@ -9,6 +9,9 @@ let activeView = null, activeSub = null;
 // out of that page, what remained was two switches that change how a turn runs,
 // which is a behaviour, not a setting.
 const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
+                "ops/evals":"LLM Ops — Offline evals",
+                "ops/live":"LLM Ops — Live turn data",
+                "ops/feedback":"LLM Ops — User feedback",
                 graph:"Graph workflows — structure around the loop",
                 // Keyed by view AND sub for the Arena, now that the sidebar
                 // names the two races separately. A single title covering both
@@ -23,15 +26,18 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 database:"Database — everything Tini stores (state.db)"};
 function render(){
   if (!D) return;
-  const [v, subRaw] = (location.hash||"#overview").slice(1).split("/");
+  let [v, subRaw] = (location.hash||"#overview").slice(1).split("/");
+  // Preserve shared links and old bookmarks while keeping all operational
+  // metrics under one Ops surface.
+  if (v === "feedback") { v = "ops"; subRaw = "feedback"; }
   const sub = subRaw || null;
   const view = VIEWS[v] ? v : "overview";
-  const subChanged = sub !== activeSub || view !== activeView;
-  activeView = view; activeSub = sub;
+  const effSub = sub || (view === "compare" ? "models" : view === "ops" ? "live" : null);
+  const subChanged = effSub !== activeSub || view !== activeView;
+  activeView = view; activeSub = effSub;
   // Two nav rows can share a view, so a row that names a sub only lights up
   // for that sub. Without the fallback, landing on bare #compare would light
   // NEITHER race and the sidebar would show no current page at all.
-  const effSub = sub || (view === "compare" ? "models" : null);
   document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",
     a.dataset.v === view && (!a.dataset.sub || a.dataset.sub === effSub)));
   document.getElementById("title").textContent =
@@ -51,7 +57,7 @@ function render(){
     const main = document.querySelector("main");
     const keepScroll = !subChanged && main;
     const y = keepScroll ? main.scrollTop : 0;
-    document.getElementById("view").innerHTML = VIEWS[view](D, sub);
+    document.getElementById("view").innerHTML = VIEWS[view](D, effSub);
     if (keepScroll) main.scrollTop = y;
   }
   if (view === "roles" && (subChanged || !document.getElementById("role-list")?.dataset.loaded)) loadRoles();
