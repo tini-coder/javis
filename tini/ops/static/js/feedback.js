@@ -83,7 +83,7 @@ async function loadFeedbackData() {
     ${metricTile(stats.positive, "positive ratings", "Số thumbs-up. Dùng để xem tuyệt đối cùng với feedback coverage.", "box")}
     ${metricTile(stats.negative, "negative ratings", "Số thumbs-down. Phân loại bên dưới giúp chọn regression case hoặc lỗi cần sửa.", "box")}
     ${metricTile(stats.assistant_replies, "assistant replies", "Mẫu số dùng để tính feedback coverage và negative/reply. Đây là các message assistant đã lưu trong chat history.", "box")}
-    ${metricTile("—", "quality by version", "Feedback chưa được gắn cố định với model/prompt/config version. Cần lưu version trên mỗi turn để so sánh chất lượng giữa các thay đổi.", "box")}
+    ${metricTile(D && D.harness_version ? `<a class="reveal" onclick="location.hash='ops/harness'"><code>${esc(D.harness_version.id)}</code></a>` : "—", "active version", "Fingerprint của harness version hiện tại. Bấm để xem chi tiết cấu hình và so sánh phiên bản trong tab Harness version.", "box")}
   </div>
 
   <h2>Categories Breakdown</h2>

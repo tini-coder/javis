@@ -12,6 +12,7 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 "ops/evals":"LLM Ops — Offline evals",
                 "ops/live":"LLM Ops — Live turn data",
                 "ops/feedback":"LLM Ops — User feedback",
+                "ops/harness":"LLM Ops — Harness version",
                 graph:"Graph workflows — structure around the loop",
                 // Keyed by view AND sub for the Arena, now that the sidebar
                 // names the two races separately. A single title covering both

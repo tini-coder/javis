@@ -118,6 +118,22 @@ def test_native_tool_runs_a_child_loop_with_an_empty_tool_scope(tmp_path):
         manager.close()
 
 
+def test_empty_tool_names_inherits_parent_safe_tools(tmp_path):
+    from tini.tools.registry import Tool
+    client = ScriptedClient([response([text_block("inherited result")])])
+    settings = Settings(home=tmp_path, model="test-model")
+    parent_tools = ToolRegistry()
+    parent_tools.register(Tool("dummy_search", "A dummy search tool", {"type": "object"}, lambda: "search_result"))
+    tools, manager = make_tools(settings, parent_tools, client)
+    try:
+        spawn = next(tool for tool in tools if tool.name == "spawn_subagent")
+        synchronous = __import__("json").loads(spawn.fn(task="search task"))
+        assert synchronous["status"] == "completed"
+        assert synchronous["result"] == "inherited result"
+    finally:
+        manager.close()
+
+
 def test_native_tool_waits_for_result_unless_background_is_requested(tmp_path):
     client = ScriptedClient([response([text_block("sync result")]), response([text_block("async result")])])
     settings = Settings(home=tmp_path, model="test-model")

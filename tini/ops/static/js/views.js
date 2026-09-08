@@ -54,6 +54,69 @@ function dbQueryView(){
 
 const TRACE_PAGE_SIZE = 18;
 let tracePage = 1;
+let versionCompareA = 0, versionCompareB = 1;
+
+function setVersionCompare(side, index){
+  if (side === "a") versionCompareA = Number(index);
+  else versionCompareB = Number(index);
+  render();
+}
+
+function versionLabel(run){
+  const v = run && run.harness_version;
+  return v ? `${v.id} · ${v.model || v.provider}` : "legacy run · no version recorded";
+}
+
+function versionComparison(history){
+  if (history.length < 2) return `<div class="card empty">Run <code>make gate</code> for at least two harness versions to compare them here.</div>`;
+  versionCompareA = Math.min(Math.max(versionCompareA, 0), history.length - 1);
+  versionCompareB = Math.min(Math.max(versionCompareB, 0), history.length - 1);
+  const base = history[versionCompareA], candidate = history[versionCompareB];
+  const select = (side, chosen) => `<select class="fld" style="display:inline-block;width:auto;margin:0" onchange="setVersionCompare('${side}',this.value)">${history.map((run, i) =>
+    `<option value="${i}" ${i===chosen?"selected":""}>${esc((run.ran_at||"").replace("T"," ").slice(0,19))} · ${esc(versionLabel(run))}</option>`).join("")}</select>`;
+  const counts = run => run && run.suites && run.suites.deterministic || {};
+  const rate = run => { const c = counts(run), n = (c.passed||0) + (c.failed||0); return n ? (c.passed / n * 100) : null; };
+  const delta = (a, b, suffix="") => a == null || b == null ? "—" : `${b-a>=0?"+":""}${(b-a).toFixed(1)}${suffix}`;
+  const versionDetails = run => {
+    const v = run.harness_version;
+    return v ? `<code>${esc(v.id)}</code> · ${esc(v.provider)} / ${esc(v.model)} · prompt <code>${esc(v.soul_sha)}</code> · top-k ${v.retrieval_top_k}` : `<span class="meta">legacy — rerun gate to capture version identity</span>`;
+  };
+  return `<div class="card"><div class="compare-picks"><label>Baseline ${select("a", versionCompareA)}</label><label>Candidate ${select("b", versionCompareB)}</label></div>
+    <div class="meta" style="margin-top:8px">Baseline: ${versionDetails(base)}<br>Candidate: ${versionDetails(candidate)}</div></div>
+    ${table(["metric","baseline","candidate","delta"], [
+      `<tr><td>deterministic pass rate ${metricHelp("Tỷ lệ case deterministic pass trong cùng một gate run. Candidate phải giữ 100% trước khi so sánh chất lượng.")}</td><td>${rate(base)==null?"—":`${rate(base).toFixed(1)}%`}</td><td>${rate(candidate)==null?"—":`${rate(candidate).toFixed(1)}%`}</td><td>${delta(rate(base),rate(candidate),"pp")}</td></tr>`,
+      `<tr><td>LLM judge verdict ${metricHelp("Judge pass/fail cho mỗi run. Điểm rubric chi tiết chưa được persist, vì vậy đây chưa phải judge-score delta.")}</td><td>${esc(base.judge||"—")}</td><td>${esc(candidate.judge||"—")}</td><td>${base.judge===candidate.judge?"unchanged":"changed"}</td></tr>`,
+      `<tr><td>release verdict ${metricHelp("Release chỉ an toàn khi deterministic pass và LLM judge không fail. So sánh này là offline; live A/B metrics cần version được tag trên từng turn.")}</td><td>${esc(base.deterministic||"—")} / ${esc(base.judge||"—")}</td><td>${esc(candidate.deterministic||"—")} / ${esc(candidate.judge||"—")}</td><td>—</td></tr>`,
+    ])}
+    <div class="meta" style="margin-top:8px">Use this to compare the same frozen eval suite. A model or prompt change is identified by its fingerprint; prompt text itself is never stored in the history.</div>`;
+}
+
+function renderHarnessVersionView(d) {
+  const v = d.harness_version || {};
+  let h = `<div class="card" style="border-color:var(--accent);background:var(--accent-soft)">
+    <b>Harness Version Fingerprint & Experiment Identity</b>
+    <div class="r" style="margin-top:4px">
+      Mỗi thay đổi về Model, SOUL / System prompt, hoặc Retrieval knob sẽ làm thay đổi vân tay (fingerprint) của thí nghiệm. Release gate lưu fingerprint này bên cạnh kết quả đánh giá để bảo đảm không bao giờ so sánh nhầm hai harness khác nhau.
+    </div>
+  </div>`;
+
+  h += `<h2>Active Harness Configuration <span class="meta" style="font-weight:400">· <code>${esc(v.id || "—")}</code></span></h2>`;
+  h += `<div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${[
+    metricTile(`<code>${esc(v.id || "—")}</code>`, "version fingerprint", "Mã băm SHA256 12 ký tự đại diện duy nhất cho cấu hình harness hiện tại.", "box"),
+    metricTile(esc(v.provider || "—"), "provider", "LLM Provider đang được cấu hình (ví dụ: openai, openrouter, gemini).", "box"),
+    metricTile(esc(v.model || "—"), "primary model", "Model LLM chính được sử dụng cho suy luận.", "box"),
+    metricTile(esc(v.small_model || "—"), "small model", "Model phụ nhẹ/nhanh dùng cho triage & quick replies.", "box"),
+    metricTile(`<code>${esc(v.soul_sha || "—")}</code>`, "soul prompt sha", "SHA256 fingerprint của tập tin SOUL.md (system prompt).", "box"),
+    metricTile(v.retrieval_top_k ?? "—", "retrieval top-k", "Số lượng đoạn văn bản/kỷ niệm truy xuất từ vector store.", "box"),
+    metricTile(v.history_turns ?? "—", "history turns", "Số lượt hội thoại tối đa giữ lại trong context window.", "box"),
+    metricTile(v.graph_workflows ? "enabled" : "disabled", "graph workflows", "Trạng thái bật/tắt của các quy trình đồ thị (Graph workflows).", "box"),
+  ].join("")}</div>`;
+
+  h += `<h2>Version Delta & Comparison History</h2>`;
+  h += versionComparison(d.eval_history || []);
+
+  return h;
+}
 function tracePageNav(total, page, pages){
   if (pages <= 1) return `<div class="meta" style="margin-top:6px">${total} record${total===1?"":"s"}</div>`;
   return `<div style="display:flex;align-items:center;gap:8px;margin-top:8px">
@@ -659,14 +722,16 @@ const VIEWS = {
     return h;
   },
   ops(d, sub){
-    const tab = ["evals", "live", "feedback"].includes(sub) ? sub : "live";
+    const tab = ["evals", "live", "feedback", "harness"].includes(sub) ? sub : "live";
     let h = subtabBar("ops", [
       ["evals", "Offline evals"],
       ["live", "Live turn data"],
       ["feedback", "User feedback"],
+      ["harness", "Harness version"],
     ], tab);
 
     if (tab === "feedback") return h + renderFeedbackView(d);
+    if (tab === "harness") return h + renderHarnessVersionView(d);
 
     const s = d.stats;
     const performance = d.performance || {};

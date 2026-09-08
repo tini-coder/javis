@@ -51,6 +51,7 @@ from tini.ops.arena import (
 )
 from tini.ops.browser_agent import agent_lock, dash_session, get_agent, maybe_rotate_session
 from tini.ops.catalog import list_models
+from tini.ops.harness_version import current_harness_version
 from tini.ops.pricing import price_for, usage_summary
 from tini.ops.settings_api import apply_settings, pin_action, settings_info
 from tini.ops.tracing import TraceEncodingError, iter_trace_lines
@@ -474,6 +475,7 @@ def collect(permissions: set[str] | None = None) -> dict:
         "home": str(home.resolve()),
         "provider": settings.provider,
         "model": info["model"],
+        "harness_version": current_harness_version(),
         "stats": {
             "turns": len(turns),
             "tool_calls": len(tool_calls),
@@ -707,7 +709,9 @@ def subagents_info() -> dict:
     return {"enabled": bool(settings.experimental),
             "runs": manager.list() if manager else [],
             "max_workers": manager.max_workers if manager else 0,
-            "max_depth": manager.max_depth if manager else 0}
+            "max_depth": manager.max_depth if manager else 0,
+            "default_model": settings.model or "",
+            "small_model": settings.small_model or ""}
 
 
 def subagent_action(payload: dict) -> dict:
@@ -1075,7 +1079,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
             "/api/roles": "admin.roles", "/api/users": "admin.roles",
-            "/api/subagents": "settings.read",
+            "/api/subagents": "settings.read", "/api/harness-version": "settings.read",
         }
         for path, permission in get_permissions.items():
             if (self.path == path or self.path.startswith(path + "?")) and not self._require(user, permission):
@@ -1087,6 +1091,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(json.dumps(collect(user["permissions"]), default=str).encode(), "application/json")
             conn.close()
+        elif self.path == "/api/harness-version":
+            self._send_json(current_harness_version())
         elif self.path == "/api/compare/history":
             runs = compare_history.load_runs(load_settings().home)
             self._send(json.dumps(history_response(runs)).encode(), "application/json")

@@ -28,7 +28,7 @@ function subagentToolOptions(d){
   const tools = ((d.tools && d.tools.catalog) || [])
     .filter(tool => !["spawn_subagent", "spawn_subagents", "list_subagents", "get_subagent_result", "cancel_subagent"].includes(tool.name));
   return tools.length
-    ? tools.map(tool => `<option value="${esc(tool.name)}">${esc(tool.name)} · ${esc(tool.source)}</option>`).join("")
+    ? tools.map(tool => `<option value="${esc(tool.name)}" selected>${esc(tool.name)} · ${esc(tool.source)}</option>`).join("")
     : `<option disabled>No tools available</option>`;
 }
 
@@ -38,19 +38,33 @@ function subagentViewError(d){
     : "";
 }
 
+let subagentPollTimer = null;
+
 function subagentsView(d){
   const s = d.subagents || {enabled:false, runs:[], max_workers:0, max_depth:0};
   let h = subagentViewError(d);
+  
+  // Auto-poll if any run is active
+  const hasActive = s.runs && s.runs.some(r => ["queued", "running"].includes(r.status));
+  if (hasActive && activeView === "tools" && activeSub === "subagents") {
+    if (subagentPollTimer) clearTimeout(subagentPollTimer);
+    subagentPollTimer = setTimeout(() => refreshSubagents(), 2000);
+  }
+
   h += `<div class="subagent-layout">
     <section class="card subagent-spawn">
       <div class="u">Delegate work</div>
-      <div class="meta" style="margin-top:4px">Each child gets a fresh session. Give it a self-contained task and only the tools it needs.</div>
-      <label class="fld">Task<textarea id="sa-task" class="cmp-input" rows="5" onfocus="markEditing()" oninput="markEditing()" placeholder="Inspect the retry behavior and return three findings."></textarea></label>
+      <div class="meta" style="margin-top:4px">Main Agent orchestrates sub-tasks. Each child gets a fresh session & clean context window.</div>
+      <label class="fld">Task<textarea id="sa-task" class="cmp-input" rows="5" onfocus="markEditing()" oninput="markEditing()" placeholder="Inspect retry behavior and report findings."></textarea></label>
       <div class="subagent-fields">
         <label class="fld">Label<input id="sa-label" onfocus="markEditing()" oninput="markEditing()" placeholder="research"></label>
+        <label class="fld">Model<select id="sa-model" onfocus="markEditing()" onchange="markEditing()">
+          <option value="">Default model (${esc(d.model || "harness")})</option>
+          ${d.small_model ? `<option value="${esc(d.small_model)}">Small model (${esc(d.small_model)})</option>` : ""}
+        </select></label>
         <label class="fld">Timeout (seconds)<input id="sa-timeout" onfocus="markEditing()" oninput="markEditing()" type="number" min="1" value="300"></label>
       </div>
-      <label class="fld">Tool allowlist<select id="sa-tools" class="subagent-tools" multiple size="6" onfocus="markEditing()" onchange="markEditing()">${subagentToolOptions(d)}</select></label>
+      <label class="fld">Tool allowlist <small class="meta">(mặc định chọn tất cả tool an toàn)</small><select id="sa-tools" class="subagent-tools" multiple size="6" onfocus="markEditing()" onchange="markEditing()">${subagentToolOptions(d)}</select></label>
       <button class="save" onclick="spawnFromDashboard()" ${s.enabled?"":"disabled"}>Spawn</button>
       <span class="meta" id="sa-msg"></span>
     </section>
@@ -80,10 +94,15 @@ async function spawnFromDashboard(){
   editing = true; if (msg) msg.textContent = "spawning…";
   const picker = document.getElementById("sa-tools");
   const selectedTools = [...(picker ? picker.selectedOptions : [])].map(option => option.value);
-  const r = await postJSON("/api/subagents", {action:"spawn", task:task.value,
-    label:(document.getElementById("sa-label")||{}).value || "subagent",
-    timeout_seconds:Number((document.getElementById("sa-timeout")||{}).value || 300),
-    tool_names:selectedTools});
+  const selectedModel = (document.getElementById("sa-model")||{}).value || "";
+  const r = await postJSON("/api/subagents", {
+    action: "spawn",
+    task: task.value,
+    label: (document.getElementById("sa-label")||{}).value || "subagent",
+    model: selectedModel,
+    timeout_seconds: Number((document.getElementById("sa-timeout")||{}).value || 300),
+    tool_names: selectedTools
+  });
   if (r.error) { if (msg) msg.textContent = r.error; return; }
   editing = false; await refreshSubagents();
 }

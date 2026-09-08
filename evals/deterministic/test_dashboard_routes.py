@@ -47,6 +47,7 @@ GET_PATHS = {
     "/api/reveal",
     "/api/compare/history",
     "/api/feedback",
+    "/api/harness-version",
     "/static/",
 }
 
@@ -85,7 +86,7 @@ def test_the_handlers_behind_the_routes_exist_and_are_callable():
                  "apply_settings", "run_query", "session_action", "pin_action",
                  "list_models", "events_since", "reveal_path", "settings_info",
                  "tools_info", "subagents_info", "subagent_action", "compare_clear",
-                 "compare_regrade", "compare_delete_run"):
+                 "compare_regrade", "compare_delete_run", "current_harness_version"):
         fn = getattr(dashboard, name, None)
         assert callable(fn), f"handler missing or not callable: {name}"
 
@@ -131,6 +132,7 @@ def test_collect_returns_the_keys_the_page_reads():
     expected = {
         "settings", "tools", "facts", "episodes", "soul", "chat_log", "sessions",
         "turns", "stats", "db", "skills", "trace_file", "chat_pending", "graph", "performance",
+        "harness_version",
     }
     src = inspect.getsource(dashboard.collect)
     for key in expected:

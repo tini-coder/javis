@@ -21,9 +21,13 @@ def make_tools(settings: Settings, parent_tools: ToolRegistry, client) -> tuple[
             raise ValueError(f"working directory '{spec.cwd}' doesn't exist")
         child = ToolRegistry()
         allowed = set(spec.tool_names)
-        unknown = allowed - set(parent_tools._tools)
-        if unknown:
-            raise ValueError(f"unknown or unavailable tools: {', '.join(sorted(unknown))}")
+        if not allowed:
+            subagent_tool_names = {"spawn_subagent", "spawn_subagents", "list_subagents", "get_subagent_result", "cancel_subagent"}
+            allowed = set(parent_tools._tools.keys()) - subagent_tool_names
+        else:
+            unknown = allowed - set(parent_tools._tools)
+            if unknown:
+                raise ValueError(f"unknown or unavailable tools: {', '.join(sorted(unknown))}")
         for name in sorted(allowed):
             child.register(parent_tools._tools[name])
         child_session = Session(settings, memory=None, session_id=f"subagent:{spec.label}")

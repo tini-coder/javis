@@ -4,8 +4,7 @@ The exact prompts to run in the Arena on camera. **Paste each verbatim**
 — the arena matches by exact text to score Completion (a typo → it races but
 shows "—" for solved). Turn on **"grade with K3"** to also get the Quality score.
 
-Full battery + expected outcomes: [benchmarks.md §3](benchmarks.md). Metric
-meanings + the math: [benchmarks.md §10](benchmarks.md). This file is just the
+Full battery + expected outcomes & metric meanings: [`specs/005-evals-ops-release-gate/spec.md`](../../specs/005-evals-ops-release-gate/spec.md). This file is just the
 prompts, in shooting order.
 
 ## Act 1 — easy (everyone should pass)
@@ -74,7 +73,7 @@ top-left), then sort the table by **solved**, **K3 grade**, or **total cost**.
 make shootout-coding RUNS="kimi:kimi-k3 anthropic:claude-opus-4-8 gemini:gemini-3.5-flash"
 ```
 Each model's pi writes real code, scored by tests passing. See the "coding in the
-arena" note in [benchmarks.md §3.B](benchmarks.md) for what's built vs. not.
+arena" note in [`specs/005-evals-ops-release-gate/spec.md`](../../specs/005-evals-ops-release-gate/spec.md) for what's built vs. not.
 
 ---
 
@@ -82,7 +81,7 @@ arena" note in [benchmarks.md §3.B](benchmarks.md) for what's built vs. not.
 
 Segment order per Sean's retention call: **philosophy first, machine second,
 stakes last** — primitives are sprinkled as 15-second footnotes, never a cold
-open. Script backbone: [pi-agent.md](pi-agent.md) — the single walkthrough. Boards: `docs/whiteboards/pi-architecture.excalidraw` +
+open. Script backbone: [`specs/009-pi-agent-integration/spec.md`](../../specs/009-pi-agent-integration/spec.md) — the single walkthrough. Boards: `docs/whiteboards/pi-architecture.excalidraw` +
 `pi-vs-claude-code.excalidraw` (open on excalidraw.com to film).
 
 ## Segment A — the philosophy (Level 4, cold open)

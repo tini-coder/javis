@@ -1,33 +1,27 @@
 # docs — what is in here
 
-Twelve files with no order is a folder nobody reads. Three groups.
+Documentation, architecture guides, and filming notes. Feature specifications live in [`../specs/`](../specs/).
 
-## Reference — how the system works
+## Reference & System Architecture
 
 | file | what it answers |
 |---|---|
-| [architecture.md](architecture.md) | the four pillars, and which file is which diagram box |
-| [loop-vs-graph.md](loop-vs-graph.md) | when a turn needs shape, and why the loop never changes |
-| [agent-graphs-design.md](agent-graphs-design.md) | the graph engine's design and its fail-open rule |
-| [memory-backends-playbook.md](memory-backends-playbook.md) | seeing your memories in each provider's own console |
-| [benchmarks.md](benchmarks.md) | what has been measured, and how |
-| [integrations.md](integrations.md) | voice, Telegram, Apple, Google Calendar, MCP — all opt-in |
-| [feedback-loop.md](feedback-loop.md) | 3-level feedback loop: explicit UI ratings, online reflection & offline dataset curation |
+| [architecture.md](architecture.md) | The four pillars, and which file corresponds to which architecture box |
+| [phan-tich-ky-thuat-tini-agent.md](phan-tich-ky-thuat-tini-agent.md) | Codebase reading walkthrough in 10 minutes (Vietnamese) |
+| [`../specs/`](../specs/) | Complete feature specifications (RBAC, Unified Memory, Loop/Graph Engine, Multi-Channel Gateway, Evals Gate, Sub-Agents, Feedback Loop, Sandbox, Pi Agent Integration) |
 
 ## Write-ups — one topic, explained
 
 | file | what it is |
 |---|---|
-| [kimi-k3-explained.md](kimi-k3-explained.md) | the K3 model, and what the arena found |
-| [pi-agent.md](pi-agent.md) | delegating coding work to pi |
-| [stack-report.md](stack-report.md) | what this repo is built on and why |
+| [kimi-k3-explained.md](kimi-k3-explained.md) | The K3 model architecture explained for statistical minds |
+| [stack-report.md](stack-report.md) | What this repo is built on and technical stack verification |
+| [HANDOFF-2026-07-31.md](HANDOFF-2026-07-31.md) | Session handoff notes |
 
 ## notes/ — working material, not reference
 
 Filming checklists, rundowns and prompts — including
-[memory-video-rundown.md](notes/memory-video-rundown.md), the shot-by-shot for
-the memory-layer comparison. Useful, dated, and **not** the place to learn
-how anything works — they assume you already do.
+[memory-video-rundown.md](notes/memory-video-rundown.md), [DEMO-CHECKLIST.md](notes/DEMO-CHECKLIST.md), and [filming-prompts.md](notes/filming-prompts.md).
 
 ## Whiteboards
 
@@ -38,3 +32,4 @@ the hand-drawn masters; edit the builder, not the JSON.
 Related, and deliberately not in `docs/`: [../examples/](../examples/) is
 runnable teaching material — one folder per topic, nothing under `tini/`
 imports from it. See `CLAUDE.md` for the four rules that keep it honest.
+

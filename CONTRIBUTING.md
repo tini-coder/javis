@@ -66,7 +66,7 @@ when the rung above genuinely can't do it:
 One thing the ladder deliberately has no rung for: **a new top-level package**
 (like `tini/graph/`). That's not a contribution size, it's an architecture
 decision — it needs a written design doc and a maintainer yes before any code
-(see `docs/agent-graphs-design.md` for the precedent and the bar it had to clear).
+(see `specs/003-agent-loop-graph-engine/spec.md` for the precedent and the bar it had to clear).
 
 If you're unsure which rung you're on, open an issue and ask before writing
 code. That conversation is cheaper than a rejected PR.
