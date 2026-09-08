@@ -7,12 +7,15 @@ from __future__ import annotations
 import sqlite3
 
 from tini.config import Settings
-from tini.tools import calendar, memory_admin, messages, notes, search
+from tini.tools import calendar, memory_admin, messages, notes, search, user_management
 from tini.tools.registry import ToolRegistry
 
 
-def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None) -> ToolRegistry:
+def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None, client=None) -> ToolRegistry:
     registry = ToolRegistry()
+    registry.registered_actor = lambda: registry.actor_id
+    for tool in user_management.make_tools(conn, lambda: registry.actor_id):
+        registry.register(tool)
     registry.register(
         calendar.make_tool(
             conn,
@@ -58,6 +61,12 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None) ->
 
         for t in experimental.make_tools(settings):
             registry.register(t)
+        if client is not None:
+            from tini.subagents.tools import make_tools
+
+            native_tools, registry.subagent_manager = make_tools(settings, registry, client)
+            for t in native_tools:
+                registry.register(t)
 
     # Apple ecosystem readers/writers (opt-in; first use triggers macOS prompts).
     if settings.apple_tools:

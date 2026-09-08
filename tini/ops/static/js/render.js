@@ -88,6 +88,11 @@ const usageFooter = t => t.usage
 const teleFooter = t => `<div class="meta tele">${secs(t.latency_ms)} · ${t.iterations??"?"} iter${
   t.model?` · ${esc(t.model)}`:""}${t.consolidation?` · consolidated ${t.consolidation.new_facts} fact(s)`:""}</div>`;
 
+const feedbackRow = () => `<div class="feedback-actions" style="margin-top:6px;display:flex;gap:6px;align-items:center;">
+  <button class="btn-fb" onclick="submitFB(this, 1)" style="cursor:pointer;background:none;border:1px solid var(--border);border-radius:4px;padding:1px 6px;font-size:12px;color:var(--ink);" title="Thumbs Up">&#128077;</button>
+  <button class="btn-fb" onclick="submitFB(this, -1)" style="cursor:pointer;background:none;border:1px solid var(--border);border-radius:4px;padding:1px 6px;font-size:12px;color:var(--ink);" title="Thumbs Down">&#128078;</button>
+</div>`;
+
 const chatTurnCard = t => `<div class="card">
   <button class="msg-copy" onclick="copyMsg(this)" data-text="${esc(t.reply)}" title="Copy reply">Copy</button>
   ${(t.gate||t.graph)?`${stagesRow(t, false)}
@@ -95,6 +100,7 @@ const chatTurnCard = t => `<div class="card">
   ${nodesRow(t)}
   ${(t.tools||[]).length?`<div class="tele">${(t.tools||[]).map(toolRow).join("")}</div>`:""}
   <div class="r" style="margin-top:8px">${renderMarkdown(t.reply)}</div>
+  ${feedbackRow()}
   ${usageFooter(t)}
   ${teleFooter(t)}
 </div>`;
@@ -135,6 +141,7 @@ const stripTools = t => (t || "").replace(/\s*\[tools used:[\s\S]*\]\s*$/, "").t
 const historicalCard = m => `<div class="card">
   <button class="msg-copy" onclick="copyMsg(this)" data-text="${esc(stripTools(m.reply))}" title="Copy reply">Copy</button>
   <div class="r">${renderMarkdown(stripTools(m.reply))}</div>
+  ${feedbackRow()}
 </div>`;
 
 function renderChatLog(){
@@ -203,6 +210,10 @@ async function sendChat(fromInput){
   const input = fromInput || document.getElementById("msg") || document.getElementById("dmsg");
   const text = (input && input.value || "").trim();
   if (!text) return;
+  if (!canUseChat()){
+    showChatPermissionMessage();
+    return;
+  }
   input.value = "";
   CHAT.push({role:"user", text});
   const pending = {role:"tini", pending:true, stream:"", started: Date.now()};
@@ -213,6 +224,15 @@ async function sendChat(fromInput){
   try {
     const res = await fetch("/api/chat/stream", {method:"POST",
       headers:{"Content-Type":"application/json"}, body:JSON.stringify({message:text})});
+    if (!res.ok){
+      const error = await res.json().catch(() => ({}));
+      pending.pending = false;
+      pending.reply = error.error === "permission_denied"
+        ? "Bạn chưa được cấp quyền sử dụng chat. Vui lòng liên hệ quản trị viên để được cấp quyền chat.use."
+        : "Không thể gửi tin nhắn: " + (error.error || `HTTP ${res.status}`);
+      syncChatLogs();
+      return;
+    }
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = "";
     for (;;){

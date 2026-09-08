@@ -107,3 +107,19 @@ def test_app_js_is_gone():
     """The monolith was split; index.html must not load the old single file."""
     assert not (STATIC / "app.js").exists(), "stale app.js still present"
     assert "/static/app.js" not in INDEX, "index.html still references app.js"
+
+
+def test_ops_groups_all_operational_measurement_views():
+    """Offline checks, live telemetry, and user feedback are one Ops surface.
+
+    Keeping Feedback as a second sidebar page made the metrics hard to scan as
+    one operational story. Pin the three tabs and the absence of the old nav
+    row so a future UI edit cannot quietly split them apart again.
+    """
+    assert 'href="#ops/live" data-v="ops" data-sub="live"' in INDEX
+    assert 'data-v="feedback"' not in INDEX
+    for tab in ('["evals", "Offline evals"]', '["live", "Live turn data"]',
+                '["feedback", "User feedback"]'):
+        assert tab in JS_SRC
+    assert "function metricHelp" in JS_SRC
+    assert "metric-help" in JS_SRC

@@ -28,7 +28,7 @@ class Tini:
         from tini.memory import Memory
 
         self.memory = Memory(self.conn, self.settings, self.client)
-        self.tools = build_registry(self.conn, self.settings, self.memory)
+        self.tools = build_registry(self.conn, self.settings, self.memory, self.client)
         self.mcp_bridge = getattr(self.tools, "mcp_bridge", None)
         self.session = Session(self.settings, memory=self.memory)
         self.tracer = Tracer(self.settings)
@@ -38,6 +38,9 @@ class Tini:
         dashboard rebuilds the agent after a settings change."""
         if self.mcp_bridge is not None:
             self.mcp_bridge.close()
+        manager = getattr(self.tools, "subagent_manager", None)
+        if manager is not None:
+            manager.close()
 
     def respond(self, user_message: str, observer: Observer | None = None,
                 source: str = "cli", stream: bool = False) -> LoopResult:
@@ -153,6 +156,7 @@ class Tini:
             classify_message,
             todays_events,
         )
+        captured = {"usage": {"in": 0, "out": 0, "calls": 0}}
 
         def quick_reply(state: dict) -> str:
             prompt = QUICK_REPLY_PROMPT.format(calendar=state.get("calendar", ""),
@@ -160,9 +164,8 @@ class Tini:
             response = self.client.messages.create(
                 model=self.settings.small_model, max_tokens=600,
                 messages=[{"role": "user", "content": prompt}])
-            notify("llm", {"iteration": 1, "stop_reason": response.stop_reason,
-                           "usage": {"in": response.usage.input_tokens,
-                                     "out": response.usage.output_tokens}})
+            captured["usage"] = {"in": response.usage.input_tokens,
+                                  "out": response.usage.output_tokens, "calls": 1}
             return "".join(b.text for b in response.content if b.type == "text")
 
         graph = build_triage_graph(

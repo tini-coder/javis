@@ -39,7 +39,7 @@ def _graph(**overrides):
     base = {
         "github_fn": lambda: {"gh_text": "prs", "gh_open_prs": 2, "gh_open_issues": 1},
         "web_fn": lambda: "web",
-        "calendar_fn": lambda: {"cal_text": "cal", "cal_event_count": 1},
+        "count_users_fn": lambda: {"users_text": "1 user", "user_count": 1},
         "memory_fn": lambda s=None: "mem",
         "synth_fn": lambda s: "DIGEST",
         "draft_fn": lambda s: "/tmp/gather.md",
@@ -72,7 +72,7 @@ def test_the_four_scans_really_overlap():
     g = _graph(
         github_fn=slow("gh", {"gh_text": "", "gh_open_prs": 0, "gh_open_issues": 0}),
         web_fn=lambda: slow("web", {"web_text": ""})()["web_text"],
-        calendar_fn=slow("cal", {"cal_text": "", "cal_event_count": 0}),
+        count_users_fn=slow("users", {"users_text": "", "user_count": 0}),
         memory_fn=lambda: slow("mem", {"mem_text": ""})()["mem_text"],
     )
     t0 = time.perf_counter()
@@ -107,7 +107,7 @@ def test_synthesize_waits_for_every_scan():
     g = _graph(
         github_fn=note("scan", {"gh_text": "", "gh_open_prs": 0, "gh_open_issues": 0}),
         web_fn=lambda: (order.append("scan"), "")[-1],
-        calendar_fn=note("scan", {"cal_text": "", "cal_event_count": 0}),
+        count_users_fn=note("scan", {"users_text": "", "user_count": 0}),
         memory_fn=lambda: (order.append("scan"), "")[-1],
         synth_fn=lambda s: (order.append("synth"), "D")[-1],
     )
@@ -143,7 +143,7 @@ def test_one_dead_branch_still_yields_a_digest():
 
 
 def test_every_branch_can_die_and_the_briefing_survives():
-    for killed in ("github_fn", "web_fn", "calendar_fn", "memory_fn"):
+    for killed in ("github_fn", "web_fn", "count_users_fn", "memory_fn"):
         def boom():
             raise RuntimeError("nope")
 
@@ -156,8 +156,8 @@ def test_every_branch_can_die_and_the_briefing_survives():
 @pytest.mark.parametrize("state,expected", [
     ({"gh_open_prs": 2}, "propose"),
     ({"gh_open_issues": 1}, "propose"),
-    ({"cal_event_count": 3}, "propose"),
-    ({"gh_open_prs": 0, "gh_open_issues": 0, "cal_event_count": 0}, "quiet"),
+    ({"user_count": 3}, "propose"),
+    ({"gh_open_prs": 0, "gh_open_issues": 0, "user_count": 0}, "quiet"),
     ({}, "quiet"),
 ])
 def test_the_router_is_code_over_counts(state, expected):
@@ -172,7 +172,7 @@ def test_a_quiet_morning_writes_nothing():
     wrote: list[str] = []
     g = _graph(
         github_fn=lambda: {"gh_text": "", "gh_open_prs": 0, "gh_open_issues": 0},
-        calendar_fn=lambda: {"cal_text": "", "cal_event_count": 0},
+        count_users_fn=lambda: {"users_text": "", "user_count": 0},
         draft_fn=lambda s: (wrote.append("x"), "/tmp/x")[-1],
     )
     state = run_graph(g, {})

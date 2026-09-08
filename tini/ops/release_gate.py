@@ -45,6 +45,7 @@ def report(deterministic: str, judge: str, suites: dict | None = None) -> None:
     from datetime import datetime
 
     from tini.config import load_settings
+    from tini.ops.harness_version import current_harness_version
 
     settings = load_settings()
     settings.ensure_home()
@@ -53,6 +54,7 @@ def report(deterministic: str, judge: str, suites: dict | None = None) -> None:
         "judge": judge,
         "suites": suites or {},
         "ran_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "harness_version": current_harness_version(),
     }
     (settings.home / "eval_report.json").write_text(json.dumps(record), encoding="utf-8")
     with (settings.home / "eval_runs.jsonl").open("a", encoding="utf-8") as f:

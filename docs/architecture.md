@@ -71,7 +71,7 @@ flowchart TB
   around the untouched loop — the `full_agent` node IS `run_loop`. Routers are plain
   code reading state a model wrote; every failure fails open to the plain loop; the
   dashboard renders the topology from the engine's own `describe()` so the picture
-  can't drift. See `docs/agent-graphs-design.md`.
+  can't drift. See `specs/003-agent-loop-graph-engine/spec.md`.
 
 ## What this deliberately is not
 

@@ -9,6 +9,10 @@ let activeView = null, activeSub = null;
 // out of that page, what remained was two switches that change how a turn runs,
 // which is a behaviour, not a setting.
 const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
+                "ops/evals":"LLM Ops — Offline evals",
+                "ops/live":"LLM Ops — Live turn data",
+                "ops/feedback":"LLM Ops — User feedback",
+                "ops/harness":"LLM Ops — Harness version",
                 graph:"Graph workflows — structure around the loop",
                 // Keyed by view AND sub for the Arena, now that the sidebar
                 // names the two races separately. A single title covering both
@@ -18,17 +22,23 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 "compare/models":"Model race — ten brains, one harness",
                 "compare/memory":"Memory race — one brain, five places to put facts",
                 settings:"Behaviour — how a turn runs",
+                roles:"Roles & access",
+                users:"Users",
                 database:"Database — everything Tini stores (state.db)"};
 function render(){
   if (!D) return;
-  const [v, subRaw] = (location.hash||"#overview").slice(1).split("/");
+  let [v, subRaw] = (location.hash||"#overview").slice(1).split("/");
+  // Preserve shared links and old bookmarks while keeping all operational
+  // metrics under one Ops surface.
+  if (v === "feedback") { v = "ops"; subRaw = "feedback"; }
   const sub = subRaw || null;
   const view = VIEWS[v] ? v : "overview";
-  const subChanged = sub !== activeSub || view !== activeView;
+  const effSub = sub || (view === "compare" ? "models" : view === "ops" ? "live" : null);
+  const subChanged = effSub !== activeSub || view !== activeView;
+  activeView = view; activeSub = effSub;
   // Two nav rows can share a view, so a row that names a sub only lights up
   // for that sub. Without the fallback, landing on bare #compare would light
   // NEITHER race and the sidebar would show no current page at all.
-  const effSub = sub || (view === "compare" ? "models" : null);
   document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",
     a.dataset.v === view && (!a.dataset.sub || a.dataset.sub === effSub)));
   document.getElementById("title").textContent =
@@ -36,7 +46,9 @@ function render(){
   if (view === "overview" || view === "graph"){
     // don't rebuild mid-animation or the glowing SVG gets wiped
     if (activeView !== view || !animating){ document.getElementById("view").innerHTML = VIEWS[view](D); }
-  } else if ((view === "memory" || view === "settings" || view === "database" || view === "compare" || view === "models" || view === "connections") && editing && !subChanged){
+  } else if ((view === "roles" || view === "users") && !subChanged){
+    // Role forms contain several controls and must survive the 5s data poll.
+  } else if ((view === "memory" || view === "settings" || view === "database" || view === "compare" || view === "models" || view === "connections" || view === "tools") && editing && !subChanged){
     // don't wipe an in-progress edit on the 5s refresh — but DO switch sub-tabs
   } else {
     editing = false;
@@ -46,10 +58,11 @@ function render(){
     const main = document.querySelector("main");
     const keepScroll = !subChanged && main;
     const y = keepScroll ? main.scrollTop : 0;
-    document.getElementById("view").innerHTML = VIEWS[view](D, sub);
+    document.getElementById("view").innerHTML = VIEWS[view](D, effSub);
     if (keepScroll) main.scrollTop = y;
   }
-  activeView = view; activeSub = sub;
+  if (view === "roles" && (subChanged || !document.getElementById("role-list")?.dataset.loaded)) loadRoles();
+  if (view === "users" && (subChanged || !document.getElementById("user-list")?.dataset.loaded)) loadUsers();
   document.getElementById("model").textContent = `${D.provider} · ${D.model}`;
   document.getElementById("n-gw").textContent = (D.chat_log||[]).length;
   document.getElementById("n-loop").textContent = D.stats.turns;
@@ -78,13 +91,22 @@ async function restoreDock(){
   await loadThreadInto(sid, {setSession: true});
 }
 async function refresh(){
+  if (!AUTH){ await authState(); }
+  if (!AUTH || !AUTH.user) return;
   try {
-    D = await (await fetch("/api/data")).json(); lastFetch = Date.now();
+    D = await (await fetch("/api/data")).json();
+    D.subagents = await (await fetch("/api/subagents")).json();
+    lastFetch = Date.now();
     render(); tickLive();
     syncModelChip();  // keep the dock's model pill in sync with the active brain
     applyTele();      // reflect the stats on/off choice (default on)
-    syncLiveView();   // live-update an opened conversation (e.g. new phone messages)
-    if (!dockRestored) restoreDock();
+    if (canUseChat()) {
+      syncLiveView();   // live-update an opened conversation (e.g. new phone messages)
+      if (!dockRestored) restoreDock();
+    } else if (!dockRestored) {
+      dockRestored = true;
+      showChatPermissionMessage();
+    }
     // Self-heal the Compare scoreboard: it otherwise only loads on tab-open and
     // after a race, so a slow/interrupted race (or a server blip) can leave it
     // showing a partial set. Re-pull the server totals while viewing the tab —

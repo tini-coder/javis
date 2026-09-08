@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from tini import db
 from tini.config import load_settings
 from tini.db import connect
 from tini.integrations import (
@@ -40,7 +41,7 @@ from tini.integrations import (
     list_providers,
     test_integration,
 )
-from tini.ops import browser_agent, commands, compare_history
+from tini.ops import auth, browser_agent, commands, compare_history
 from tini.ops.arena import (
     compare_clear,
     compare_delete_run,
@@ -50,6 +51,7 @@ from tini.ops.arena import (
 )
 from tini.ops.browser_agent import agent_lock, dash_session, get_agent, maybe_rotate_session
 from tini.ops.catalog import list_models
+from tini.ops.harness_version import current_harness_version
 from tini.ops.pricing import price_for, usage_summary
 from tini.ops.settings_api import apply_settings, pin_action, settings_info
 from tini.ops.tracing import TraceEncodingError, iter_trace_lines
@@ -61,7 +63,7 @@ PORT = 9000
 STATIC = Path(__file__).resolve().parent / "static"
 
 
-def chat(message: str) -> dict:
+def chat(message: str, permissions: set[str] | None = None, actor_id: int | None = None) -> dict:
     """One turn, one JSON result — the non-streaming door to the same room.
 
     The dashboard itself uses /api/chat/stream; this exists for scripts and for
@@ -77,11 +79,12 @@ def chat(message: str) -> dict:
         if kind == "done":
             final.update(ev)
 
-    chat_stream(message, collect_done)
+    chat_stream(message, collect_done, permissions=permissions, actor_id=actor_id)
     return final
 
 
-def chat_stream(message: str, emit) -> None:
+def chat_stream(message: str, emit, permissions: set[str] | None = None,
+                actor_id: int | None = None) -> None:
     """Run one turn, calling emit(kind, event) for every harness event AS it
     happens — gate decision, tool calls, and the reply text token by token —
     so the browser can show thinking stream in (like the CLI/voice do). Ends
@@ -105,9 +108,17 @@ def chat_stream(message: str, emit) -> None:
     with agent_lock:
         agent = get_agent()
         maybe_rotate_session(agent)
+        previous_permissions = agent.tools.permissions
+        previous_actor_id = agent.tools.actor_id
+        agent.tools.permissions = permissions
+        agent.tools.actor_id = actor_id
         start = datetime.now(UTC)
-        result = agent.respond(message, observer=observer, source="dashboard", stream=True)
-        latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
+        try:
+            result = agent.respond(message, observer=observer, source="dashboard", stream=True)
+            latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
+        finally:
+            agent.tools.permissions = previous_permissions
+            agent.tools.actor_id = previous_actor_id
 
     gate = next((e for e in events if e["kind"] == "gate"), None)
     cons = next((e for e in events if e["kind"] == "consolidation"), None)
@@ -261,7 +272,7 @@ def _get_notion_store():
     return _notion_store
 
 
-def collect() -> dict:
+def collect(permissions: set[str] | None = None) -> dict:
     """Everything the page shows, in one JSON blob."""
     settings = load_settings()
     info = settings_info()
@@ -366,9 +377,25 @@ def collect() -> dict:
 
     latencies = sorted(t["latency_ms"] for t in turns if t["latency_ms"] is not None)
     total_cost = sum(t["cost"] for t in turns)
+    tool_calls = [tool for turn in turns for tool in turn["tools"]]
+    tool_successes = sum(1 for tool in tool_calls if tool["status"] != "error")
+    tool_error_breakdown: dict[str, int] = {}
+    for tool in tool_calls:
+        if tool["status"] == "error":
+            name = tool.get("tool") or "unknown"
+            tool_error_breakdown[name] = tool_error_breakdown.get(name, 0) + 1
+    completed_turns = sum(1 for turn in turns if not turn.get("unfinished"))
+    gate_decisions = sum(1 for turn in turns if turn["gate"])
+    gate_skips = sum(1 for turn in turns if turn["gate"] and turn["gate"].get("decision") == "skip")
+    gate_retrieves = sum(1 for turn in turns if turn["gate"] and turn["gate"].get("decision") == "retrieve")
 
     def pct(p: float) -> int:
         return latencies[min(len(latencies) - 1, int(len(latencies) * p))] if latencies else 0
+
+    feedback_stats = db.get_feedback_stats(conn)
+    eval_dataset = Path(__file__).resolve().parents[2] / "evals" / "dataset.jsonl"
+    eval_dataset_cases = (sum(1 for line in eval_dataset.read_text(encoding="utf-8").splitlines()
+                              if line.strip()) if eval_dataset.exists() else 0)
 
     from tini.memory import bundled_skill_dirs
     from tini.memory.procedural.loader import SkillLoader
@@ -394,6 +421,9 @@ def collect() -> dict:
             except json.JSONDecodeError:
                 pass
     eval_history.reverse()
+    gate_runs = eval_history
+    gate_passes = sum(1 for run in gate_runs
+                      if run.get("deterministic") == "pass" and run.get("judge") != "fail")
 
     outbox = [{"name": p.name, "text": p.read_text(encoding="utf-8")[:400]}
               for p in sorted((home / "outbox").glob("*.txt"), reverse=True)[:20]]
@@ -445,12 +475,13 @@ def collect() -> dict:
         "home": str(home.resolve()),
         "provider": settings.provider,
         "model": info["model"],
+        "harness_version": current_harness_version(),
         "stats": {
             "turns": len(turns),
-            "tool_calls": sum(len(t["tools"]) for t in turns),
-            "tool_errors": sum(1 for t in turns for x in t["tools"] if x["status"] == "error"),
-            "gate_skips": sum(1 for t in turns if t["gate"] and t["gate"].get("decision") == "skip"),
-            "gate_retrieves": sum(1 for t in turns if t["gate"] and t["gate"].get("decision") == "retrieve"),
+            "tool_calls": len(tool_calls),
+            "tool_errors": len(tool_calls) - tool_successes,
+            "gate_skips": gate_skips,
+            "gate_retrieves": gate_retrieves,
             "tokens_in": sum(c.get("usage", {}).get("in", 0) for t in turns for c in t["llm_calls"]),
             "tokens_out": sum(c.get("usage", {}).get("out", 0) for t in turns for c in t["llm_calls"]),
             "cost": round(total_cost, 4),
@@ -484,6 +515,27 @@ def collect() -> dict:
         "skills": skills,
         "eval_report": eval_report,
         "eval_history": eval_history,
+        "performance": {
+            "live": {
+                "completed_turns": completed_turns,
+                "unfinished_turns": len(turns) - completed_turns,
+                "turn_completion_rate": round(completed_turns / len(turns) * 100, 1) if turns else 0.0,
+                "tool_success_rate": round(tool_successes / len(tool_calls) * 100, 1) if tool_calls else 0.0,
+                "tool_error_breakdown": tool_error_breakdown,
+                "latency_p50": pct(0.5),
+                "latency_p95": pct(0.95),
+                "cost_per_turn": total_cost / len(turns) if turns else 0.0,
+                "cost_per_completed_turn": total_cost / completed_turns if completed_turns else 0.0,
+                "retrieval_rate": round(gate_retrieves / gate_decisions * 100, 1) if gate_decisions else 0.0,
+                "gate_decisions": gate_decisions,
+            },
+            "feedback": feedback_stats,
+            "evals": {
+                "gate_runs": len(gate_runs),
+                "gate_pass_rate": round(gate_passes / len(gate_runs) * 100, 1) if gate_runs else 0.0,
+                "dataset_cases": eval_dataset_cases,
+            },
+        },
         "graph": {
             # NOTE: `enabled` gates TRIAGE ONLY — the per-message front door.
             # `tini gather` is a routine you run yourself and ignores this flag
@@ -498,7 +550,7 @@ def collect() -> dict:
         "settings": info,
         "providers": [asdict(view) for view in list_providers()],
         "connections": [asdict(view) for view in list_connections()],
-        "tools": tools_info(),
+        "tools": tools_info(permissions),
         "usage": usage_summary(home),
     }
 
@@ -565,7 +617,7 @@ def _tool_source(name: str, mcp_servers: list[str]) -> str:
     return "other"
 
 
-def tools_info() -> dict:
+def tools_info(permissions: set[str] | None = None) -> dict:
     """The agent's available tools + any configured MCP servers — so the Tools
     tab shows CAPABILITIES, not just the artifacts tool calls produced. Reflects
     the live agent's registry when one exists (exact), else builds a display-only
@@ -590,7 +642,7 @@ def tools_info() -> dict:
         # Display-only: same tools minus MCP (building the real registry would
         # start MCP servers, which we don't want on a 5-second poll).
         from tini.memory import Memory
-        from tini.tools import calendar, memory_admin, messages, notes, search
+        from tini.tools import calendar, memory_admin, messages, notes, search, user_management
 
         conn = connect(settings.home)
         try:
@@ -617,6 +669,7 @@ def tools_info() -> dict:
                  notes.make_tool(conn), messages.make_tool(settings.home),
                  search.make_tool(),
                  memory_admin.make_update_soul_tool(settings)]
+        tools += user_management.make_tools(conn, lambda: None)
         if mem is not None:
             tools += [memory_admin.make_manage_memory_tool(mem),
                       memory_admin.make_create_skill_tool(settings, mem)]
@@ -633,6 +686,9 @@ def tools_info() -> dict:
 
             tools += experimental_tools.make_tools(settings)
     for t in tools:
+        required = auth.permission_for_tool(t.name)
+        if permissions is not None and required and required not in permissions:
+            continue
         catalog.append({"name": t.name, "description": t.description,
                         "source": _tool_source(t.name, mcp["servers"])})
     catalog.sort(key=lambda c: (c["source"], c["name"]))
@@ -640,6 +696,49 @@ def tools_info() -> dict:
 
     return {"catalog": catalog, "mcp": mcp, "apple_on": settings.apple_tools,
             "planned": PLANNED}   # whiteboard boxes not wired in yet (coming soon)
+
+
+def subagents_info() -> dict:
+    """Return live native child runs without creating the agent on page load."""
+    settings = load_settings()
+    live = browser_agent.current()
+    manager = getattr(getattr(live, "tools", None), "subagent_manager", None)
+    # The manager is created lazily with the dashboard agent. Do not report the
+    # feature as disabled just because nobody has opened a chat yet; the POST
+    # action can create that agent when the user presses Spawn.
+    return {"enabled": bool(settings.experimental),
+            "runs": manager.list() if manager else [],
+            "max_workers": manager.max_workers if manager else 0,
+            "max_depth": manager.max_depth if manager else 0,
+            "default_model": settings.model or "",
+            "small_model": settings.small_model or ""}
+
+
+def subagent_action(payload: dict) -> dict:
+    """Spawn or cancel a child through the dashboard's live agent manager."""
+    from tini.subagents.models import SubAgentSpec
+
+    action = payload.get("action")
+    with agent_lock:
+        agent = browser_agent.get_agent()
+        manager = getattr(agent.tools, "subagent_manager", None)
+        if manager is None:
+            return {"error": "native sub-agents are off; set TINI_EXPERIMENTAL=1 and restart"}
+        if action == "cancel":
+            run = manager.cancel(str(payload.get("run_id", "")))
+            return {"run": run} if run else {"error": "sub-agent run not found"}
+        if action == "spawn":
+            raw_tools = payload.get("tool_names") or []
+            if isinstance(raw_tools, str):
+                raw_tools = raw_tools.split(",")
+            tool_names = tuple(str(x).strip() for x in raw_tools if str(x).strip())
+            run = manager.spawn(SubAgentSpec(
+                task=str(payload.get("task", "")), label=str(payload.get("label", "subagent")),
+                parent_session_id=agent.session.session_id, model=str(payload.get("model", "")),
+                tool_names=tool_names, cwd=str(payload.get("cwd", "")),
+                timeout_seconds=int(payload.get("timeout_seconds", 300) or 300)))
+            return {"run": run.public()}
+    return {"error": f"unknown action {action}"}
 
 
 def run_query(payload: dict) -> dict:
@@ -922,6 +1021,38 @@ def events_since(cursor):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def _db_user(self):
+        settings = load_settings()
+        settings.ensure_home()
+        conn = connect(settings.home)
+        return conn, auth.current_user(conn, auth.cookie_session(self.headers))
+
+    def _send_json(self, payload: dict, status: int = 200, headers: dict[str, str] | None = None) -> None:
+        body = json.dumps(payload, default=str).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _guard(self):
+        conn, user = self._db_user()
+        if user is None:
+            status = 428 if auth.user_count(conn) == 0 else 401
+            self._send_json({"error": "setup_required" if status == 428 else "login_required"}, status)
+            conn.close()
+            return None
+        conn.close()
+        return user
+
+    def _require(self, user, permission: str) -> bool:
+        if auth.has(user, permission):
+            return True
+        self._send_json({"error": "permission_denied", "permission": permission}, 403)
+        return False
+
     def _send(self, body: bytes, ctype: str, *, no_cache: bool = False) -> None:
         self.send_response(200)
         self.send_header("Content-Type", ctype)
@@ -934,8 +1065,34 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/api/auth":
+            conn, user = self._db_user()
+            self._send_json({"setup_required": auth.user_count(conn) == 0,
+                             "user": auth.public_user(user),
+                             "permissions": auth.PERMISSIONS})
+            conn.close()
+            return
+        user = self._guard() if self.path.startswith("/api/") else None
+        if self.path.startswith("/api/") and user is None:
+            return
+        get_permissions = {
+            "/api/compare/history": "settings.read", "/api/models": "settings.read",
+            "/api/events": "settings.read", "/api/reveal": "memory.read",
+            "/api/roles": "admin.roles", "/api/users": "admin.roles",
+            "/api/subagents": "settings.read", "/api/harness-version": "settings.read",
+        }
+        for path, permission in get_permissions.items():
+            if (self.path == path or self.path.startswith(path + "?")) and not self._require(user, permission):
+                return
         if self.path == "/api/data":
-            self._send(json.dumps(collect(), default=str).encode(), "application/json")
+            conn, user = self._db_user()
+            if not auth.has(user, "settings.read") and not auth.has(user, "chat.use"):
+                self._send_json({"error": "permission_denied", "permission": "settings.read"}, 403)
+            else:
+                self._send(json.dumps(collect(user["permissions"]), default=str).encode(), "application/json")
+            conn.close()
+        elif self.path == "/api/harness-version":
+            self._send_json(current_harness_version())
         elif self.path == "/api/compare/history":
             runs = compare_history.load_runs(load_settings().home)
             self._send(json.dumps(history_response(runs)).encode(), "application/json")
@@ -999,6 +1156,34 @@ class Handler(BaseHTTPRequestHandler):
 
             prov = parse_qs(urlparse(self.path).query).get("provider", [None])[0]
             self._send(json.dumps(list_models(prov)).encode(), "application/json")
+        elif self.path == "/api/roles":
+            conn, user = self._db_user()
+            if user is None or not auth.has(user, "admin.roles"):
+                self._send_json({"error": "permission_denied"}, 403)
+            else:
+                self._send_json({"roles": auth.roles(conn), "permissions": auth.PERMISSIONS})
+            conn.close()
+        elif self.path == "/api/users":
+            conn, user = self._db_user()
+            if user is None or not auth.has(user, "admin.roles"):
+                self._send_json({"error": "permission_denied"}, 403)
+            else:
+                self._send_json({"users": auth.users(conn), "roles": auth.roles(conn)})
+            conn.close()
+        elif self.path == "/api/subagents":
+            self._send_json(subagents_info())
+        elif self.path == "/api/feedback" or self.path.startswith("/api/feedback?"):
+            from urllib.parse import parse_qs, urlparse
+            conn, _ = self._db_user()
+            session_id = parse_qs(urlparse(self.path).query).get("session_id", [None])[0]
+            feedbacks = db.get_feedbacks(conn, session_id=session_id)
+            conn.close()
+            self._send_json({"feedbacks": feedbacks})
+        elif self.path == "/api/feedback/stats":
+            conn, _ = self._db_user()
+            stats = db.get_feedback_stats(conn)
+            conn.close()
+            self._send_json(stats)
         elif self.path.startswith("/api/events"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1028,6 +1213,98 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
+        if self.path == "/api/auth":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            conn, user = self._db_user()
+            action = payload.get("action")
+            if action == "setup":
+                result = auth.setup_admin(conn, payload.get("username", ""), payload.get("password", ""))
+                if result is None:
+                    self._send_json({"error": "first admin requires a username and a password of at least 12 characters"}, 400)
+                else:
+                    token, _ = auth.login(conn, payload["username"], payload["password"])
+                    self._send_json({"ok": True, "user": auth.public_user(result)}, headers={
+                        "Set-Cookie": f"{auth.SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/"})
+            elif action == "login":
+                token, result = auth.login(conn, payload.get("username", ""), payload.get("password", ""))
+                if result is None:
+                    self._send_json({"error": "invalid credentials"}, 401)
+                else:
+                    self._send_json({"ok": True, "user": auth.public_user(result)}, headers={
+                        "Set-Cookie": f"{auth.SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/"})
+            elif action == "logout":
+                auth.logout(auth.cookie_session(self.headers))
+                self._send_json({"ok": True}, headers={"Set-Cookie": f"{auth.SESSION_COOKIE}=; Max-Age=0; Path=/"})
+            else:
+                self._send_json({"error": "unknown auth action"}, 400)
+            conn.close()
+            return
+        user = self._guard()
+        if self.path.startswith("/api/") and user is None:
+            return
+        required = {
+            "/api/chat": "chat.use", "/api/chat/stream": "chat.use", "/api/voice": "chat.use",
+            "/api/session": "chat.use", "/api/memory": "memory.write", "/api/query": "settings.read",
+            "/api/settings": "settings.write", "/api/connections": "settings.write",
+            "/api/connections/test": "settings.write", "/api/providers": "settings.write",
+            "/api/pin": "settings.write", "/api/compare/stream": "settings.read",
+            "/api/graph/stream": "chat.use",
+            "/api/subagents": "chat.use",
+            "/api/feedback": "chat.use",
+            "/api/roles": "admin.roles",
+            "/api/users": "admin.roles",
+        }
+        permission = required.get(self.path)
+        if permission and not self._require(user, permission):
+            return
+        if self.path == "/api/feedback":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            conn, _ = self._db_user()
+            fid = db.add_feedback(
+                conn,
+                session_id=payload.get("session_id", "default"),
+                rating=int(payload.get("rating", 0)),
+                turn_id=payload.get("turn_id"),
+                category=payload.get("category", ""),
+                comment=payload.get("comment", "")
+            )
+            comment = (payload.get("comment") or "").strip()
+            rating = int(payload.get("rating", 0))
+            if rating < 0 and comment:
+                try:
+                    from tini.ops.feedback_loop import process_explicit_feedback
+                    process_explicit_feedback(conn, session_id=payload.get("session_id", "default"),
+                                              comment=comment, category=payload.get("category", ""))
+                except Exception:
+                    pass
+            conn.close()
+            self._send_json({"ok": True, "id": fid})
+            return
+        if self.path == "/api/roles":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            conn, _ = self._db_user()
+            try:
+                out = auth.save_role(conn, payload.get("id"), payload.get("name", ""),
+                                     payload.get("description", ""), payload.get("permissions", []))
+            except Exception as exc:
+                out = {"error": f"{type(exc).__name__}: {exc}"}
+            conn.close()
+            self._send_json(out, 200 if out.get("ok") else 400)
+            return
+        if self.path == "/api/users":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            conn, _ = self._db_user()
+            if payload.get("action") == "update_role":
+                out = auth.update_user_role(conn, int(payload.get("user_id", 0) or 0),
+                                            int(payload.get("role_id", 0) or 0), actor_id=user["id"])
+            elif payload.get("action") == "delete_user":
+                out = auth.delete_user(conn, int(payload.get("user_id", 0) or 0), actor_id=user["id"])
+            else:
+                out = auth.create_user(conn, payload.get("username", ""), payload.get("password", ""),
+                                       int(payload.get("role_id", 0) or 0), actor_id=user["id"])
+            conn.close()
+            self._send_json(out, 200 if out.get("ok") else 400)
+            return
         # /api/voice takes a raw audio blob, not JSON — handle it first.
         if self.path == "/api/voice":
             raw = self.rfile.read(length)
@@ -1053,7 +1330,7 @@ class Handler(BaseHTTPRequestHandler):
                 emit("done", {"error": "empty message"})
                 return
             try:
-                chat_stream(message, emit)
+                chat_stream(message, emit, permissions=user["permissions"], actor_id=user["id"])
             except Exception as exc:  # surface as a terminal event, don't 500
                 emit("done", {"error": f"{type(exc).__name__}: {exc}"})
             return
@@ -1151,7 +1428,8 @@ class Handler(BaseHTTPRequestHandler):
             graph_stream(payload, emit)
             return
         routes = {"/api/chat": None, "/api/memory": memory_action, "/api/settings": apply_settings,
-                  "/api/query": run_query, "/api/session": session_action, "/api/pin": pin_action,
+              "/api/query": run_query, "/api/session": session_action, "/api/pin": pin_action,
+              "/api/subagents": subagent_action,
                   "/api/connections": None, "/api/connections/test": None,
                   "/api/providers": None,
                   "/api/compare/clear": compare_clear,
@@ -1164,7 +1442,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/chat":
                 message = (payload.get("message") or "").strip()
-                out = chat(message) if message else {"error": "empty message"}
+                out = chat(message, permissions=user["permissions"], actor_id=user["id"]) if message else {"error": "empty message"}
             elif self.path == "/api/connections":
                 result = apply_integration(payload.get("key", ""), payload.get("values") or {},
                                            tuple(payload.get("clear") or ()), force=bool(payload.get("force")))

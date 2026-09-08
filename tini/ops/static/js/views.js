@@ -11,6 +11,15 @@ function subtabBar(view, tabs, active){
       n!=null?`<span class="n">${n}</span>`:""}</a>`).join("")}</div>`;
 }
 
+// Every performance number carries its definition at the point of use. A
+// dashboard without this turns a convenient-looking percentage into a trap.
+function metricHelp(meaning){
+  return `<span class="metric-help" tabindex="0" role="img" aria-label="Metric help" data-tooltip="${esc(meaning)}">i</span>`;
+}
+function metricTile(value, label, meaning, kind="tile", valueClass=""){
+  return `<div class="${kind}"><b class="${valueClass}">${value}</b><span>${esc(label)} ${metricHelp(meaning)}</span></div>`;
+}
+
 // A raw SQLite table, scrollable, with the column names AS the (indigo) sticky
 // headers so the schema lines up over its data instead of floating above it.
 function dbTable(t){
@@ -45,6 +54,69 @@ function dbQueryView(){
 
 const TRACE_PAGE_SIZE = 18;
 let tracePage = 1;
+let versionCompareA = 0, versionCompareB = 1;
+
+function setVersionCompare(side, index){
+  if (side === "a") versionCompareA = Number(index);
+  else versionCompareB = Number(index);
+  render();
+}
+
+function versionLabel(run){
+  const v = run && run.harness_version;
+  return v ? `${v.id} · ${v.model || v.provider}` : "legacy run · no version recorded";
+}
+
+function versionComparison(history){
+  if (history.length < 2) return `<div class="card empty">Run <code>make gate</code> for at least two harness versions to compare them here.</div>`;
+  versionCompareA = Math.min(Math.max(versionCompareA, 0), history.length - 1);
+  versionCompareB = Math.min(Math.max(versionCompareB, 0), history.length - 1);
+  const base = history[versionCompareA], candidate = history[versionCompareB];
+  const select = (side, chosen) => `<select class="fld" style="display:inline-block;width:auto;margin:0" onchange="setVersionCompare('${side}',this.value)">${history.map((run, i) =>
+    `<option value="${i}" ${i===chosen?"selected":""}>${esc((run.ran_at||"").replace("T"," ").slice(0,19))} · ${esc(versionLabel(run))}</option>`).join("")}</select>`;
+  const counts = run => run && run.suites && run.suites.deterministic || {};
+  const rate = run => { const c = counts(run), n = (c.passed||0) + (c.failed||0); return n ? (c.passed / n * 100) : null; };
+  const delta = (a, b, suffix="") => a == null || b == null ? "—" : `${b-a>=0?"+":""}${(b-a).toFixed(1)}${suffix}`;
+  const versionDetails = run => {
+    const v = run.harness_version;
+    return v ? `<code>${esc(v.id)}</code> · ${esc(v.provider)} / ${esc(v.model)} · prompt <code>${esc(v.soul_sha)}</code> · top-k ${v.retrieval_top_k}` : `<span class="meta">legacy — rerun gate to capture version identity</span>`;
+  };
+  return `<div class="card"><div class="compare-picks"><label>Baseline ${select("a", versionCompareA)}</label><label>Candidate ${select("b", versionCompareB)}</label></div>
+    <div class="meta" style="margin-top:8px">Baseline: ${versionDetails(base)}<br>Candidate: ${versionDetails(candidate)}</div></div>
+    ${table(["metric","baseline","candidate","delta"], [
+      `<tr><td>deterministic pass rate ${metricHelp("Tỷ lệ case deterministic pass trong cùng một gate run. Candidate phải giữ 100% trước khi so sánh chất lượng.")}</td><td>${rate(base)==null?"—":`${rate(base).toFixed(1)}%`}</td><td>${rate(candidate)==null?"—":`${rate(candidate).toFixed(1)}%`}</td><td>${delta(rate(base),rate(candidate),"pp")}</td></tr>`,
+      `<tr><td>LLM judge verdict ${metricHelp("Judge pass/fail cho mỗi run. Điểm rubric chi tiết chưa được persist, vì vậy đây chưa phải judge-score delta.")}</td><td>${esc(base.judge||"—")}</td><td>${esc(candidate.judge||"—")}</td><td>${base.judge===candidate.judge?"unchanged":"changed"}</td></tr>`,
+      `<tr><td>release verdict ${metricHelp("Release chỉ an toàn khi deterministic pass và LLM judge không fail. So sánh này là offline; live A/B metrics cần version được tag trên từng turn.")}</td><td>${esc(base.deterministic||"—")} / ${esc(base.judge||"—")}</td><td>${esc(candidate.deterministic||"—")} / ${esc(candidate.judge||"—")}</td><td>—</td></tr>`,
+    ])}
+    <div class="meta" style="margin-top:8px">Use this to compare the same frozen eval suite. A model or prompt change is identified by its fingerprint; prompt text itself is never stored in the history.</div>`;
+}
+
+function renderHarnessVersionView(d) {
+  const v = d.harness_version || {};
+  let h = `<div class="card" style="border-color:var(--accent);background:var(--accent-soft)">
+    <b>Harness Version Fingerprint & Experiment Identity</b>
+    <div class="r" style="margin-top:4px">
+      Mỗi thay đổi về Model, SOUL / System prompt, hoặc Retrieval knob sẽ làm thay đổi vân tay (fingerprint) của thí nghiệm. Release gate lưu fingerprint này bên cạnh kết quả đánh giá để bảo đảm không bao giờ so sánh nhầm hai harness khác nhau.
+    </div>
+  </div>`;
+
+  h += `<h2>Active Harness Configuration <span class="meta" style="font-weight:400">· <code>${esc(v.id || "—")}</code></span></h2>`;
+  h += `<div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${[
+    metricTile(`<code>${esc(v.id || "—")}</code>`, "version fingerprint", "Mã băm SHA256 12 ký tự đại diện duy nhất cho cấu hình harness hiện tại.", "box"),
+    metricTile(esc(v.provider || "—"), "provider", "LLM Provider đang được cấu hình (ví dụ: openai, openrouter, gemini).", "box"),
+    metricTile(esc(v.model || "—"), "primary model", "Model LLM chính được sử dụng cho suy luận.", "box"),
+    metricTile(esc(v.small_model || "—"), "small model", "Model phụ nhẹ/nhanh dùng cho triage & quick replies.", "box"),
+    metricTile(`<code>${esc(v.soul_sha || "—")}</code>`, "soul prompt sha", "SHA256 fingerprint của tập tin SOUL.md (system prompt).", "box"),
+    metricTile(v.retrieval_top_k ?? "—", "retrieval top-k", "Số lượng đoạn văn bản/kỷ niệm truy xuất từ vector store.", "box"),
+    metricTile(v.history_turns ?? "—", "history turns", "Số lượt hội thoại tối đa giữ lại trong context window.", "box"),
+    metricTile(v.graph_workflows ? "enabled" : "disabled", "graph workflows", "Trạng thái bật/tắt của các quy trình đồ thị (Graph workflows).", "box"),
+  ].join("")}</div>`;
+
+  h += `<h2>Version Delta & Comparison History</h2>`;
+  h += versionComparison(d.eval_history || []);
+
+  return h;
+}
 function tracePageNav(total, page, pages){
   if (pages <= 1) return `<div class="meta" style="margin-top:6px">${total} record${total===1?"":"s"}</div>`;
   return `<div style="display:flex;align-items:center;gap:8px;margin-top:8px">
@@ -317,6 +389,7 @@ const CONNECTION_GROUP_MAP = {
   "Calendar & Productivity": "Productivity",
   "Memory & Storage": "Memory",
   "Search & Observability": "Tools",
+  "Analytics & Publishing": "Tools",
 };
 
 function connectionDisplayGroup(item){
@@ -530,6 +603,7 @@ const VIEWS = {
           : "switch the flag on first"}</div>`;
     return h;
   },
+  subagents(d){ return subagentsView(d); },
   memory(d, sub){
     sub = sub || "overview";
     const tabs = [["overview","Overview"],["semantic","Semantic",d.facts.length],
@@ -574,10 +648,12 @@ const VIEWS = {
     const t = d.tools || {catalog:[], mcp:{configured:false,servers:[],live:false}, apple_on:false};
     sub = sub || "available";
     const tabs = [["available","Available",t.catalog.length],["results","Results"],
-      ["mcp","MCP",t.mcp.servers.length||null]];
+      ["mcp","MCP",t.mcp.servers.length||null],
+      ["subagents","Sub-agents",(d.subagents && d.subagents.runs || []).length || null]];
     let h = subtabBar("tools", tabs, sub);
     if (sub === "results") return h + toolsResults(d);
     if (sub === "mcp") return h + toolsMCP(t);
+    if (sub === "subagents") return h + subagentsView(d);
     // Available: what the agent CAN do (grouped by origin), not just what it did.
     h += `<div class="meta" style="margin-bottom:12px">The capabilities the agent can call this turn.
       A tool is a name + description the model reads, a JSON schema, and a Python function — that's it.
@@ -645,14 +721,68 @@ const VIEWS = {
       <div class="meta" style="margin-top:8px">all ${db.all_tables.length} tables: ${db.all_tables.map(t=>`<code>${esc(t)}</code>`).join(" ")}</div></div>`;
     return h;
   },
-  ops(d){
+  ops(d, sub){
+    const tab = ["evals", "live", "feedback", "harness"].includes(sub) ? sub : "live";
+    let h = subtabBar("ops", [
+      ["evals", "Offline evals"],
+      ["live", "Live turn data"],
+      ["feedback", "User feedback"],
+      ["harness", "Harness version"],
+    ], tab);
+
+    if (tab === "feedback") return h + renderFeedbackView(d);
+    if (tab === "harness") return h + renderHarnessVersionView(d);
+
     const s = d.stats;
+    const performance = d.performance || {};
     const u = d.usage || {calls:0,total_in:0,total_out:0,total_cost:0,by_day:[],by_provider:[]};
-    let h = `<div class="tiles">${[
-        [money(u.total_cost),"spent · all-time","money"],[u.total_in.toLocaleString(),"tokens in · all-time",""],
-        [u.total_out.toLocaleString(),"tokens out · all-time",""],[u.calls.toLocaleString(),"LLM calls",""],
-        [secs(s.latency_avg),"avg turn",""],[`${s.tool_errors}`,"tool errors",""],
-      ].map(([v,l,c])=>`<div class="tile"><b class="${c}">${v}</b><span>${l}</span></div>`).join("")}</div>`;
+    if (tab === "evals") {
+      const evals = performance.evals || {};
+      h += `<div class="card" style="border-color:var(--accent);background:var(--accent-soft)">
+        <b>Offline release checks</b><div class="r" style="margin-top:4px">Run <code>make gate</code> before release. Deterministic evals protect exact behaviour; LLM-as-judge evaluates answer quality when an API key is configured.</div>
+      </div>`;
+      h += `<h2>Release gate <span class="meta" style="font-weight:400">· the ship/no-ship check</span></h2>`;
+      h += `<div class="tiles">${[
+        metricTile(`${evals.gate_pass_rate||0}%`, "gate pass rate", "Tỷ lệ các lần make gate được mở: deterministic pass và judge không fail. Dùng để phát hiện regression giữa các lần release."),
+        metricTile(evals.gate_runs||0, "recorded gate runs", "Số lần release gate đã được ghi trong eval history. Dùng để đánh giá độ bao phủ kiểm tra trước release."),
+        metricTile(evals.dataset_cases||0, "regression cases", "Kiểm tra tính thoái hóa, số case trong evals/dataset.jsonl, gồm các lỗi đã được chuyển thành bài kiểm tra. Dùng để theo dõi độ lớn regression suite."),
+        metricTile("—", "judge score trend", "Điểm rubric theo từng lần chạy chưa được lưu trong eval_runs.jsonl. Cần persist score chi tiết để theo dõi chất lượng judge qua thời gian."),
+      ].join("")}</div>`;
+      h += d.eval_report ? `<div class="card">
+          <span class="pill ${d.eval_report.deterministic}">deterministic · ${d.eval_report.deterministic}</span>
+          <span class="pill ${d.eval_report.judge==="pass"?"pass":d.eval_report.judge==="fail"?"fail":"skip"}" style="margin-left:8px">llm-judge · ${d.eval_report.judge}</span>
+          <div class="meta">last run ${esc(d.eval_report.ran_at)} — re-run with <code>make gate</code></div></div>`
+        : `<div class="card empty">never run yet — run <code>make gate</code> to populate this</div>`;
+      if ((d.eval_history||[]).length){
+        const cnt = suite => suite ? `${suite.passed||0} pass · ${suite.failed||0} fail` : "—";
+        h += `<h2>Eval history</h2>`;
+        h += table([
+          "when",
+          `deterministic ${metricHelp("Kiểm tra hành vi có đáp án rõ ràng: tool, state và routing phải đúng. Kết quả là pass/fail và không nhờ LLM chấm.")}`,
+          `llm-judge ${metricHelp("LLM chấm chất lượng câu trả lời theo rubric và ngưỡng điểm.Hallucination, Tone & Style, Irrelevance. Kết quả fail nghĩa là chất lượng không đạt threshold; not run/skipped thường là chưa có API key.")}`,
+          "counts",
+        ], d.eval_history.map(r =>
+          `<tr><td class="meta">${esc((r.ran_at||"").replace("T"," ").slice(0,19))}</td>
+           <td><span class="pill ${r.deterministic}">${esc(r.deterministic)}</span></td>
+           <td><span class="pill ${r.judge==="pass"?"pass":r.judge==="fail"?"fail":"skip"}">${esc(r.judge)}</span></td>
+           <td class="meta">det ${cnt(r.suites&&r.suites.deterministic)} · judge ${cnt(r.suites&&r.suites.judge)}</td></tr>`));
+      }
+      return h;
+    }
+
+    const live = performance.live || {};
+    h += `<div class="tiles">${[
+      metricTile("—", "task success", "Chưa có outcome chuẩn theo loại task, nên harness không thể khẳng định task thành công. Cần instrument success/failure cho calendar, search và các tool khác trước khi dùng KPI này."),
+      metricTile(`${live.turn_completion_rate||0}%`, "turn completion", "Tỷ lệ turn có turn_end trace; đo harness có chạy xong hay bị treo, không khẳng định task đã đúng."),
+      metricTile(`${live.tool_success_rate||0}%`, "tool success", "Tỷ lệ tool call không trả trạng thái error. Dùng cùng error breakdown để ưu tiên sửa integration không ổn định."),
+      metricTile(secs(live.latency_p50||0), "p50 turn latency", "Median thời gian của các turn đã có trace. Một nửa turn nhanh hơn giá trị này; dùng làm trải nghiệm điển hình."),
+      metricTile(secs(live.latency_p95||0), "p95 turn latency", "95% turn hoàn thành không chậm hơn mức này. Dùng làm SLO và phát hiện tail latency."),
+      metricTile(money(live.cost_per_turn||0), "cost / turn", "Tổng chi phí LLM ước tính chia cho các turn quan sát được. Dùng để so sánh model hoặc cấu hình.", "tile", "money"),
+      metricTile(money(live.cost_per_completed_turn||0), "cost / completed turn", "Tổng chi phí chia cho turn đã hoàn tất. Dùng để thấy chi phí của retry hoặc hang, nhưng chưa phải cost per successful task.", "tile", "money"),
+      metricTile(`${live.retrieval_rate||0}%`, "retrieval rate", "Tỷ lệ retrieval gate chọn retrieve trong các quyết định đã ghi. Dùng để phát hiện thay đổi hành vi memory; không đo retrieval có hữu ích hay không."),
+      metricTile("—", "retrieval usefulness", "Chưa có nhãn hoặc judge per-turn cho context memory có giúp câu trả lời không. Dùng offline retrieval eval để đánh giá chỉ số này trước."),
+      metricTile(s.tool_errors, "tool errors", "Số tool call trả lỗi trong trace. Xem bảng breakdown bên dưới để biết tool nào gây lỗi."),
+    ].join("")}</div>`;
 
     h += `<h2>Spend <span class="meta" style="font-weight:400">· permanent ledger — survives a demo reset</span></h2>`;
     h += `<div class="card"><span class="r">Every LLM call's tokens are logged to
@@ -682,26 +812,11 @@ const VIEWS = {
           <td class="meta">${esc(t.gate.reason||"")}</td></tr>`));
     }
 
-    h += `<h2>Release gate <span class="meta" style="font-weight:400">· the ship/no-ship check</span></h2>`;
-    h += `<div class="card"><span class="r">Before you ship a change (new prompt, swapped model, tuned
-      retrieval), <code>make gate</code> runs both eval suites: deterministic must pass 100%, the judge must
-      clear its threshold. It's manual — you run it — so there's one record per run. The history below grows
-      each time you run it.</span></div>`;
-    h += d.eval_report ? `<div class="card">
-        <span class="pill ${d.eval_report.deterministic}">deterministic · ${d.eval_report.deterministic}</span>
-        <span class="pill ${d.eval_report.judge==="pass"?"pass":d.eval_report.judge==="fail"?"fail":"skip"}" style="margin-left:8px">llm-judge · ${d.eval_report.judge}</span>
-        <div class="meta">last run ${esc(d.eval_report.ran_at)} — re-run with <code>make gate</code></div></div>`
-      : `<div class="card empty">never run yet — run <code>make gate</code> to populate this</div>`;
-
-    if ((d.eval_history||[]).length){
-      const cnt = s => s ? `${s.passed||0} pass · ${s.failed||0} fail` : "—";
-      h += `<h2>Eval history</h2>`;
-      h += table(["when","deterministic","llm-judge","counts"], d.eval_history.map(r =>
-        `<tr><td class="meta">${esc((r.ran_at||"").replace("T"," ").slice(0,19))}</td>
-         <td><span class="pill ${r.deterministic}">${esc(r.deterministic)}</span></td>
-         <td><span class="pill ${r.judge==="pass"?"pass":r.judge==="fail"?"fail":"skip"}">${esc(r.judge)}</span></td>
-         <td class="meta">det ${cnt(r.suites&&r.suites.deterministic)} · judge ${cnt(r.suites&&r.suites.judge)}</td></tr>`));
-    }
+    const toolErrors = Object.entries(live.tool_error_breakdown || {});
+    h += `<h2>Tool errors by integration ${metricHelp("Phân rã tool error theo tên tool. Dùng để xác định integration cần retry, validation hoặc sửa quyền truy cập.")}</h2>`;
+    h += toolErrors.length ? table(["tool", "errors"], toolErrors.map(([tool, count]) =>
+      `<tr><td><code>${esc(tool)}</code></td><td class="meta">${count}</td></tr>`))
+      : `<div class="card empty">no tool errors in observed turns</div>`;
 
     h += `<h2>Slowest turns</h2>`;
     const slow = [...d.turns].filter(t=>t.latency_ms!=null).sort((a,b)=>b.latency_ms-a.latency_ms).slice(0,6);

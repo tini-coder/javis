@@ -133,7 +133,7 @@ and remix it for your own team:
 | [`k3-architecture.excalidraw`](docs/whiteboards/k3-architecture.excalidraw) | Kimi K3: the 16-of-896 MoE, KDA + AttnRes attention, why agent loops get cheap |
 | [`pi-architecture.excalidraw`](docs/whiteboards/pi-architecture.excalidraw) | pi (72K-star coding agent): 4-tool core, extensions, one EventStream |
 | [`tini-architecture.excalidraw`](docs/whiteboards/tini-architecture.excalidraw) | Tini itself — harness, loop, memory pillars, LLM Ops (editable rebuild of [the whiteboard](docs/architecture-whiteboard.png)) |
-| [`loop-vs-graph.excalidraw`](docs/whiteboards/loop-vs-graph.excalidraw) | Loop vs graph engineering — the ladder, and two timelines from a measured run of `tini brief` against `tini gather` ([the write-up](docs/loop-vs-graph.md)) |
+| [`loop-vs-graph.excalidraw`](docs/whiteboards/loop-vs-graph.excalidraw) | Loop vs graph engineering — the ladder, and two timelines from a measured run of `tini brief` against `tini gather` ([spec](specs/003-agent-loop-graph-engine/spec.md)) |
 
 
 ## The whiteboard maps to the code
@@ -342,7 +342,7 @@ Langfuse cloud speaks the same OTel toggle.
 
 Voice, Telegram, Apple Calendar and Mail, Google Calendar, MCP servers — each
 one is opt-in, behind its own extra, and none of them change the loop. Setup
-for all of them: **[docs/integrations.md](docs/integrations.md)**.
+for all of them: **[specs/004-multichannel-gateway-layer/spec.md](specs/004-multichannel-gateway-layer/spec.md)**.
 
 ## It manages its own memory
 

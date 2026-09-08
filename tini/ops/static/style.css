@@ -28,8 +28,8 @@
   body{background:var(--bg);color:var(--ink);
        font:14px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
        display:flex;height:100vh;overflow:hidden}
-  nav{width:var(--nav-w,208px);flex-shrink:0;border-right:1px solid var(--line);padding:20px 12px;
-      height:100vh;overflow-y:auto}
+    nav{width:var(--nav-w,208px);flex-shrink:0;border-right:1px solid var(--line);padding:20px 12px 8px 12px;
+      height:100vh;overflow-y:auto;display:flex;flex-direction:column}
   /* drag handles between the three columns + elegant hide/show */
   .resizer{flex-shrink:0;width:5px;height:100vh;cursor:col-resize;background:transparent}
   .resizer:hover,body.resizing .resizer{background:var(--accent-soft)}
@@ -62,6 +62,12 @@
      the header that comes straight after the brand opens the list, so it has
      nothing to be separated from. */
   nav .brand + .grp{margin-top:6px;border-top:none;padding-top:2px}
+  .user-account{position:relative;margin-top:auto;padding-top:8px;}
+  .user-account-button{display:flex;align-items:center;gap:9px;width:100%;padding:8px 8px;background:transparent;border:0;border-radius:7px;color:var(--ink);text-align:left;cursor:pointer}
+  .user-account-button:hover{background:var(--panel)}
+  .user-avatar{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--bg);font-weight:700;font-size:13px}
+  .user-account-copy{display:flex;flex:1;min-width:0;flex-direction:column;line-height:1.2}.user-account-copy b,.user-account-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.user-account-copy b{font-size:12.5px}.user-account-copy small{color:var(--ink3);font-size:10.5px;margin-top:3px}.user-chevron{font-size:9px;color:var(--ink3)}
+  .user-menu{position:absolute;left:0;right:0;bottom:62px;padding:6px;background:var(--panel);border:1px solid var(--line2);border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.16);z-index:30}.user-menu-heading{display:flex;flex-direction:column;padding:8px 9px 7px;border-bottom:1px solid var(--line);line-height:1.25}.user-menu-heading b{font-size:12px}.user-menu-heading small{color:var(--ink3);font-size:10.5px;margin-top:3px}.user-menu button{width:100%;padding:8px 9px;margin-top:4px;background:transparent;border:0;border-radius:5px;color:var(--ink);text-align:left;cursor:pointer;font-size:12.5px}.user-menu button:hover{background:var(--accent-soft);color:var(--accent)}
   main{flex:1;min-width:0;height:100vh;overflow-y:auto;padding:0 40px 32px}
   .pagehead{position:sticky;top:0;z-index:6;background:var(--bg);padding:28px 0 10px;
             border-bottom:1px solid var(--line);margin-bottom:18px}
@@ -72,6 +78,11 @@
   .subtab:hover{color:var(--ink)}
   .subtab.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:550}
   .subtab .n{font-size:11px;color:var(--ink3);margin-left:5px}
+  /* A definition travels with every KPI: hover or keyboard-focus the small i. */
+  .metric-help{display:inline-grid;place-items:center;position:relative;width:14px;height:14px;margin-left:3px;border:1px solid var(--line2);border-radius:50%;color:var(--ink3);font-family:var(--mono);font-size:9px;font-style:normal;line-height:1;cursor:help;vertical-align:1px}
+  .metric-help:hover,.metric-help:focus{color:var(--accent);border-color:var(--accent);outline:none}
+  .metric-help::after{content:attr(data-tooltip);position:absolute;z-index:20;left:50%;bottom:calc(100% + 8px);width:min(280px,70vw);padding:8px 9px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);box-shadow:0 8px 22px rgba(0,0,0,.18);color:var(--ink);font-family:var(--sans);font-size:11px;font-weight:400;line-height:1.4;text-align:left;white-space:normal;pointer-events:none;opacity:0;transform:translate(-50%,3px);transition:opacity .12s ease,transform .12s ease}
+  .metric-help:hover::after,.metric-help:focus::after{opacity:1;transform:translate(-50%,0)}
   /* long tables scroll within their own box, header pinned */
   .scrolly{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
   .scrolly table{border:none}
@@ -428,6 +439,16 @@
   .cmp-score.part{background:#c8951f22;color:#c8951f}
   .cmp-col.solved{box-shadow:inset 3px 0 0 var(--good)}
   .cmp-col.failed{box-shadow:inset 3px 0 0 var(--bad)}
+  .subagent-layout{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:18px;align-items:start}
+  .subagent-spawn{position:sticky;top:90px}.subagent-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.subagent-fields .fld{min-width:0}.subagent-fields input{width:100%;min-width:0}
+  .subagent-tools{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:7px 9px;color:var(--ink);font:13px var(--mono)}
+  .subagent-runs{min-width:0}.subagent-toolbar{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px}
+  .subagent-run{margin-bottom:8px}.subagent-run-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .subagent-run-head code{font-size:10px;color:var(--ink3)}.subagent-status{font-size:11px;padding:2px 8px;border:1px solid var(--line2);border-radius:99px;text-transform:capitalize;white-space:nowrap}
+  .subagent-status.pass{color:var(--good);border-color:var(--good)}.subagent-status.fail{color:var(--bad);border-color:var(--bad)}
+  .subagent-status.live{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+  .subagent-error{margin-top:8px;color:var(--bad);font-size:12px}.subagent-run details{margin-top:8px}.subagent-run pre{max-height:220px;overflow:auto;white-space:pre-wrap;color:var(--ink2);font:12px var(--mono)}
+  @media(max-width:800px){.subagent-layout{grid-template-columns:1fr}.subagent-spawn{position:static}}
   .cmp-q{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;
     font-weight:600;white-space:nowrap;vertical-align:middle}
   .cmp-q.hi{background:var(--good-soft);color:var(--good)}
@@ -585,6 +606,15 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .connmodal-message{flex:1;min-width:160px;color:var(--ink3);font-size:11.5px}
 .conn-force{margin-left:6px}
 .connmodal :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.user-row{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 12px;margin:4px 0;text-align:left;background:var(--panel);border:1px solid var(--line);color:var(--ink);cursor:pointer}
+.user-row:hover{border-color:var(--accent)}
+.usermodal-back{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px}
+.usermodal{width:min(440px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 18px 60px rgba(0,0,0,.25)}
+.usermodal-head,.usermodal-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}.usermodal-head h3{margin:0 0 4px;font-size:18px}
+.user-details{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:20px 0}.user-details dt{color:var(--ink3)}.user-details dd{margin:0}
+.usermodal-actions{justify-content:flex-start;margin-top:18px}
+  .usermodal-actions .danger{padding:7px 12px;background:transparent;border:1px solid #e03131;border-radius:5px;color:#e03131;cursor:pointer;font-size:12px}
+  .usermodal-actions .danger:hover{background:#ffc9c9}
 @media (prefers-color-scheme:dark){
   .conncard:hover{box-shadow:0 5px 18px rgba(0,0,0,.25)}
   .connstatus.needs-setup{color:#d9a441}
