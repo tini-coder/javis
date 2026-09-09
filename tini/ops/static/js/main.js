@@ -9,6 +9,9 @@ let activeView = null, activeSub = null;
 // out of that page, what remained was two switches that change how a turn runs,
 // which is a behaviour, not a setting.
 const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
+                crm:"CRM — Social Lead Scanner",
+                "crm/scan":"CRM — Scan Social Leads",
+                "crm/leads":"CRM — Quản lý tệp Lead",
                 "ops/evals":"LLM Ops — Offline evals",
                 "ops/live":"LLM Ops — Live turn data",
                 "ops/feedback":"LLM Ops — User feedback",
@@ -48,7 +51,7 @@ function render(){
     if (activeView !== view || !animating){ document.getElementById("view").innerHTML = VIEWS[view](D); }
   } else if ((view === "roles" || view === "users") && !subChanged){
     // Role forms contain several controls and must survive the 5s data poll.
-  } else if ((view === "memory" || view === "settings" || view === "database" || view === "compare" || view === "models" || view === "connections" || view === "tools") && editing && !subChanged){
+  } else if ((view === "memory" || view === "settings" || view === "database" || view === "compare" || view === "models" || view === "connections" || view === "tools" || view === "crm") && editing && !subChanged){
     // don't wipe an in-progress edit on the 5s refresh — but DO switch sub-tabs
   } else {
     editing = false;
@@ -64,6 +67,8 @@ function render(){
   if (view === "roles" && (subChanged || !document.getElementById("role-list")?.dataset.loaded)) loadRoles();
   if (view === "users" && (subChanged || !document.getElementById("user-list")?.dataset.loaded)) loadUsers();
   document.getElementById("model").textContent = `${D.provider} · ${D.model}`;
+  const ncrm = document.getElementById("n-crm"); if (ncrm) ncrm.textContent = "3";
+  const nleads = document.getElementById("n-leads"); if (nleads) nleads.textContent = "48.6k";
   document.getElementById("n-gw").textContent = (D.chat_log||[]).length;
   document.getElementById("n-loop").textContent = D.stats.turns;
   document.getElementById("n-graph").textContent =

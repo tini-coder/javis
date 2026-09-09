@@ -107,6 +107,76 @@ CREATE TABLE IF NOT EXISTS feedbacks (
     comment TEXT DEFAULT '',       -- user feedback notes or corrections
     created_at TEXT DEFAULT (datetime('now'))
 );
+
+-- Social Lead Scanner: Channels (Facebook, Threads, TikTok, etc.)
+CREATE TABLE IF NOT EXISTS social_channels (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    icon TEXT NOT NULL,
+    description TEXT NOT NULL,
+    active_campaigns_count INTEGER DEFAULT 0,
+    active_segments_count INTEGER DEFAULT 0,
+    total_leads INTEGER DEFAULT 0,
+    growth_7d_percent REAL DEFAULT 0.0,
+    leads_added_7d INTEGER DEFAULT 0,
+    last_scanned_at TEXT DEFAULT (datetime('now')),
+    status TEXT DEFAULT 'ACTIVE',
+    target_keywords TEXT DEFAULT '[]',
+    target_sources TEXT DEFAULT '[]'
+);
+
+-- Social Lead Scanner: Lead Segments / Tệp Lead
+CREATE TABLE IF NOT EXISTS lead_segments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id TEXT NOT NULL REFERENCES social_channels(id),
+    name TEXT NOT NULL,
+    keywords TEXT DEFAULT '[]',
+    source_urls TEXT DEFAULT '[]',
+    lead_count INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
+-- Social Lead Scanner: Scanned Leads
+CREATE TABLE IF NOT EXISTS social_leads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id TEXT NOT NULL REFERENCES social_channels(id),
+    segment_id INTEGER REFERENCES lead_segments(id),
+    external_post_id TEXT,
+    external_author_id TEXT,
+    author_name TEXT NOT NULL,
+    company_name TEXT DEFAULT '',
+    author_profile_url TEXT DEFAULT '',
+    content_snippet TEXT NOT NULL,
+    ai_reason TEXT DEFAULT '',
+    phone_number TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    intent_score INTEGER DEFAULT 50,
+    intent_level TEXT DEFAULT 'MEDIUM',
+    status TEXT DEFAULT 'NEW',  -- 'NEW' (Vừa quét), 'CONTACTED' (Đã liên hệ), 'RESPONDED' (Phản hồi), 'WON' (Thành công), 'CANCELLED' (Đã huỷ)
+    posted_at TEXT DEFAULT (datetime('now')),
+    scanned_at TEXT DEFAULT (datetime('now'))
+);
+
+-- Social Lead Scanner: Hourly Posting Activity (0-23h for 14d)
+CREATE TABLE IF NOT EXISTS hourly_lead_activity (
+    channel_id TEXT NOT NULL REFERENCES social_channels(id),
+    hour_of_day INTEGER NOT NULL,  -- 0..23
+    lead_count INTEGER DEFAULT 0,
+    updated_at TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (channel_id, hour_of_day)
+);
+
+-- Social Lead Scanner: Background Scan Jobs
+CREATE TABLE IF NOT EXISTS scan_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id TEXT NOT NULL REFERENCES social_channels(id),
+    trigger_type TEXT DEFAULT 'MANUAL',  -- 'MANUAL' | 'SCHEDULED'
+    status TEXT DEFAULT 'PENDING',       -- 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+    leads_found_count INTEGER DEFAULT 0,
+    error_message TEXT DEFAULT '',
+    started_at TEXT DEFAULT (datetime('now')),
+    completed_at TEXT
+);
 """
 
 
@@ -128,6 +198,16 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_log ADD COLUMN meta TEXT")
         conn.commit()
 
+    # Migration for social_leads table
+    sl_cols = {r[1] for r in conn.execute("PRAGMA table_info(social_leads)").fetchall()}
+    if "status" not in sl_cols:
+        conn.execute("ALTER TABLE social_leads ADD COLUMN status TEXT DEFAULT 'NEW'")
+    if "ai_reason" not in sl_cols:
+        conn.execute("ALTER TABLE social_leads ADD COLUMN ai_reason TEXT DEFAULT ''")
+    if "company_name" not in sl_cols:
+        conn.execute("ALTER TABLE social_leads ADD COLUMN company_name TEXT DEFAULT ''")
+    conn.commit()
+
 
 def connect(home: Path, check_same_thread: bool = True) -> sqlite3.Connection:
     # check_same_thread=False lets the dashboard's threaded HTTP server reuse
@@ -138,12 +218,79 @@ def connect(home: Path, check_same_thread: bool = True) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout=3000")
     conn.executescript(SCHEMA)
     _seed_auth_roles(conn)
+    _seed_social_channels(conn)
     _migrate(conn)
     return conn
 
 
+def _seed_social_channels(conn: sqlite3.Connection) -> None:
+    """Seed initial Social Lead Scanner channels and mock segments matching UI mockup."""
+    channels = [
+        ("facebook", "Facebook", "👥", "Tìm khách đang hỏi mua trong hội nhóm & bài đăng Facebook", 6, 6, 18420, 24.0, 1240, "2026-09-08 10:44:00", "ACTIVE"),
+        ("threads", "Threads", "#", "Tìm khách nhắc tới nhu cầu của bạn trên Threads theo từ khoá", 3, 3, 9860, 42.0, 980, "2026-09-08 09:26:00", "ACTIVE"),
+        ("tiktok", "TikTok", "🎵", "Tìm khách quan tâm qua bình luận & bài đăng trên TikTok", 4, 4, 12540, 65.0, 2180, "2026-09-08 11:02:00", "ACTIVE"),
+        ("linkedin", "LinkedIn", "💼", "Tìm khách hàng B2B, quản lý & nhân sự trên LinkedIn", 2, 2, 4210, 15.0, 450, "2026-09-08 08:15:00", "ACTIVE"),
+        ("google_maps", "Google Maps", "📍", "Tìm địa điểm, nhà hàng & cơ sở kinh doanh trên Maps", 2, 2, 3600, 18.0, 380, "2026-09-08 09:50:00", "ACTIVE"),
+    ]
+    conn.executemany(
+        """INSERT OR IGNORE INTO social_channels 
+           (id, name, icon, description, active_campaigns_count, active_segments_count, total_leads, growth_7d_percent, leads_added_7d, last_scanned_at, status) 
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        channels
+    )
+
+    # Seed segments if empty
+    seg_check = conn.execute("SELECT COUNT(*) FROM lead_segments").fetchone()[0]
+    if seg_check == 0:
+        segments = [
+            ("facebook", "AI Agency", "[\"AI\", \"Automation\", \"Agency\"]", 4500),
+            ("facebook", "Khách IT tuyển dụng", "[\"Lập trình\", \"Freelance\", \"Senior Dev\"]", 3200),
+            ("facebook", "Spa & thẩm mỹ", "[\"Spa\", \"Thẩm mỹ viện\", \"Làm đẹp\"]", 2800),
+            ("facebook", "Bảo hiểm gia đình", "[\"Bảo hiểm\", \"Sức khoẻ\"]", 2100),
+            ("threads", "Media Marketing", "[\"Marketing\", \"Agency\", \"Content\"]", 4100),
+            ("threads", "Mỹ phẩm handmade", "[\"Mỹ phẩm\", \"Skincare\", \"Son\"]", 3800),
+            ("linkedin", "Khách IT tuyển dụng", "[\"Tuyển dụng\", \"HR\"]", 1200),
+            ("google_maps", "Nhà cung cấp Fine Dining", "[\"Fine dining\", \"Nhà hàng\", \"Bếp\"]", 5400),
+        ]
+        conn.executemany(
+            "INSERT INTO lead_segments (channel_id, name, keywords, lead_count) VALUES (?, ?, ?, ?)",
+            segments
+        )
+
+    # Seed sample leads matching exact mockup rows
+    lead_check = conn.execute("SELECT COUNT(*) FROM social_leads").fetchone()[0]
+    if lead_check == 0:
+        sample_leads = [
+            ("facebook", 1, "Nguyễn Minh", "", "Đang hỏi mua căn 2PN Vinhomes Grand Park, ngân sách 3.2 tỷ", "✨ Đang hỏi mua căn 2PN Vinhomes Grand Park, ngân...", "0908 217 ***", "", 85, "HIGH", "NEW", "2026-09-08 10:44:00"),
+            ("linkedin", 7, "Trần Thu Hà", "", "Trưởng phòng Nhân sự đang tìm phần mềm quản lý tuyển dụng cho công ty 200 nhân sự", "✨ Trưởng phòng Nhân sự đang tìm phần mềm quản lý tuyển...", "", "ha.tran@***.vn", 90, "HIGH", "CONTACTED", "2026-09-08 09:30:00"),
+            ("threads", 5, "Lê Hoàng Phúc", "", "Hỏi khoá học tiếng Anh giao tiếp cho con lớp 6, khu vực Cầu Giấy", "✨ Hỏi khoá học tiếng Anh giao tiếp cho con lớp 6, khu vực...", "0987 155 ***", "", 80, "HIGH", "RESPONDED", "2026-09-08 09:15:00"),
+            ("google_maps", 8, "Cơ sở Fine Dining An Nhiên", "Cơ sở Fine Dining An Nhiên", "Nhà hàng cao cấp Quận 1 — tiềm năng cung cấp suất ăn & rượu vang", "✨ Nhà hàng cao cấp Quận 1 — tiềm năng cung cấp suất ăn...", "028 3822 ***", "", 95, "HIGH", "WON", "2026-09-08 08:50:00"),
+            ("facebook", 4, "Phạm Quốc Dũng", "", "Cần báo giá gói bảo hiểm sức khoẻ cho gia đình 4 người, quyến quyền lợi cao", "✨ Cần báo giá gói bảo hiểm sức khoẻ cho gia đình 4 người...", "0977 034 ***", "", 88, "HIGH", "NEW", "2026-09-08 08:20:00"),
+            ("threads", 6, "Đỗ Thảo Ngân", "", "Tìm xưởng gia công mỹ phẩm handmade số lượng nhỏ để khởi nghiệp", "✨ Tìm xưởng gia công mỹ phẩm handmade số lượng nhỏ để...", "0966 128 ***", "", 82, "HIGH", "CONTACTED", "2026-09-08 07:45:00"),
+        ]
+        conn.executemany(
+            """INSERT INTO social_leads 
+               (channel_id, segment_id, author_name, company_name, content_snippet, ai_reason, phone_number, email, intent_score, intent_level, status, posted_at) 
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            sample_leads
+        )
+
+    # Seed 24-hour activity distribution if empty
+    act_check = conn.execute("SELECT COUNT(*) FROM hourly_lead_activity").fetchone()[0]
+    if act_check == 0:
+        hourly_weights = [15, 10, 8, 5, 4, 6, 12, 35, 60, 85, 120, 110, 95, 80, 90, 105, 115, 130, 150, 175, 160, 120, 70, 35]
+        for ch_id in ["facebook", "threads", "tiktok", "linkedin", "google_maps"]:
+            for h in range(24):
+                val = int(hourly_weights[h] * (1.0 + (hash(ch_id + str(h)) % 20) / 100.0))
+                conn.execute(
+                    "INSERT INTO hourly_lead_activity (channel_id, hour_of_day, lead_count) VALUES (?, ?, ?)",
+                    (ch_id, h, val)
+                )
+    conn.commit()
+
+
 def _seed_auth_roles(conn: sqlite3.Connection) -> None:
-    from tini.ops.auth import PERMISSIONS
+    from tini.ops.auth import PERMISSIONS, hash_password
 
     all_permissions = ",".join(PERMISSIONS)
     defaults = [
@@ -161,6 +308,7 @@ def _seed_auth_roles(conn: sqlite3.Connection) -> None:
         if missing:
             conn.execute("UPDATE auth_roles SET permissions=? WHERE id=?",
                          (",".join(sorted(permissions | missing)), admin["id"]))
+        
     conn.commit()
 
 

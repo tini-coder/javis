@@ -496,7 +496,447 @@ function connectionModalKeydown(event){
   if (event.key === "Escape") closeConnectionModal();
 }
 
+let socialChannelsData = null;
+let socialLeadsData = [];
+let socialChannelFilter = "all";
+let socialIntentFilter = "all";
+let socialScannerLoading = false;
+
+async function loadSocialScannerData() {
+  if (socialScannerLoading) return;
+  socialScannerLoading = true;
+  try {
+    const res = await fetch("/api/social-leads/channels");
+    const data = await res.json();
+    socialChannelsData = data.channels || [];
+    
+    const url = "/api/social-leads/leads" + (socialChannelFilter !== "all" ? "?channel_id=" + socialChannelFilter : "");
+    const lres = await fetch(url);
+    const ldata = await lres.json();
+    socialLeadsData = ldata.leads || [];
+    
+    const container = document.getElementById("social-scanner-view-container");
+    if (container) {
+      container.innerHTML = renderSocialScannerHTML();
+    }
+  } catch(e) {
+    console.error("Failed to load social leads:", e);
+  } finally {
+    socialScannerLoading = false;
+  }
+}
+
+async function triggerSocialScan(channelId, btnEl) {
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = `⚡ Quét...`;
+  }
+  try {
+    const res = await fetch("/api/social-leads/scan-now", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel_id: channelId })
+    });
+    const result = await res.json();
+    if (result.status === "success") {
+      alert(`✅ Quét thành công! Tìm thấy ${result.leads_found} lead mới cho kênh ${channelId.toUpperCase()}`);
+      await loadSocialScannerData();
+    } else {
+      alert("❌ Có lỗi xảy ra: " + (result.error || "Không thể quét"));
+    }
+  } catch(e) {
+    alert("❌ Lỗi kết nối server: " + e);
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = `⚡ Quét ngay`;
+    }
+  }
+}
+
+function filterSocialChannel(ch) {
+  socialChannelFilter = ch;
+  loadSocialScannerData();
+}
+
+function filterSocialIntent(level) {
+  socialIntentFilter = level;
+  const container = document.getElementById("social-scanner-view-container");
+  if (container) container.innerHTML = renderSocialScannerHTML();
+}
+
+function renderSocialScannerHTML() {
+  if (!socialChannelsData) {
+    return `<div class="card empty">Đang tải dữ liệu Social Lead Scanner...</div>`;
+  }
+
+  const formatNum = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+
+  const cardsHtml = socialChannelsData.map(ch => {
+    const activePill = `<span class="pill-green">${ch.active_campaigns_count ?? 0} đang bật</span>`;
+    const segPill = `<span class="pill-grey">${ch.active_segments_count ?? 0} tệp dùng</span>`;
+    
+    // Segments tags
+    const segs = ch.segments || [];
+    const maxVisible = 3;
+    const visibleSegs = segs.slice(0, maxVisible);
+    const overflowCount = segs.length - maxVisible;
+    
+    const tagsHtml = visibleSegs.map(s => `<span class="social-tag-chip">📁 ${esc(s.name)}</span>`).join("") +
+      (overflowCount > 0 ? `<span class="social-tag-more">+${overflowCount}</span>` : "");
+
+    // Activity distribution bars (24 hours)
+    const act = ch.hourly_activity || [];
+    const maxAct = Math.max(...act, 1);
+    const barsHtml = act.map(v => {
+      const hPct = Math.round((v / maxAct) * 100);
+      return `<div class="social-bar-col" style="height:${Math.max(10, hPct)}%" title="${v} leads"></div>`;
+    }).join("");
+
+    return `
+      <div class="social-card">
+        <div class="social-card-head">
+          <div class="social-brand-info">
+            <div class="social-icon-box">${ch.icon || '📱'}</div>
+            <div class="social-title-area">
+              <h3>${esc(ch.name)}</h3>
+            </div>
+          </div>
+          <div class="social-badges">
+            ${activePill}
+            ${segPill}
+          </div>
+        </div>
+        
+        <div class="social-desc">${esc(ch.description)}</div>
+
+        <div class="social-metrics-row">
+          <div>
+            <div class="social-metric-big">
+              ${formatNum(ch.total_leads)}
+              <span class="social-growth-badge">📈 +${ch.growth_7d_percent}%</span>
+            </div>
+            <div class="social-sub-metric">tổng lead · +${formatNum(ch.leads_added_7d)} trong 7 ngày qua</div>
+          </div>
+          
+          <div class="social-chart-container">
+            <div class="social-bars">${barsHtml}</div>
+            <div class="social-chart-label">giờ đăng bài (14d)</div>
+          </div>
+        </div>
+
+        <div class="social-tags-wrap">${tagsHtml}</div>
+
+        <div class="social-card-actions">
+          <button class="btn-scan-primary" onclick="triggerSocialScan('${ch.id}', this)">⚡ Quét ngay</button>
+          <button class="btn-scan-secondary" onclick="filterSocialChannel('${ch.id}')">👥 Xem tệp</button>
+        </div>
+
+        <div class="social-card-footer">
+          <span>Cập nhật: ${esc(ch.last_scanned_at || '')}</span>
+          <span class="social-config-link" onclick="alert('Mở cấu hình từ khoá & nguồn quét cho ${ch.name}')">⚙️ Cấu hình kênh</span>
+        </div>
+
+        <button class="btn-full-width" onclick="filterSocialChannel('${ch.id}')">🔲 Mở giao diện kênh</button>
+      </div>
+    `;
+  }).join("");
+
+  // Filter leads
+  let filteredLeads = socialLeadsData;
+  if (socialIntentFilter !== "all") {
+    filteredLeads = filteredLeads.filter(l => (l.intent_level || "").toUpperCase() === socialIntentFilter.toUpperCase());
+  }
+
+  const leadRows = filteredLeads.map(l => {
+    const badgeClass = l.intent_level === "HIGH" ? "intent-high" : l.intent_level === "MEDIUM" ? "intent-medium" : "intent-low";
+    const chIcon = l.channel_id === "facebook" ? "👥 FB" : l.channel_id === "threads" ? "# Threads" : "🎵 TikTok";
+    return `
+      <tr>
+        <td><b>${chIcon}</b></td>
+        <td><b>${esc(l.author_name)}</b></td>
+        <td>
+          ${l.phone_number ? `<span style="color:var(--good);font-weight:600">📞 ${esc(l.phone_number)}</span><br>` : ""}
+          ${l.email ? `<span style="color:var(--accent)">✉️ ${esc(l.email)}</span>` : '<span class="meta">Chưa có SĐT/Email</span>'}
+        </td>
+        <td style="max-width:320px;white-space:normal;font-size:12.5px">${esc(l.content_snippet)}</td>
+        <td><span class="intent-badge ${badgeClass}">${l.intent_level || 'MEDIUM'} (${l.intent_score}pt)</span></td>
+        <td class="meta">${esc((l.posted_at || '').slice(0, 16))}</td>
+        <td>
+          <a class="subtab" style="padding:2px 8px;font-size:11px" href="${esc(l.author_profile_url || '#')}" target="_blank">Xem Profile ↗</a>
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  const leadsTable = filteredLeads.length ? `
+    <div class="scrolly" style="margin-top:12px">
+      <table>
+        <thead>
+          <tr>
+            <th>Kênh</th>
+            <th>Tên tác giả</th>
+            <th>Liên hệ (SĐT / Email)</th>
+            <th>Nội dung câu hỏi / bình luận</th>
+            <th>Ý định mua (Intent)</th>
+            <th>Thời gian</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+        <tbody>${leadRows}</tbody>
+      </table>
+    </div>
+  ` : `<div class="card empty">Chưa có lead nào khớp với bộ lọc. Hãy bấm "⚡ Quét ngay" trên card kênh!</div>`;
+
+  return `
+    <div class="social-card-grid">${cardsHtml}</div>
+
+    <div style="margin-top:32px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h2 style="margin:0">Tệp Lead Thu Thập Được (Scanned Lead Pipeline)</h2>
+        <div style="display:flex;gap:8px">
+          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='all'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('all')">Tất cả kênh</button>
+          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='facebook'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('facebook')">Facebook</button>
+          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='threads'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('threads')">Threads</button>
+          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='tiktok'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('tiktok')">TikTok</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-bottom:12px;align-items:center">
+        <span class="meta">Lọc theo Intent:</span>
+        <button class="pill-grey" style="cursor:pointer;${socialIntentFilter==='all'?'font-weight:700':''}" onclick="filterSocialIntent('all')">Tất cả</button>
+        <button class="pill-green" style="cursor:pointer;${socialIntentFilter==='HIGH'?'border:2px solid var(--good)':''}" onclick="filterSocialIntent('HIGH')">High Intent 🔥</button>
+        <button class="intent-medium" style="cursor:pointer;${socialIntentFilter==='MEDIUM'?'border:2px solid var(--accent)':''}" onclick="filterSocialIntent('MEDIUM')">Medium Intent</button>
+        <button class="intent-low" style="cursor:pointer;${socialIntentFilter==='LOW'?'border:2px solid var(--ink3)':''}" onclick="filterSocialIntent('LOW')">Low Intent</button>
+      </div>
+
+      ${leadsTable}
+    </div>
+  `;
+}
+
+let crmLeadStatsData = { total: 0, new: 0, contacted: 0, responded: 0, won: 0 };
+let crmLeadsList = [];
+let crmSearchQuery = "";
+let crmStatusFilter = "all";
+let crmChannelFilter = "all";
+
+async function loadCrmLeadsData() {
+  try {
+    const sres = await fetch("/api/crm/leads/stats");
+    const sdata = await sres.json();
+    if (sdata) crmLeadStatsData = sdata;
+
+    const lres = await fetch("/api/social-leads/leads?limit=100");
+    const ldata = await lres.json();
+    if (ldata.leads) crmLeadsList = ldata.leads;
+
+    const container = document.getElementById("crm-leads-container");
+    if (container) container.innerHTML = renderCrmLeadsHTML();
+  } catch(e) {
+    console.error("Failed to load CRM leads data:", e);
+  }
+}
+
+async function changeLeadStatus(leadId, newStatus) {
+  try {
+    await fetch("/api/crm/leads/update-status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lead_id: leadId, status: newStatus })
+    });
+    const lead = crmLeadsList.find(l => l.id === leadId);
+    if (lead) lead.status = newStatus;
+    loadCrmLeadsData();
+  } catch(e) {
+    alert("❌ Lỗi khi cập nhật trạng thái: " + e);
+  }
+}
+
+function exportCrmLeadsToCSV() {
+  const headers = ["STT", "Tên khách hàng", "Kênh", "Lý do AI", "SĐT", "Email", "Trạng thái", "Tệp khách hàng"];
+  const rows = crmLeadsList.map((l, i) => [
+    i + 1,
+    `"${l.author_name || ''}"`,
+    `"${l.channel_id || ''}"`,
+    `"${(l.ai_reason || l.content_snippet || '').replace(/"/g, '""')}"`,
+    `"${l.phone_number || ''}"`,
+    `"${l.email || ''}"`,
+    `"${l.status || 'NEW'}"`,
+    `"${l.segment_name || ''}"`
+  ]);
+
+  const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
+  const encodedUri = encodeURI(csvContent);
+  const link = document.createElement("a");
+  link.setAttribute("href", encodedUri);
+  link.setAttribute("download", `CRM_Leads_Export_${new Date().toISOString().slice(0, 10)}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+function renderCrmLeadsHTML() {
+  const formatNum = (n) => String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+
+  const tilesHtml = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(140px, 1fr));gap:16px;margin-bottom:24px">
+      <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
+        <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.total)}</div>
+         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">📇 Tổng CRM</div>
+      </div>
+      <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
+        <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.new)}</div>
+         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">🆕 Vừa quét</div>
+      </div>
+      <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
+        <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.contacted)}</div>
+         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">📞 Đã liên hệ</div>
+      </div>
+      <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
+        <div style="font-size: 19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.responded)}</div>
+         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">↩️ Phản hồi</div>
+      </div>
+      <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
+        <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.won)}</div>
+         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">🥇 Thành công</div>
+      </div>
+    </div>
+  `;
+
+  // Filter Lead List
+  let filtered = crmLeadsList;
+  if (crmSearchQuery) {
+    const q = crmSearchQuery.toLowerCase();
+    filtered = filtered.filter(l =>
+      (l.author_name || "").toLowerCase().includes(q) ||
+      (l.phone_number || "").toLowerCase().includes(q) ||
+      (l.email || "").toLowerCase().includes(q) ||
+      (l.ai_reason || l.content_snippet || "").toLowerCase().includes(q)
+    );
+  }
+  if (crmStatusFilter !== "all") {
+    filtered = filtered.filter(l => l.status === crmStatusFilter);
+  }
+  if (crmChannelFilter !== "all") {
+    filtered = filtered.filter(l => l.channel_id === crmChannelFilter);
+  }
+
+  const tableRows = filtered.map((l, idx) => {
+    let chIcon = "👥 Facebook";
+    if (l.channel_id === "linkedin") { chIcon = "💼 LinkedIn"; }
+    else if (l.channel_id === "threads") { chIcon = "# Threads"; }
+    else if (l.channel_id === "google_maps") { chIcon = "📍 Google Maps"; }
+    else if (l.channel_id === "tiktok") { chIcon = "🎵 TikTok"; }
+
+    const statusOptions = [
+      ["NEW", "Vừa quét"],
+      ["CONTACTED", "Đã liên hệ"],
+      ["RESPONDED", "Phản hồi"],
+      ["WON", "Thành công"],
+      ["CANCELLED", "Đã huỷ"],
+    ];
+
+    const currentStatus = l.status || "NEW";
+    const statusSelect = `
+      <select class="status-select ${currentStatus.toLowerCase()}" onchange="changeLeadStatus(${l.id}, this.value)" style="border:none;border-radius:99px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer">
+        ${statusOptions.map(([val, lbl]) => `<option value="${val}" ${val===currentStatus?'selected':''}>${lbl} ∨</option>`).join("")}
+      </select>
+    `;
+
+    return `
+      <tr>
+        <td style="color:var(--ink3);font-size:12px">${idx + 1}</td>
+        <td><b style="font-size:13.5px;color:var(--ink)">${esc(l.author_name)}</b></td>
+        <td><span class="channel-pill ${l.channel_id}">${chIcon}</span></td>
+        <td style="max-width:320px;white-space:normal;font-size:12.5px;color:var(--ink2)">
+          ${esc(l.ai_reason || '✨ ' + l.content_snippet)}
+        </td>
+        <td>
+          <div style="display:flex;align-items:center;gap:6px">
+            ${l.phone_number ? `<span style="color:var(--ink);font-weight:600">📞 ${esc(l.phone_number)}</span>` : ""}
+            ${l.email ? `<span style="color:var(--accent);font-weight:500">✉️ ${esc(l.email)}</span>` : ""}
+            <button title="Copy contact" onclick="navigator.clipboard.writeText('${esc(l.phone_number||l.email)}')" style="background:none;border:none;cursor:pointer;opacity:.6">📋</button>
+            <button title="Gửi tin nhắn" onclick="alert('Gửi tin nhắn Zalo/SMS cho ${esc(l.author_name)}')" style="background:none;border:none;cursor:pointer;opacity:.6">💬</button>
+          </div>
+        </td>
+        <td>${statusSelect}</td>
+        <td><span class="segment-tag-pill">${esc(l.segment_name || 'Môi giới dự án Vinhomes')}</span></td>
+        <td>
+          <div style="display:flex;gap:6px">
+            <button title="Sửa" onclick="alert('Chỉnh sửa lead #${l.id}')" style="background:none;border:none;cursor:pointer;color:var(--accent)">✏️</button>
+            <button title="Xoá" onclick="alert('Xoá lead #${l.id}')" style="background:none;border:none;cursor:pointer;color:var(--bad)">🗑️</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  return `
+    ${tilesHtml}
+
+    <div style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div style="position:relative;flex:1;min-width:260px">
+        <input class="fld" style="width:100%;padding:10px 14px 10px 14px;margin:0;border-radius:10px" placeholder="🔍 Tìm tên, SĐT/email, doanh nghiệp, nội dung..." value="${esc(crmSearchQuery)}" oninput="crmSearchQuery=this.value;document.getElementById('crm-leads-container').innerHTML=renderCrmLeadsHTML()">
+      </div>
+
+      <div style="display:flex;gap:10px;align-items:center">
+        <select class="fld" style="margin:0;width:auto;border-radius:10px" onchange="crmStatusFilter=this.value;document.getElementById('crm-leads-container').innerHTML=renderCrmLeadsHTML()">
+          <option value="all">Tất cả trạng thái ∨</option>
+          <option value="NEW">Vừa quét</option>
+          <option value="CONTACTED">Đã liên hệ</option>
+          <option value="RESPONDED">Phản hồi</option>
+          <option value="WON">Thành công</option>
+        </select>
+
+        <select class="fld" style="margin:0;width:auto;border-radius:10px" onchange="crmChannelFilter=this.value;document.getElementById('crm-leads-container').innerHTML=renderCrmLeadsHTML()">
+          <option value="all">Tất cả kênh ∨</option>
+          <option value="facebook">Facebook</option>
+          <option value="linkedin">LinkedIn</option>
+          <option value="threads">Threads</option>
+          <option value="google_maps">Google Maps</option>
+          <option value="tiktok">TikTok</option>
+        </select>
+
+        <button class="save" style="border-radius:10px;padding:9px 16px;background:var(--bg);color:var(--ink);border:1px solid var(--line2);font-weight:600;display:flex;align-items:center;gap:6px" onclick="exportCrmLeadsToCSV()">
+          📥 Xuất Excel (trang này: ${filtered.length})
+        </button>
+      </div>
+    </div>
+
+    <div class="scrolly" style="max-height:65vh">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:40px">STT</th>
+            <th>Tên khách hàng</th>
+            <th>Kênh</th>
+            <th>Comment</th>
+            <th>Liên hệ</th>
+            <th>Trạng thái</th>
+            <th>Tệp khách hàng</th>
+            <th style="width:70px">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody>${tableRows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
 const VIEWS = {
+  crm(d, sub){
+    const activeSub = sub || "scan";
+    const subtabs = subtabBar("crm", [["scan", "SCAN"], ["leads", "LEAD"]], activeSub);
+
+    if (activeSub === "leads") {
+      setTimeout(loadCrmLeadsData, 50);
+      return subtabs + `<div id="crm-leads-container">${renderCrmLeadsHTML()}</div>`;
+    }
+
+    setTimeout(loadSocialScannerData, 50);
+    return subtabs + `<div id="social-scanner-view-container">${renderSocialScannerHTML()}</div>`;
+  },
   models(d){
     // Provider card grid (logo / status dot / edit / enable-disable). Editing
     // happens in a modal opened from a card; both live in js/models.js.

@@ -33,6 +33,7 @@ from pathlib import Path
 from tini import db
 from tini.config import load_settings
 from tini.db import connect
+from tini.ops import social_leads
 from tini.integrations import (
     apply_integration,
     apply_provider,
@@ -1184,6 +1185,23 @@ class Handler(BaseHTTPRequestHandler):
             stats = db.get_feedback_stats(conn)
             conn.close()
             self._send_json(stats)
+        elif self.path == "/api/social-leads/channels":
+            conn, _ = self._db_user()
+            data = social_leads.get_social_channels_summary(conn)
+            conn.close()
+            self._send_json({"channels": data})
+        elif self.path == "/api/social-leads/leads" or self.path.startswith("/api/social-leads/leads?"):
+            from urllib.parse import parse_qs, urlparse
+            conn, _ = self._db_user()
+            ch_id = parse_qs(urlparse(self.path).query).get("channel_id", [None])[0]
+            leads = social_leads.get_channel_leads(conn, channel_id=ch_id)
+            conn.close()
+            self._send_json({"leads": leads})
+        elif self.path == "/api/crm/leads/stats":
+            conn, _ = self._db_user()
+            stats = social_leads.get_crm_lead_stats(conn)
+            conn.close()
+            self._send_json(stats)
         elif self.path.startswith("/api/events"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1279,6 +1297,23 @@ class Handler(BaseHTTPRequestHandler):
                     pass
             conn.close()
             self._send_json({"ok": True, "id": fid})
+            return
+        if self.path == "/api/social-leads/scan-now":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            ch_id = payload.get("channel_id", "facebook")
+            conn, _ = self._db_user()
+            res = social_leads.trigger_scan_job(conn, channel_id=ch_id)
+            conn.close()
+            self._send_json(res)
+            return
+        if self.path == "/api/crm/leads/update-status":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            lead_id = payload.get("lead_id")
+            new_status = payload.get("status", "NEW")
+            conn, _ = self._db_user()
+            social_leads.update_lead_status(conn, lead_id, new_status)
+            conn.close()
+            self._send_json({"ok": True, "lead_id": lead_id, "status": new_status})
             return
         if self.path == "/api/roles":
             payload = json.loads(self.rfile.read(length) or "{}")

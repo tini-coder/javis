@@ -1,0 +1,39 @@
+"""Base class and dataclasses for multi-channel social lead scanners."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import List, Optional
+
+
+@dataclass
+class RawLead:
+    channel_id: str
+    external_post_id: str
+    external_author_id: str
+    author_name: str
+    author_profile_url: str
+    content_snippet: str
+    posted_at: datetime = field(default_factory=datetime.now)
+    phone_number: str = ""
+    email: str = ""
+    raw_metadata: dict = field(default_factory=dict)
+
+
+class BaseSocialScanner(ABC):
+    """Abstract base scanner adapter for social channels."""
+
+    def __init__(self, channel_id: str):
+        self.channel_id = channel_id
+
+    @abstractmethod
+    def scan_channel(
+        self,
+        keywords: List[str],
+        source_urls: List[str],
+        limit: int = 50,
+    ) -> List[RawLead]:
+        """Fetch raw leads/posts/comments matching target keywords and source URLs."""
+        pass
