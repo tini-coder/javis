@@ -66,6 +66,11 @@ function render(){
   }
   if (view === "roles" && (subChanged || !document.getElementById("role-list")?.dataset.loaded)) loadRoles();
   if (view === "users" && (subChanged || !document.getElementById("user-list")?.dataset.loaded)) loadUsers();
+  const sysNav = document.getElementById("nav-group-system");
+  if (sysNav) sysNav.style.display = (D.settings && D.settings.show_system === false) ? "none" : "block";
+  const arenaNav = document.getElementById("nav-group-arena");
+  if (arenaNav) arenaNav.style.display = (D.settings && D.settings.show_arena === false) ? "none" : "block";
+
   document.getElementById("model").textContent = `${D.provider} · ${D.model}`;
   const ncrm = document.getElementById("n-crm"); if (ncrm) ncrm.textContent = "3";
   const nleads = document.getElementById("n-leads"); if (nleads) nleads.textContent = "48.6k";

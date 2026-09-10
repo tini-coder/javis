@@ -1,0 +1,10 @@
+{
+  "workflow": "speckit",
+  "specName": "001-dashboard-rbac",
+  "branch": "001-dashboard-rbac",
+  "selectedAt": "2026-09-09T15:10:00.216Z",
+  "currentStep": "specify",
+  "status": "draft",
+  "history": [],
+  "telemetryInstanceId": "ab1b188e-7d74-4321-a17f-58b7a2903987"
+}

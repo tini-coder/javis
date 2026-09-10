@@ -573,8 +573,7 @@ function renderSocialScannerHTML() {
   const formatNum = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
   const cardsHtml = socialChannelsData.map(ch => {
-    const activePill = `<span class="pill-green">${ch.active_campaigns_count ?? 0} đang bật</span>`;
-    const segPill = `<span class="pill-grey">${ch.active_segments_count ?? 0} tệp dùng</span>`;
+  
     
     // Segments tags
     const segs = ch.segments || [];
@@ -602,10 +601,7 @@ function renderSocialScannerHTML() {
               <h3>${esc(ch.name)}</h3>
             </div>
           </div>
-          <div class="social-badges">
-            ${activePill}
-            ${segPill}
-          </div>
+          
         </div>
         
         <div class="social-desc">${esc(ch.description)}</div>
@@ -629,15 +625,13 @@ function renderSocialScannerHTML() {
 
         <div class="social-card-actions">
           <button class="btn-scan-primary" onclick="triggerSocialScan('${ch.id}', this)">⚡ Quét ngay</button>
-          <button class="btn-scan-secondary" onclick="filterSocialChannel('${ch.id}')">👥 Xem tệp</button>
+          <button class="btn-scan-secondary" onclick="openChannelConfigModal('${ch.id}')">⚙️ Cấu hình</button>
         </div>
 
         <div class="social-card-footer">
           <span>Cập nhật: ${esc(ch.last_scanned_at || '')}</span>
-          <span class="social-config-link" onclick="alert('Mở cấu hình từ khoá & nguồn quét cho ${ch.name}')">⚙️ Cấu hình kênh</span>
         </div>
 
-        <button class="btn-full-width" onclick="filterSocialChannel('${ch.id}')">🔲 Mở giao diện kênh</button>
       </div>
     `;
   }).join("");
@@ -720,6 +714,42 @@ let crmLeadsList = [];
 let crmSearchQuery = "";
 let crmStatusFilter = "all";
 let crmChannelFilter = "all";
+let crmActivePopover = null;
+
+function toggleCrmPopover(name, event) {
+  if (event) event.stopPropagation();
+  crmActivePopover = crmActivePopover === name ? null : name;
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
+function clearCrmFilter(name, event) {
+  if (event) event.stopPropagation();
+  if (name === "status") crmStatusFilter = "all";
+  if (name === "channel") crmChannelFilter = "all";
+  crmActivePopover = null;
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
+function selectCrmFilter(name, val) {
+  if (name === "status") crmStatusFilter = val;
+  if (name === "channel") crmChannelFilter = val;
+  crmActivePopover = null;
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
+if (typeof window !== "undefined" && !window._crmPopoverListenerAttached) {
+  window._crmPopoverListenerAttached = true;
+  document.addEventListener("click", (e) => {
+    if (crmActivePopover && !e.target.closest(".filter-pill-wrapper")) {
+      crmActivePopover = null;
+      const container = document.getElementById("crm-leads-container");
+      if (container) container.innerHTML = renderCrmLeadsHTML();
+    }
+  });
+}
 
 async function loadCrmLeadsData() {
   try {
@@ -776,6 +806,240 @@ function exportCrmLeadsToCSV() {
   document.body.removeChild(link);
 }
 
+function openChannelConfigModal(channelId) {
+  const channel = (socialChannelsData || []).find(c => c.id === channelId) || {
+    id: channelId,
+    name: channelId.toUpperCase(),
+    icon: '📱',
+    target_keywords: '["cần mua", "báo giá", "tư vấn", "CRM", "lead scanner", "chatbot"]',
+    target_sources: '["https://www.facebook.com/groups/congdongstartup"]'
+  };
+
+  let kwsStr = "";
+  try {
+    const parsedKws = typeof channel.target_keywords === 'string' ? JSON.parse(channel.target_keywords || "[]") : (channel.target_keywords || []);
+    kwsStr = parsedKws.join(", ");
+  } catch(e) {
+    kwsStr = "cần mua, báo giá, tư vấn, CRM, lead scanner, chatbot, phần mềm";
+  }
+  if (!kwsStr) kwsStr = "cần mua, báo giá, tư vấn, CRM, lead scanner, chatbot, phần mềm";
+
+  let srcsStr = "";
+  try {
+    const parsedSrcs = typeof channel.target_sources === 'string' ? JSON.parse(channel.target_sources || "[]") : (channel.target_sources || []);
+    srcsStr = parsedSrcs.join("\n");
+  } catch(e) {
+    srcsStr = "https://www.facebook.com/groups/congdongstartup";
+  }
+
+  let modalEl = document.getElementById("social-channel-config-modal");
+  if (!modalEl) {
+    modalEl = document.createElement("div");
+    modalEl.id = "social-channel-config-modal";
+    document.body.appendChild(modalEl);
+  }
+
+  modalEl.innerHTML = `
+    <div class="crm-modal-back" onclick="if(event.target===this) closeChannelConfigModal()">
+      <div class="crm-modal" style="width:min(580px, 94vw)">
+        <div class="crm-modal-header">
+          <div class="crm-modal-title">
+            <div style="font-size:24px">${channel.icon || '📱'}</div>
+            <div>
+              <h3>Cấu hình tiêu chí tìm kiếm: ${esc(channel.name)}</h3>
+              <div style="font-size:12px;color:var(--ink3)">Thiết lập từ khoá & nguồn quét bài đăng/bình luận</div>
+            </div>
+          </div>
+          <button class="crm-modal-close" onclick="closeChannelConfigModal()">✕</button>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div>
+            <label style="font-size:12.5px;font-weight:600;color:var(--ink);display:block;margin-bottom:6px">
+              🔍 Từ khoá lọc bài viết & comment (Keywords):
+            </label>
+            <textarea id="cfg-keywords" class="fld" style="width:100%;height:80px;border-radius:10px;padding:10px;font-size:13px;line-height:1.4" placeholder="Nhập các từ khoá cách nhau bởi dấu phẩy, ví dụ: cần mua, báo giá, phần mềm CRM, chatbot...">${esc(kwsStr)}</textarea>
+            <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">💡 Hệ thống sẽ lọc bài viết/comment chứa ít nhất một trong các từ khoá này.</div>
+          </div>
+
+          <div>
+            <label style="font-size:12.5px;font-weight:600;color:var(--ink);display:block;margin-bottom:6px">
+              🎯 Nguồn quét mục tiêu (Group URLs, Pages, Hashtags):
+            </label>
+            <textarea id="cfg-sources" class="fld" style="width:100%;height:90px;border-radius:10px;padding:10px;font-size:13px;font-family:var(--mono);line-height:1.4" placeholder="Nhập các đường link nhóm hoặc trang Facebook (mỗi link một dòng)...">${esc(srcsStr)}</textarea>
+            <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">🌐 Crawlee & Playwright sẽ truy cập các nhóm/trang này để thu thập bài viết mới.</div>
+          </div>
+
+          <div style="background:var(--accent-soft);color:var(--accent);padding:12px;border-radius:10px;font-size:12.5px;line-height:1.45">
+            ⚡ Khi bấm <b>"Lưu & Quét ngay"</b>, worker sẽ chạy Playwright quét các nguồn trên theo danh sách từ khoá bạn đã thiết lập và tự động phân loại <b>Software Leads</b> vào database.
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px;padding-top:12px;border-top:1px solid var(--line)">
+          <button class="save" style="background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 16px" onclick="closeChannelConfigModal()">Hủy</button>
+          <button class="save" style="background:var(--panel);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 16px" onclick="saveChannelConfig('${channel.id}', false)">💾 Lưu cấu hình</button>
+          <button class="btn-scan-primary" style="border-radius:8px;padding:8px 18px" onclick="saveChannelConfig('${channel.id}', true)">⚡ Lưu & Quét ngay</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function closeChannelConfigModal() {
+  const modalEl = document.getElementById("social-channel-config-modal");
+  if (modalEl) modalEl.remove();
+}
+
+async function saveChannelConfig(channelId, triggerScanAfter) {
+  const kwEl = document.getElementById("cfg-keywords");
+  const srcEl = document.getElementById("cfg-sources");
+  if (!kwEl || !srcEl) return;
+
+  const rawKws = kwEl.value.split(",").map(s => s.trim()).filter(Boolean);
+  const rawSrcs = srcEl.value.split("\n").map(s => s.trim()).filter(Boolean);
+
+  try {
+    const res = await fetch("/api/social-leads/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        channel_id: channelId,
+        keywords: rawKws,
+        sources: rawSrcs
+      })
+    });
+    const data = await res.json();
+    if (data.ok) {
+      const ch = (socialChannelsData || []).find(c => c.id === channelId);
+      if (ch) {
+        ch.target_keywords = JSON.stringify(rawKws);
+        ch.target_sources = JSON.stringify(rawSrcs);
+      }
+      closeChannelConfigModal();
+      if (triggerScanAfter) {
+        triggerSocialScan(channelId, null);
+      } else {
+        alert("✅ Đã lưu cấu hình tìm kiếm cho kênh " + channelId);
+      }
+    } else {
+      alert("❌ Lỗi khi lưu cấu hình: " + (data.error || "Unknown"));
+    }
+  } catch(e) {
+    alert("❌ Lỗi kết nối server: " + e);
+  }
+}
+
+function getLeadPostUrl(l) {
+  // Priority 1: Real post URL saved during crawl
+  if (l.post_url && l.post_url.startsWith("http")) {
+    return l.post_url;
+  }
+  // Priority 2: Real author profile URL (excluding mock fb_user_)
+  if (l.author_profile_url && l.author_profile_url.startsWith("http") && !l.author_profile_url.includes("fb_user_")) {
+    return l.author_profile_url;
+  }
+  // Priority 3: Fallback live search on platform for exact post text snippet to avoid 404 broken links
+  const query = encodeURIComponent((l.content_snippet || l.author_name || "").slice(0, 40));
+  if (l.channel_id === "facebook") return `https://www.facebook.com/search/posts/?q=${query}`;
+  if (l.channel_id === "threads") return `https://www.threads.net/search?q=${query}`;
+  if (l.channel_id === "tiktok") return `https://www.tiktok.com/search?q=${query}`;
+  if (l.channel_id === "linkedin") return `https://www.linkedin.com/search/results/all/?keywords=${query}`;
+  if (l.channel_id === "google_maps") return `https://maps.google.com/?q=${encodeURIComponent(l.author_name || 'Business')}`;
+  return `https://www.facebook.com/search/posts/?q=${query}`;
+}
+
+function openLeadDetailModal(leadId) {
+  const lead = crmLeadsList.find(l => l.id === leadId);
+  if (!lead) return;
+
+  let modalEl = document.getElementById("crm-lead-modal");
+  if (!modalEl) {
+    modalEl = document.createElement("div");
+    modalEl.id = "crm-lead-modal";
+    document.body.appendChild(modalEl);
+  }
+
+  let chIcon = "👥 Facebook";
+  if (lead.channel_id === "linkedin") { chIcon = "💼 LinkedIn"; }
+  else if (lead.channel_id === "threads") { chIcon = "# Threads"; }
+  else if (lead.channel_id === "google_maps") { chIcon = "📍 Google Maps"; }
+  else if (lead.channel_id === "tiktok") { chIcon = "🎵 TikTok"; }
+
+  const postUrl = getLeadPostUrl(lead);
+  const intentLevel = lead.intent_level || "HIGH";
+  const intentScore = lead.intent_score || 85;
+
+  modalEl.innerHTML = `
+    <div class="crm-modal-back" onclick="if(event.target===this) closeLeadDetailModal()">
+      <div class="crm-modal">
+        <div class="crm-modal-header">
+          <div class="crm-modal-title">
+            <div style="width:40px;height:40px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:700;font-size:16px">
+              ${(lead.author_name || "L")[0]}
+            </div>
+            <div>
+              <h3>${esc(lead.author_name)}</h3>
+              <div style="display:flex;gap:6px;align-items:center;margin-top:2px">
+                <span class="channel-pill ${lead.channel_id}">${chIcon}</span>
+                <span class="intent-badge intent-${intentLevel.toLowerCase()}">🔥 ${intentLevel} (${intentScore}/100)</span>
+              </div>
+            </div>
+          </div>
+          <button class="crm-modal-close" onclick="closeLeadDetailModal()">✕</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;background:var(--bg);padding:12px;border-radius:10px;border:1px solid var(--line)">
+          <div>
+            <div style="font-size:11px;color:var(--ink3);margin-bottom:2px">SỐ ĐIỆN THOẠI</div>
+            <div style="font-size:13.5px;font-weight:600;color:var(--ink)">
+              ${lead.phone_number ? `📞 ${esc(lead.phone_number)}` : '<span style="color:var(--ink3);font-weight:400">Chưa có SĐT</span>'}
+            </div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--ink3);margin-bottom:2px">EMAIL LIÊN HỆ</div>
+            <div style="font-size:13.5px;font-weight:600;color:var(--accent)">
+              ${lead.email ? `✉️ ${esc(lead.email)}` : '<span style="color:var(--ink3);font-weight:400">Chưa có Email</span>'}
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <a href="${postUrl}" target="_blank" rel="noopener" class="post-link-btn" style="flex:1;justify-content:center;padding:8px 14px;font-size:13px">
+            🔗 Mở bài đăng gốc trên ${lead.channel_id.toUpperCase()} ↗
+          </a>
+          <button class="save" style="background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 14px;font-size:12.5px" onclick="navigator.clipboard.writeText('${esc(postUrl)}');alert('Đã copy link bài đăng!')">
+            📋 Copy Link
+          </button>
+        </div>
+
+        <div>
+          <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">🤖 Phân tích AI Intent & Nhu cầu Lead:</div>
+          <div style="background:var(--accent-soft);color:var(--accent);padding:10px 12px;border-radius:8px;font-size:13px;font-weight:500;line-height:1.4">
+            ${esc(lead.ai_reason || '✨ ' + lead.content_snippet)}
+          </div>
+        </div>
+
+        <div>
+          <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">💬 Nội dung bài viết / bình luận thu được:</div>
+          <div style="background:var(--bg);border:1px solid var(--line);padding:12px;border-radius:10px;font-size:13px;color:var(--ink2);white-space:pre-wrap;max-height:160px;overflow-y:auto;line-height:1.5">
+            ${esc(lead.content_snippet)}
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid var(--line);font-size:12px;color:var(--ink3)">
+          <div>Tệp: <b style="color:var(--ink)">${esc(lead.segment_name || 'Social Leads')}</b></div>
+          <div>Ngày đăng: <b>${esc(lead.posted_at || 'Mới nhất')}</b></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function closeLeadDetailModal() {
+  const modalEl = document.getElementById("crm-lead-modal");
+  if (modalEl) modalEl.remove();
+}
+
 function renderCrmLeadsHTML() {
   const formatNum = (n) => String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
@@ -783,7 +1047,7 @@ function renderCrmLeadsHTML() {
     <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(140px, 1fr));gap:16px;margin-bottom:24px">
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.total)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">📇 Tổng CRM</div>
+         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">📇 Tổng Lead</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.new)}</div>
@@ -823,7 +1087,7 @@ function renderCrmLeadsHTML() {
   }
 
   const tableRows = filtered.map((l, idx) => {
-    let chIcon = "👥 Facebook";
+    let chIcon = "👥";
     if (l.channel_id === "linkedin") { chIcon = "💼 LinkedIn"; }
     else if (l.channel_id === "threads") { chIcon = "# Threads"; }
     else if (l.channel_id === "google_maps") { chIcon = "📍 Google Maps"; }
@@ -838,32 +1102,42 @@ function renderCrmLeadsHTML() {
     ];
 
     const currentStatus = l.status || "NEW";
+    const postUrl = getLeadPostUrl(l);
     const statusSelect = `
       <select class="status-select ${currentStatus.toLowerCase()}" onchange="changeLeadStatus(${l.id}, this.value)" style="border:none;border-radius:99px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer">
-        ${statusOptions.map(([val, lbl]) => `<option value="${val}" ${val===currentStatus?'selected':''}>${lbl} ∨</option>`).join("")}
+        ${statusOptions.map(([val, lbl]) => `<option value="${val}" ${val===currentStatus?'selected':''}>${lbl} </option>`).join("")}
       </select>
     `;
 
     return `
       <tr>
         <td style="color:var(--ink3);font-size:12px">${idx + 1}</td>
-        <td><b style="font-size:13.5px;color:var(--ink)">${esc(l.author_name)}</b></td>
-        <td><span class="channel-pill ${l.channel_id}">${chIcon}</span></td>
+        <td>
+          <b style="font-size:13.5px;color:var(--ink);display:block">${esc(l.author_name)}</b>
+          
+        </td>
+        <td>
+         
+        <a href="${postUrl}" target="_blank" rel="noopener" class="post-link-btn" style="margin-top:3px;font-size:11px;"><span class=" ${l.channel_id}">${chIcon}</span></a>
+        </td>
         <td style="max-width:320px;white-space:normal;font-size:12.5px;color:var(--ink2)">
           ${esc(l.ai_reason || '✨ ' + l.content_snippet)}
         </td>
         <td>
-          <div style="display:flex;align-items:center;gap:6px">
-            ${l.phone_number ? `<span style="color:var(--ink);font-weight:600">📞 ${esc(l.phone_number)}</span>` : ""}
-            ${l.email ? `<span style="color:var(--accent);font-weight:500">✉️ ${esc(l.email)}</span>` : ""}
+          <div style="display:flex;align-items:center;gap:6px; flex-wrap:wrap">
+            
+            ${l.email ? `<span style="color:var(--accent);font-weight:500"> ${esc(l.email)}</span>` : ""} 
+            <button title="Gửi tin nhắn" onclick="alert('Gửi tin nhắn Zalo/SMS cho ${esc(l.author_name)}')" style="background:none;border:none;cursor:pointer;opacity:.6">💬</button><br>
+            ${l.phone_number ? `<span style="color:var(--ink);font-weight:600"> ${esc(l.phone_number)}</span>` : ""}
             <button title="Copy contact" onclick="navigator.clipboard.writeText('${esc(l.phone_number||l.email)}')" style="background:none;border:none;cursor:pointer;opacity:.6">📋</button>
-            <button title="Gửi tin nhắn" onclick="alert('Gửi tin nhắn Zalo/SMS cho ${esc(l.author_name)}')" style="background:none;border:none;cursor:pointer;opacity:.6">💬</button>
+            
           </div>
         </td>
         <td>${statusSelect}</td>
-        <td><span class="segment-tag-pill">${esc(l.segment_name || 'Môi giới dự án Vinhomes')}</span></td>
+        <td><span class="segment-tag-pill">${esc(l.segment_name || 'Social Leads')}</span></td>
         <td>
-          <div style="display:flex;gap:6px">
+          <div style="display:flex;gap:6px;align-items:center">
+            <button class="btn-detail-view" onclick="openLeadDetailModal(${l.id})" title="Xem chi tiết lead">👁️</button>
             <button title="Sửa" onclick="alert('Chỉnh sửa lead #${l.id}')" style="background:none;border:none;cursor:pointer;color:var(--accent)">✏️</button>
             <button title="Xoá" onclick="alert('Xoá lead #${l.id}')" style="background:none;border:none;cursor:pointer;color:var(--bad)">🗑️</button>
           </div>
@@ -872,34 +1146,85 @@ function renderCrmLeadsHTML() {
     `;
   }).join("");
 
+  const statusMap = {
+    all: "Tất cả trạng thái",
+    NEW: "Vừa quét",
+    CONTACTED: "Đã liên hệ",
+    RESPONDED: "Phản hồi",
+    WON: "Thành công",
+    CANCELLED: "Đã huỷ"
+  };
+
+  const channelMap = {
+    all: "Tất cả kênh",
+    facebook: "👥 Facebook",
+    linkedin: "💼 LinkedIn",
+    threads: "# Threads",
+    google_maps: "📍 Google Maps",
+    tiktok: "🎵 TikTok"
+  };
+
+  const isStatusActive = crmStatusFilter !== "all";
+  const statusPillHtml = `
+    <div class="filter-pill-wrapper">
+      <div class="filter-pill ${isStatusActive ? 'active' : ''}" onclick="toggleCrmPopover('status', event)">
+        <span class="pill-label">Trạng thái:</span>
+        <span class="pill-val">${statusMap[crmStatusFilter] || crmStatusFilter}</span>
+        ${isStatusActive ? `<span class="pill-clear" title="Xoá bộ lọc" onclick="clearCrmFilter('status', event)">✕</span>` : `<span class="pill-arrow">▾</span>`}
+      </div>
+      ${crmActivePopover === 'status' ? `
+        <div class="filter-popover" onclick="event.stopPropagation()">
+          ${Object.entries(statusMap).map(([val, lbl]) => `
+            <div class="filter-popover-item ${crmStatusFilter === val ? 'selected' : ''}" onclick="selectCrmFilter('status', '${val}')">
+              <span>${crmStatusFilter === val ? '✓' : '◦'}</span>
+              <span>${lbl}</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+
+  const isChannelActive = crmChannelFilter !== "all";
+  const channelPillHtml = `
+    <div class="filter-pill-wrapper">
+      <div class="filter-pill ${isChannelActive ? 'active' : ''}" onclick="toggleCrmPopover('channel', event)">
+        <span class="pill-label">Kênh:</span>
+        <span class="pill-val">${channelMap[crmChannelFilter] || crmChannelFilter}</span>
+        ${isChannelActive ? `<span class="pill-clear" title="Xoá bộ lọc" onclick="clearCrmFilter('channel', event)">✕</span>` : `<span class="pill-arrow">▾</span>`}
+      </div>
+      ${crmActivePopover === 'channel' ? `
+        <div class="filter-popover" onclick="event.stopPropagation()">
+          ${Object.entries(channelMap).map(([val, lbl]) => `
+            <div class="filter-popover-item ${crmChannelFilter === val ? 'selected' : ''}" onclick="selectCrmFilter('channel', '${val}')">
+              <span>${crmChannelFilter === val ? '✓' : '◦'}</span>
+              <span>${lbl}</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+
   return `
     ${tilesHtml}
 
-    <div style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-      <div style="position:relative;flex:1;min-width:260px">
-        <input class="fld" style="width:100%;padding:10px 14px 10px 14px;margin:0;border-radius:10px" placeholder="🔍 Tìm tên, SĐT/email, doanh nghiệp, nội dung..." value="${esc(crmSearchQuery)}" oninput="crmSearchQuery=this.value;document.getElementById('crm-leads-container').innerHTML=renderCrmLeadsHTML()">
+    <div class="crm-filter-bar">
+      <div class="crm-filter-left">
+        <div class="crm-search-box">
+          <span class="crm-search-icon">🔍</span>
+          <input class="crm-search-input" placeholder="Tìm tên, SĐT/email, nội dung..." value="${esc(crmSearchQuery)}" oninput="crmSearchQuery=this.value;document.getElementById('crm-leads-container').innerHTML=renderCrmLeadsHTML()">
+        </div>
+
+        <div class="crm-pill-group">
+          ${statusPillHtml}
+          ${channelPillHtml}
+        </div>
       </div>
 
-      <div style="display:flex;gap:10px;align-items:center">
-        <select class="fld" style="margin:0;width:auto;border-radius:10px" onchange="crmStatusFilter=this.value;document.getElementById('crm-leads-container').innerHTML=renderCrmLeadsHTML()">
-          <option value="all">Tất cả trạng thái ∨</option>
-          <option value="NEW">Vừa quét</option>
-          <option value="CONTACTED">Đã liên hệ</option>
-          <option value="RESPONDED">Phản hồi</option>
-          <option value="WON">Thành công</option>
-        </select>
-
-        <select class="fld" style="margin:0;width:auto;border-radius:10px" onchange="crmChannelFilter=this.value;document.getElementById('crm-leads-container').innerHTML=renderCrmLeadsHTML()">
-          <option value="all">Tất cả kênh ∨</option>
-          <option value="facebook">Facebook</option>
-          <option value="linkedin">LinkedIn</option>
-          <option value="threads">Threads</option>
-          <option value="google_maps">Google Maps</option>
-          <option value="tiktok">TikTok</option>
-        </select>
-
-        <button class="save" style="border-radius:10px;padding:9px 16px;background:var(--bg);color:var(--ink);border:1px solid var(--line2);font-weight:600;display:flex;align-items:center;gap:6px" onclick="exportCrmLeadsToCSV()">
-          📥 Xuất Excel (trang này: ${filtered.length})
+      <div>
+        <button class="filter-pill" style="font-weight:600;background:var(--panel)" onclick="exportCrmLeadsToCSV()">
+          📥 Xuất Excel (${filtered.length})
         </button>
       </div>
     </div>
@@ -911,11 +1236,11 @@ function renderCrmLeadsHTML() {
             <th style="width:40px">STT</th>
             <th>Tên khách hàng</th>
             <th>Kênh</th>
-            <th>Comment</th>
+            <th>Comment / AI Intent</th>
             <th>Liên hệ</th>
             <th>Trạng thái</th>
             <th>Tệp khách hàng</th>
-            <th style="width:70px">Thao tác</th>
+            <th style="width:120px">Thao tác</th>
           </tr>
         </thead>
         <tbody>${tableRows}</tbody>
@@ -1061,13 +1386,30 @@ const VIEWS = {
   },
   settings(d){
     const st = d.settings || {providers:[]};
-    return `<h2>Experimental tools</h2><div class="card">
+    return `<h2>Sidebar sections</h2><div class="card">
+      <div class="meta" style="margin-bottom:8px">Bật hoặc tắt hiển thị các nhóm mục trên sidebar bên trái.</div>
+      <label class="fld">Hiển thị nhóm System (Overview, Gateway, Loop, Graph, Memory, Tools, Database, Ops)
+        <select id="set-show-system" onfocus="markEditing()">
+          <option value="1" ${st.show_system ? "selected" : ""}>on — hiển thị (mặc định)</option>
+          <option value="" ${!st.show_system ? "selected" : ""}>off — ẩn mục System</option>
+        </select>
+      </label>
+      <label class="fld" style="margin-top:10px">Hiển thị nhóm Arena (Model race, Memory race)
+        <select id="set-show-arena" onfocus="markEditing()">
+          <option value="1" ${st.show_arena ? "selected" : ""}>on — hiển thị (mặc định)</option>
+          <option value="" ${!st.show_arena ? "selected" : ""}>off — ẩn mục Arena</option>
+        </select>
+      </label>
+      <div style="margin-top:12px"><button class="save" onclick="saveSettings()">Save</button>
+        <span class="meta" id="set-msg" style="margin-left:10px"></span></div>
+    </div>
+    <h2>Experimental tools</h2><div class="card">
       <div class="meta" style="margin-bottom:8px">Opt in to local coding delegation for chat.</div>
       <label class="fld">Sub-agent delegation<select id="set-experimental" onfocus="markEditing()">
         <option value="" ${!st.experimental?"selected":""}>off</option>
         <option value="1" ${st.experimental?"selected":""}>on</option>
       </select></label>
-      <button class="save" onclick="saveSettings()">Save</button><span class="meta" id="set-msg"></span></div>
+      <button class="save" onclick="saveSettings()">Save</button></div>
     <h2>Graph workflows</h2><div class="card">
       <div class="meta" style="margin-bottom:8px">Off by default. When on, <b>every</b> message is triaged
         through a graph first: a small model classifies it while today's calendar loads in parallel — trivial

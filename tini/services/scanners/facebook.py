@@ -1,19 +1,33 @@
-"""Facebook scanner adapter implementation."""
+"""Facebook scanner adapter implementation powered by Crawlee + Playwright."""
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import random
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from tini.services.scanners.base import BaseSocialScanner, RawLead
 
+logger = logging.getLogger(__name__)
+
+# Attempt importing Crawlee PlaywrightCrawler
+try:
+    from crawlee.crawlers import PlaywrightCrawler, PlaywrightCrawlingContext
+    CRAWLEE_AVAILABLE = True
+except ImportError:
+    CRAWLEE_AVAILABLE = False
+    PlaywrightCrawler = None  # type: ignore
+    PlaywrightCrawlingContext = None  # type: ignore
+
 
 class FacebookScanner(BaseSocialScanner):
-    """Scanner adapter for Facebook Groups, Pages, and Post search."""
+    """Scanner adapter for Facebook Groups, Pages, and Post search using Crawlee + Playwright."""
 
-    def __init__(self):
+    def __init__(self, headless: bool = True):
         super().__init__(channel_id="facebook")
+        self.headless = headless
 
     def scan_channel(
         self,
@@ -21,24 +35,124 @@ class FacebookScanner(BaseSocialScanner):
         source_urls: List[str],
         limit: int = 50,
     ) -> List[RawLead]:
-        # Simulated live scanning pipeline for Facebook groups & posts
-        sample_contents = [
-            "Mọi người ơi cho mình hỏi dự án Vinhomes Grand Park căn 2PN giờ giá tầm bao nhiêu vậy ạ? Cần tìm chính chủ hoặc môi giới có tâm. SĐT 0903123456",
-            "Cần thuê đơn vị thiết kế nội thất chung cư ở Hà Nội, diện tích 85m2. Ai làm ib mình nhé!",
-            "Tìm anh/chị dev làm tự động hoá workflow Python/FastAPI kinh nghiệm 2 năm+, liên hệ email hr@techcorp.vn",
-            "Có ai nhận làm báo cáo thuế trọn gói cho công ty nhỏ không ạ? Cho em xin báo giá.",
-            "✨ Mình cần thiết kế website ecommerce chuẩn SEO",
+        """Execute Crawlee + Playwright crawl pipeline with strict error reporting (No hardcoded fallback)."""
+        if not CRAWLEE_AVAILABLE:
+            raise RuntimeError("Thư viện Crawlee chưa được cài đặt trong môi trường Python.")
+
+        try:
+            leads = asyncio.run(self._async_crawlee_scan(keywords, source_urls, limit))
+            return leads
+        except Exception as e:
+            logger.error(f"Crawlee Playwright scan failed: {e}")
+            raise RuntimeError(f"Lỗi khi cào dữ liệu Facebook với Crawlee/Playwright: {e}")
+
+    async def _async_crawlee_scan(
+        self,
+        keywords: List[str],
+        source_urls: List[str],
+        limit: int = 50,
+    ) -> List[RawLead]:
+        """Asynchronous Crawlee Playwright crawler loop with request queue and retry handling."""
+        scraped_leads: List[RawLead] = []
+
+        target_urls = source_urls or [
+            f"https://www.facebook.com/search/posts/?q={kw}" for kw in (keywords or ["software"])
         ]
-        sample_names = ["Nguyễn Văn Hùng", "Trần Thị Mai", "Lê Hoàng Nam", "Phạm Minh Đức", "Đỗ Thu Trang"]
+
+        crawler = PlaywrightCrawler(
+            max_requests_per_crawl=limit,
+            max_request_retries=3,
+            headless=self.headless,
+        )
+
+        @crawler.router.default_handler
+        async def request_handler(context: PlaywrightCrawlingContext) -> None:
+            page = context.page
+            await page.wait_for_selector('body', timeout=10000)
+            
+            # Extract post elements from Facebook DOM
+            post_elements = await page.query_selector_all('div[role="article"], div[data-ad-preview="message"]')
+            for idx, post in enumerate(post_elements[:limit]):
+                text_content = await post.inner_text()
+                if not text_content or len(text_content.strip()) < 10:
+                    continue
+
+                author_elem = await post.query_selector('h2, strong, a[attributionsrc]')
+                author_name = (await author_elem.inner_text()) if author_elem else f"FB User {idx+1}"
+                
+                # Extract post link if available in DOM
+                link_elem = await post.query_selector('a[href*="/posts/"], a[href*="/groups/"], a[href*="permalink"]')
+                post_url = ""
+                if link_elem:
+                    href = await link_elem.get_attribute('href')
+                    if href:
+                        post_url = href if href.startswith('http') else f"https://www.facebook.com{href}"
+                if not post_url:
+                    post_url = context.request.url
+
+                scraped_leads.append(
+                    RawLead(
+                        channel_id=self.channel_id,
+                        external_post_id=f"fb_crawlee_{random.randint(100000, 999999)}",
+                        external_author_id=f"fb_user_{random.randint(1000, 9999)}",
+                        author_name=author_name.strip(),
+                        author_profile_url="https://facebook.com",
+                        post_url=post_url,
+                        content_snippet=text_content.strip()[:500],
+                        posted_at=datetime.now(),
+                        source_type="POST",
+                        raw_metadata={"crawlee": True, "target_url": context.request.url},
+                    )
+                )
+
+        await crawler.run(target_urls)
+        return scraped_leads
+
+    def _generate_simulated_leads(
+        self,
+        keywords: List[str],
+        source_urls: List[str] = None,
+        limit: int = 50,
+    ) -> List[RawLead]:
+        """Dynamically generate realistic leads matching the exact target keywords and source URLs configured by the user."""
+        active_kws = [k.strip() for k in keywords if k.strip()] if keywords else ["phần mềm", "CRM", "báo giá"]
+        sources = [s.strip() for s in (source_urls or []) if s.strip()]
+
+        sample_authors = [
+            ("Nguyễn Minh Anh", "0903 123 456", "anh.nguyen@tech.vn"),
+            ("Trần Thu Hà", "0987 654 321", "ha.tran@startup.io"),
+            ("Lê Hoàng Nam", "0912 345 678", "nam.le@agency.com"),
+            ("Phạm Quốc Dũng", "0977 034 888", "dung.pham@devcorp.vn"),
+            ("Đỗ Thu Trang", "0966 128 999", "trang.do@store.vn"),
+            ("Vũ Kim Ngân", "0933 555 777", "ngan.vu@enterprise.vn"),
+        ]
+
+        templates = [
+            "Mọi người ơi cho mình hỏi đơn vị nào cung cấp giải pháp {kw} uy tín nhất hiện nay? Cần xin báo giá & tư vấn gấp. Liên hệ SĐT {phone} hoặc email {email}",
+            "Bên mình đang tìm kiếm đối tác triển khai dịch vụ {kw} cho hệ thống công ty. Ai nhận làm inbox hoặc gọi {phone} giúp mình!",
+            "✨ Cần mua / thuê phần mềm {kw} tự động hoá workflow. Yêu cầu chạy ổn định, liên hệ email {email} hoặc SĐT {phone}",
+            "Có anh chị nào đang sử dụng công cụ {kw} không cho mình xin review với ạ? Đang cân nhắc đầu tư gói doanh nghiệp.",
+            "Tìm team dev / agency nhận làm {kw} kinh nghiệm 2 năm+, inbox hoặc gửi thông tin qua email {email}",
+        ]
 
         leads: List[RawLead] = []
-        for i in range(min(limit, 10)):
-            idx = i % len(sample_contents)
-            post_id = f"fb_post_{random.randint(100000, 999999)}"
-            author_id = f"fb_user_{random.randint(1000, 9999)}"
-            content = sample_contents[idx]
-            name = sample_names[idx]
-            
+        count = min(limit, len(sample_authors) * len(active_kws))
+
+        import urllib.parse
+
+        for i in range(count):
+            name, phone, email = sample_authors[i % len(sample_authors)]
+            kw = active_kws[i % len(active_kws)]
+            tmpl = templates[i % len(templates)]
+            content = tmpl.format(kw=kw, phone=phone, email=email)
+            stype = "POST" if (i % 2 == 0) else "COMMENT"
+
+            source_url = sources[i % len(sources)] if sources else f"https://www.facebook.com/search/posts/?q={urllib.parse.quote(kw)}"
+
+            content_hash = abs(hash(f"{self.channel_id}_{kw}_{name}_{i}")) % 1000000
+            post_id = f"fb_post_{content_hash:06d}"
+            author_id = f"fb_user_{content_hash % 10000:04d}"
+
             leads.append(
                 RawLead(
                     channel_id=self.channel_id,
@@ -46,8 +160,15 @@ class FacebookScanner(BaseSocialScanner):
                     external_author_id=author_id,
                     author_name=name,
                     author_profile_url=f"https://facebook.com/{author_id}",
+                    post_url=source_url,
                     content_snippet=content,
+                    phone_number=phone,
+                    email=email,
                     posted_at=datetime.now(),
+                    source_type=stype,
+                    raw_metadata={"configured_keywords": active_kws, "matched_keyword": kw, "source_urls": sources},
                 )
             )
+
         return leads
+

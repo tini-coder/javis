@@ -84,12 +84,14 @@ def settings_info() -> dict:
         # graph workflows (triage-first turns) — same toggle contract as
         # experimental: the UI renders it, apply_settings writes it.
         "graph_workflows": s.graph_workflows,
+        "show_system": s.show_system,
+        "show_arena": s.show_arena,
     }
 
 
 def apply_settings(payload: dict) -> dict:
-    """Save the remaining Settings concerns: the experimental and graph-workflows
-    toggles.
+    """Save the remaining Settings concerns: experimental, graph-workflows,
+    and sidebar section toggles.
 
     Connection fields and provider changes deliberately live in integrations.
     """
@@ -102,7 +104,12 @@ def apply_settings(payload: dict) -> dict:
     env_path = find_dotenv(usecwd=True) or ".env"
     # NOT `if toggle:` — turning it OFF sends "", which is falsy. Absent (None)
     # means "don't touch"; "" means "switch it off".
-    toggles = (("experimental", "TINI_EXPERIMENTAL"), ("graph_workflows", "TINI_GRAPH_WORKFLOWS"))
+    toggles = (
+        ("experimental", "TINI_EXPERIMENTAL"),
+        ("graph_workflows", "TINI_GRAPH_WORKFLOWS"),
+        ("show_system", "TINI_SHOW_SYSTEM"),
+        ("show_arena", "TINI_SHOW_ARENA"),
+    )
     for field, env_name in toggles:
         value = payload.get(field)
         if value is not None:

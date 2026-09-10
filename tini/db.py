@@ -206,6 +206,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE social_leads ADD COLUMN ai_reason TEXT DEFAULT ''")
     if "company_name" not in sl_cols:
         conn.execute("ALTER TABLE social_leads ADD COLUMN company_name TEXT DEFAULT ''")
+    if "post_url" not in sl_cols:
+        conn.execute("ALTER TABLE social_leads ADD COLUMN post_url TEXT DEFAULT ''")
     conn.commit()
 
 

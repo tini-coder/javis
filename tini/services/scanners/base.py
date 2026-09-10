@@ -19,6 +19,10 @@ class RawLead:
     posted_at: datetime = field(default_factory=datetime.now)
     phone_number: str = ""
     email: str = ""
+    source_type: str = "POST"  # 'POST' | 'COMMENT'
+    parent_post_id: str = ""
+    author_avatar: str = ""
+    post_url: str = ""
     raw_metadata: dict = field(default_factory=dict)
 
 

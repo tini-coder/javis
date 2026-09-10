@@ -70,7 +70,6 @@ def get_social_channels_summary(conn: sqlite3.Connection) -> List[Dict[str, Any]
 
 def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any]:
     """Execute an immediate manual scan job for the given channel ('Quét ngay')."""
-    # Create scan job record
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cur = conn.execute(
         "INSERT INTO scan_jobs (channel_id, trigger_type, status, started_at) VALUES (?, 'MANUAL', 'RUNNING', ?)",
@@ -80,61 +79,8 @@ def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any
     conn.commit()
 
     try:
-        if channel_id == "facebook":
-            scanner = FacebookScanner()
-        elif channel_id == "threads":
-            scanner = ThreadsScanner()
-        elif channel_id == "tiktok":
-            scanner = TikTokScanner()
-        else:
-            raise ValueError(f"Unknown channel: {channel_id}")
-
-        raw_leads = scanner.scan_channel(keywords=["cần mua", "báo giá"], source_urls=[], limit=5)
-        
-        # Get primary segment ID for channel if exists
-        seg = conn.execute("SELECT id FROM lead_segments WHERE channel_id = ? LIMIT 1", (channel_id,)).fetchone()
-        seg_id = seg["id"] if seg else None
-
-        new_count = 0
-        for raw in raw_leads:
-            scored = score_lead_intent(raw.content_snippet)
-            conn.execute(
-                """INSERT INTO social_leads 
-                   (channel_id, segment_id, external_post_id, external_author_id, author_name, author_profile_url, content_snippet, phone_number, email, intent_score, intent_level, posted_at) 
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    channel_id,
-                    seg_id,
-                    raw.external_post_id,
-                    raw.external_author_id,
-                    raw.author_name,
-                    raw.author_profile_url,
-                    raw.content_snippet,
-                    scored.phone_number,
-                    scored.email,
-                    scored.intent_score,
-                    scored.intent_level,
-                    now_str,
-                )
-            )
-            new_count += 1
-
-        # Update channel summary stats
-        conn.execute(
-            """UPDATE social_channels 
-               SET total_leads = total_leads + ?, 
-                   leads_added_7d = leads_added_7d + ?, 
-                   last_scanned_at = ? 
-               WHERE id = ?""",
-            (new_count, new_count, now_str, channel_id)
-        )
-
-        # Complete job
-        conn.execute(
-            "UPDATE scan_jobs SET status = 'COMPLETED', leads_found_count = ?, completed_at = ? WHERE id = ?",
-            (new_count, now_str, job_id)
-        )
-        conn.commit()
+        from tini.services.scanners.worker import process_scan_job
+        new_count = process_scan_job(conn, job_id, channel_id, limit=10)
 
         return {
             "status": "success",
@@ -144,11 +90,6 @@ def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any
             "scanned_at": now_str,
         }
     except Exception as exc:
-        conn.execute(
-            "UPDATE scan_jobs SET status = 'FAILED', error_message = ?, completed_at = ? WHERE id = ?",
-            (str(exc), now_str, job_id)
-        )
-        conn.commit()
         return {
             "status": "error",
             "job_id": job_id,
@@ -199,4 +140,22 @@ def update_lead_status(conn: sqlite3.Connection, lead_id: int, new_status: str) 
     conn.execute("UPDATE social_leads SET status = ? WHERE id = ?", (new_status, lead_id))
     conn.commit()
     return True
+
+
+def update_channel_config(
+    conn: sqlite3.Connection,
+    channel_id: str,
+    target_keywords: List[str],
+    target_sources: List[str],
+) -> bool:
+    """Update target keywords and target sources for a social channel."""
+    kw_json = json.dumps(target_keywords, ensure_ascii=False)
+    src_json = json.dumps(target_sources, ensure_ascii=False)
+    conn.execute(
+        "UPDATE social_channels SET target_keywords = ?, target_sources = ? WHERE id = ?",
+        (kw_json, src_json, channel_id)
+    )
+    conn.commit()
+    return True
+
 

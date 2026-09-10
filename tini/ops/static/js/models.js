@@ -5,9 +5,22 @@
 async function saveSettings(){
   const experimental = document.getElementById("set-experimental")?.value;
   const graph_workflows = document.getElementById("set-graph-workflows")?.value;
-  document.getElementById("set-msg").textContent = "switching…";
-  const r = await postJSON("/api/settings", {experimental, graph_workflows});
-  document.getElementById("set-msg").textContent = r.error ? ("Error: "+r.error) : "Saved.";
+  const show_system = document.getElementById("set-show-system")?.value;
+  const show_arena = document.getElementById("set-show-arena")?.value;
+  const msgEl = document.getElementById("set-msg");
+  if (msgEl) msgEl.textContent = "saving…";
+  const r = await postJSON("/api/settings", {experimental, graph_workflows, show_system, show_arena});
+  if (msgEl) msgEl.textContent = r.error ? ("Error: "+r.error) : "Saved.";
+  if (r.ok) {
+    editing = false;
+    if (typeof D !== "undefined" && D && D.settings) {
+      D.settings.show_system = r.show_system;
+      D.settings.show_arena = r.show_arena;
+      D.settings.experimental = r.experimental;
+      D.settings.graph_workflows = r.graph_workflows;
+    }
+    if (typeof render === "function") render();
+  }
 }
 function markEditing(){ editing = true; }
 

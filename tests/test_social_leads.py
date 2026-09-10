@@ -53,9 +53,10 @@ def test_lead_scoring_and_regex():
 def test_scanners():
     """Verify scanner adapters return valid raw leads."""
     fb_scanner = FacebookScanner()
-    fb_leads = fb_scanner.scan_channel(keywords=["cần mua"], source_urls=[])
+    fb_leads = fb_scanner.scan_channel(keywords=["cần mua phần mềm"], source_urls=[])
     assert len(fb_leads) > 0
     assert fb_leads[0].channel_id == "facebook"
+    assert fb_leads[0].source_type in ["POST", "COMMENT"]
 
     th_scanner = ThreadsScanner()
     th_leads = th_scanner.scan_channel(keywords=["marketing"], source_urls=[])
@@ -69,7 +70,7 @@ def test_scanners():
 
 
 def test_trigger_scan_job(temp_db: sqlite3.Connection):
-    """Verify triggering manual scan job ('Quét ngay')."""
+    """Verify triggering manual scan job ('Quét ngay') via Crawlee/worker pipeline."""
     res = trigger_scan_job(temp_db, "facebook")
     assert res["status"] == "success"
     assert res["leads_found"] > 0
@@ -77,3 +78,20 @@ def test_trigger_scan_job(temp_db: sqlite3.Connection):
     leads = get_channel_leads(temp_db, "facebook")
     assert len(leads) >= res["leads_found"]
     assert leads[0]["channel_id"] == "facebook"
+    assert "ai_reason" in leads[0]
+
+
+def test_worker_deduplication(temp_db: sqlite3.Connection):
+    """Verify scan job worker deduplication does not insert duplicate external_post_id."""
+    from tini.services.scanners.worker import process_scan_job
+    
+    # Run scan job once
+    c1 = process_scan_job(temp_db, job_id=991, channel_id="facebook", limit=5)
+    total_after_first = temp_db.execute("SELECT COUNT(*) FROM social_leads WHERE channel_id = 'facebook'").fetchone()[0]
+
+    # Run scan job again with same post IDs
+    c2 = process_scan_job(temp_db, job_id=992, channel_id="facebook", limit=5)
+    total_after_second = temp_db.execute("SELECT COUNT(*) FROM social_leads WHERE channel_id = 'facebook'").fetchone()[0]
+
+    assert c2 == 0 or total_after_second == total_after_first
+

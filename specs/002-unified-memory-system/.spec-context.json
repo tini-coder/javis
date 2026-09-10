@@ -1,0 +1,10 @@
+{
+  "workflow": "speckit",
+  "specName": "002-unified-memory-system",
+  "branch": "002-unified-memory-system",
+  "selectedAt": "2026-09-09T15:11:20.312Z",
+  "currentStep": "specify",
+  "status": "draft",
+  "history": [],
+  "telemetryInstanceId": "db42b4fd-708a-49f5-8173-8f20bb662ef7"
+}

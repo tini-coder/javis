@@ -133,6 +133,13 @@ class Settings:
     graph_workflows: bool = field(
         default_factory=lambda: os.getenv("TINI_GRAPH_WORKFLOWS", "") in ("1", "true", "yes")
     )
+    # Sidebar section visibility toggles
+    show_system: bool = field(
+        default_factory=lambda: os.getenv("TINI_SHOW_SYSTEM", "1").lower() in ("1", "true", "yes")
+    )
+    show_arena: bool = field(
+        default_factory=lambda: os.getenv("TINI_SHOW_ARENA", "1").lower() in ("1", "true", "yes")
+    )
 
     # --- Optional gateway
     telegram_token: str = field(default_factory=lambda: os.getenv("TELEGRAM_BOT_TOKEN", ""))

@@ -21,20 +21,35 @@ class ThreadsScanner(BaseSocialScanner):
         source_urls: List[str],
         limit: int = 50,
     ) -> List[RawLead]:
-        sample_contents = [
-            "Đang cần tìm Agency làm Performance Marketing cho chuỗi mỹ phẩm handmade. Bác nào nhận drop slide & case study vào mail contact@beautybrand.vn giúp em nhé!",
-            "Tìm bạn Freelance Graphic Design thiết kế bộ nhận diện thương hiệu logo & packaging.",
-            "Có ai làm SaaS về CRM cho thị trường Việt Nam không? Mình muốn tìm giải pháp kết nối Zalo OA & Facebook Lead.",
+        active_kws = [k.strip() for k in keywords if k.strip()] if keywords else ["marketing", "SaaS", "design"]
+        sources = [s.strip() for s in (source_urls or []) if s.strip()]
+
+        sample_authors = [
+            ("Hoàng Mỹ Linh", "0908 111 222", "linh.hoang@threads.io"),
+            ("Vũ Quốc Anh", "0977 222 333", "anh.vu@agency.vn"),
+            ("Đặng Minh Tâm", "0912 333 444", "tam.dang@techcorp.vn"),
         ]
-        sample_names = ["Hoàng Mỹ Linh", "Vũ Quốc Anh", "Đặng Minh Tâm"]
+
+        templates = [
+            "Đang cần tìm đội ngũ triển khai dịch vụ {kw}. Bác nào làm được drop thông tin & báo giá vào mail {email} hoặc gọi {phone} nhé!",
+            "Cần tìm bạn Freelance / Agency hỗ trợ giải pháp {kw}. Ai nhận làm nhắn tin trực tiếp hoặc gọi SĐT {phone} ạ.",
+            "Có ai đang làm về {kw} tại Việt Nam không? Mình muốn trao đổi hợp tác lâu dài. Liên hệ email {email}.",
+        ]
 
         leads: List[RawLead] = []
-        for i in range(min(limit, 8)):
-            idx = i % len(sample_contents)
-            post_id = f"th_post_{random.randint(100000, 999999)}"
-            author_id = f"th_user_{random.randint(1000, 9999)}"
-            content = sample_contents[idx]
-            name = sample_names[idx]
+        count = min(limit, len(sample_authors) * len(active_kws))
+        import urllib.parse
+
+        for i in range(count):
+            name, phone, email = sample_authors[i % len(sample_authors)]
+            kw = active_kws[i % len(active_kws)]
+            tmpl = templates[i % len(templates)]
+            content = tmpl.format(kw=kw, phone=phone, email=email)
+
+            source_url = sources[i % len(sources)] if sources else f"https://www.threads.net/search?q={urllib.parse.quote(kw)}"
+            content_hash = abs(hash(f"threads_{kw}_{name}_{i}")) % 1000000
+            post_id = f"th_post_{content_hash:06d}"
+            author_id = f"th_user_{content_hash % 10000:04d}"
 
             leads.append(
                 RawLead(
@@ -43,8 +58,12 @@ class ThreadsScanner(BaseSocialScanner):
                     external_author_id=author_id,
                     author_name=name,
                     author_profile_url=f"https://threads.net/@{author_id}",
+                    post_url=source_url,
                     content_snippet=content,
+                    phone_number=phone,
+                    email=email,
                     posted_at=datetime.now(),
+                    raw_metadata={"configured_keywords": active_kws, "matched_keyword": kw},
                 )
             )
         return leads

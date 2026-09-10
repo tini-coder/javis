@@ -1,0 +1,10 @@
+{
+  "workflow": "companion",
+  "specName": "003-agent-loop-graph-engine",
+  "branch": "003-agent-loop-graph-engine",
+  "selectedAt": "2026-09-09T15:13:51.635Z",
+  "currentStep": "specify",
+  "status": "draft",
+  "history": [],
+  "telemetryInstanceId": "169dd4b9-c65e-4985-9ebf-b031200a3cac"
+}

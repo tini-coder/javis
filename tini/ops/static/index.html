@@ -1,22 +1,25 @@
 <!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tini Agent</title>
+<title>Javis Agent</title>
 <link rel="stylesheet" href="/static/style.css"></head><body>
 <nav id="nav">
-  <div class="brand">Tini Agent<small id="model" style="cursor:pointer" title="click to change the model" onclick="location.hash='#models'"></small>
+  <div class="brand">Javis Agent<small id="model" style="cursor:pointer" title="click to change the model"
+      onclick="location.hash='#models'"></small>
     <button id="nav-toggle" title="Hide sidebar">&#10094;</button></div>
   <div class="grp">CRM</div>
   <a href="#crm/scan" data-v="crm" data-sub="scan">Scan<span class="n" id="n-crm"></span></a>
   <a href="#crm/leads" data-v="crm" data-sub="leads">Lead <span class="n" id="n-leads"></span></a>
-  <div class="grp">System</div>
-  <a href="#overview" data-v="overview">Overview</a>
-  <a href="#gateway" data-v="gateway">Gateway <span class="n" id="n-gw"></span></a>
-  <a href="#loop" data-v="loop">Loop <span class="n" id="n-loop"></span></a>
-  <a href="#graph" data-v="graph">Graph <span class="n" id="n-graph"></span></a>
-  <a href="#memory" data-v="memory">Memory <span class="n" id="n-mem"></span></a>
-  <a href="#tools" data-v="tools">Tools <span class="n" id="n-tools"></span></a>
-  <a href="#database" data-v="database">Database <span class="n" id="n-db"></span></a>
-  <a href="#ops/live" data-v="ops" data-sub="live">Ops <span class="n" id="n-ops"></span></a>
+  <div id="nav-group-system">
+    <div class="grp">System</div>
+    <a href="#overview" data-v="overview">Overview</a>
+    <a href="#gateway" data-v="gateway">Gateway <span class="n" id="n-gw"></span></a>
+    <a href="#loop" data-v="loop">Loop <span class="n" id="n-loop"></span></a>
+    <a href="#graph" data-v="graph">Graph <span class="n" id="n-graph"></span></a>
+    <a href="#memory" data-v="memory">Memory <span class="n" id="n-mem"></span></a>
+    <a href="#tools" data-v="tools">Tools <span class="n" id="n-tools"></span></a>
+    <a href="#database" data-v="database">Database <span class="n" id="n-db"></span></a>
+    <a href="#ops/live" data-v="ops" data-sub="live">Ops <span class="n" id="n-ops"></span></a>
+  </div>
   <!-- Arena gets its own section. It was one row under System with the two
        races behind sub-tabs, on the reasoning that "Models" must not appear
        twice in the nav. It appears twice now, on purpose, because the two
@@ -25,9 +28,11 @@
        scores them. "race" carries that difference in one syllable, and hiding
        a whole half of the page behind a sub-tab cost more than the repetition
        ever did. -->
-  <div class="grp">Arena</div>
-  <a href="#compare/models" data-v="compare" data-sub="models">Model race</a>
-  <a href="#compare/memory" data-v="compare" data-sub="memory">Memory race</a>
+  <div id="nav-group-arena">
+    <div class="grp">Arena</div>
+    <a href="#compare/models" data-v="compare" data-sub="models">Model race</a>
+    <a href="#compare/memory" data-v="compare" data-sub="memory">Memory race</a>
+  </div>
   <div class="grp">Setup</div>
   <a href="#models" data-v="models">Models</a>
   <a href="#connections" data-v="connections">Connections</a>

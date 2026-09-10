@@ -1306,6 +1306,16 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
             self._send_json(res)
             return
+        if self.path == "/api/social-leads/config":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            ch_id = payload.get("channel_id", "facebook")
+            kws = payload.get("keywords", [])
+            srcs = payload.get("sources", [])
+            conn, _ = self._db_user()
+            social_leads.update_channel_config(conn, ch_id, kws, srcs)
+            conn.close()
+            self._send_json({"ok": True, "channel_id": ch_id, "keywords": kws, "sources": srcs})
+            return
         if self.path == "/api/crm/leads/update-status":
             payload = json.loads(self.rfile.read(length) or "{}")
             lead_id = payload.get("lead_id")
