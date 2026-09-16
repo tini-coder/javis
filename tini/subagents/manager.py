@@ -168,6 +168,7 @@ class SubAgentManager:
                 "system": run.spec.system, "tool_names": list(run.spec.tool_names),
                 "cwd": run.spec.cwd, "timeout_seconds": run.spec.timeout_seconds,
                 "max_iterations": run.spec.max_iterations, "depth": run.spec.depth,
+                "inherit_tools": run.spec.inherit_tools,
             }})
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.state_path.with_suffix(".tmp")

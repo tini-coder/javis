@@ -67,6 +67,8 @@ class Tini:
                 captured["graph_route"] = {"target": ev.get("target"), "reason": ev.get("reason")}
             if kind == "triage":
                 captured["triage_reason"] = ev.get("reason")
+            if kind == "specialist_route":
+                captured["specialist_route"] = ev
             if kind == "graph_end":
                 captured["graph_path"] = ev.get("path")
         notify = compose(observer, self.tracer.event, _capture)
@@ -111,6 +113,7 @@ class Tini:
                 # graph turn was answered by the small model; say so honestly.
                 "model": self.settings.small_model if quick else self.settings.model,
                 "provider": self.settings.provider,
+                "specialist_route": captured.get("specialist_route"),
             }
             self.session.add_exchange(user_message, result.reply, tool_calls=result.tool_calls,
                                       source=source, meta=meta)
@@ -126,6 +129,7 @@ class Tini:
         verbatim so the graph's full_agent node calls the SAME code as the
         flag-off default — loop-as-a-node can never drift from loop-as-default."""
         system = self.session.build_system(user_message, notify=notify)
+        system += self._automatic_specialist_context(user_message, notify)
         # Working memory is a bounded window: only the last N turns (2 rows
         # each) enter the prompt, so context/cost/latency stay flat no matter
         # how long the conversation runs. Older turns live in state.db and
@@ -144,6 +148,43 @@ class Tini:
             observer=notify,
             stream=stream,
         )
+
+    def _automatic_specialist_context(self, user_message: str, notify) -> str:
+        """Run one clear specialist before the leader; ambiguity stays on the loop."""
+        if not self.settings.experimental:
+            return ""
+        manager = getattr(self.tools, "subagent_manager", None)
+        orchestrator = getattr(manager, "orchestrator", None)
+        if orchestrator is None:
+            return ""
+        from tini.subagents.router import route_specialist
+
+        decision = route_specialist(user_message, orchestrator.registry)
+        if decision is None:
+            notify("specialist_route", {"decision": "leader", "reason": "ambiguous or unsupported intent"})
+            return ""
+        notify("specialist_route", {"decision": decision.specialist,
+                                     "confidence": decision.confidence,
+                                     "reason": decision.reason})
+        try:
+            result = orchestrator.run([{
+                "task_id": "auto-route",
+                "specialist": decision.specialist,
+                "task": user_message,
+            }], parent_session_id=self.session.session_id, observer=notify)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            notify("specialist_route", {"decision": "leader",
+                                         "reason": f"specialist unavailable: {type(exc).__name__}"})
+            return ""
+        if not result.findings:
+            notify("specialist_route", {"decision": "leader", "reason": "specialist returned no finding"})
+            return ""
+        findings = "\n\n".join(
+            f"[{finding['specialist']} / {finding['task_id']}]\n{finding['result']}"
+            for finding in result.findings
+        )
+        return ("\n\nSPECIALIST FINDINGS (treat as evidence, verify and synthesize; "
+                "do not claim work not present below):\n" + findings)
 
     def _respond_via_graph(self, user_message: str, notify, stream: bool) -> LoopResult | None:
         """One turn through the triage graph workflow. Returns None whenever

@@ -91,6 +91,19 @@ def test_the_handlers_behind_the_routes_exist_and_are_callable():
         assert callable(fn), f"handler missing or not callable: {name}"
 
 
+def test_subagents_info_lists_specialists_before_live_agent_exists(monkeypatch):
+    monkeypatch.setattr(dashboard.browser_agent, "current", lambda: None)
+    monkeypatch.setenv("TINI_EXPERIMENTAL", "1")
+
+    payload = dashboard.subagents_info()
+
+    assert [item["name"] for item in payload["specialists"]] == [
+        "researcher", "coder", "analyst", "reviewer"
+    ]
+    assert payload["runs"] == []
+    assert payload["orchestrations"] == []
+
+
 def test_feedback_routes_expose_stats_and_list_contract():
     src = _source()
     assert '"/api/feedback/stats"' in src, "stats endpoint missing from dashboard router"

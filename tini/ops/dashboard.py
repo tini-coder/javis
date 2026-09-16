@@ -700,15 +700,26 @@ def tools_info(permissions: set[str] | None = None) -> dict:
 
 
 def subagents_info() -> dict:
-    """Return live native child runs without creating the agent on page load."""
+    """Return specialist configuration and live runs without creating an agent."""
     settings = load_settings()
     live = browser_agent.current()
     manager = getattr(getattr(live, "tools", None), "subagent_manager", None)
+    orchestrator = getattr(manager, "orchestrator", None)
+    registry = getattr(orchestrator, "registry", None)
+    if registry is None:
+        # The agent is lazy, but the specialist catalog is static configuration
+        # and should be visible as soon as the dashboard opens.
+        from tini.subagents.specialists import default_specialists
+
+        registry = default_specialists(settings.home / "specialists.json")
+    specialists = registry.as_dicts()
     # The manager is created lazily with the dashboard agent. Do not report the
     # feature as disabled just because nobody has opened a chat yet; the POST
     # action can create that agent when the user presses Spawn.
     return {"enabled": bool(settings.experimental),
             "runs": manager.list() if manager else [],
+            "orchestrations": orchestrator.records() if orchestrator else [],
+            "specialists": specialists,
             "max_workers": manager.max_workers if manager else 0,
             "max_depth": manager.max_depth if manager else 0,
             "default_model": settings.model or "",
@@ -723,6 +734,29 @@ def subagent_action(payload: dict) -> dict:
     with agent_lock:
         agent = browser_agent.get_agent()
         manager = getattr(agent.tools, "subagent_manager", None)
+        if action == "update_specialist":
+            from tini.subagents.specialists import default_specialists
+
+            orchestrator = getattr(manager, "orchestrator", None)
+            registry = orchestrator.registry if orchestrator else default_specialists(
+                load_settings().home / "specialists.json"
+            )
+            name = str(payload.get("name", "")).strip()
+            try:
+                changes = {
+                    "capability": str(payload.get("capability", "")).strip(),
+                    "system": str(payload.get("system", "")).strip(),
+                    "tool_names": payload.get("tool_names") or [],
+                    "model": str(payload.get("model", "")).strip(),
+                    "timeout_seconds": int(payload.get("timeout_seconds", 300)),
+                    "max_iterations": int(payload.get("max_iterations", 10)),
+                    "output_contract": str(payload.get("output_contract", "")).strip(),
+                }
+                updated = registry.update(name, **changes)
+                registry.save(load_settings().home / "specialists.json")
+                return {"specialist": registry.as_dicts()[registry.names().index(updated.name)]}
+            except (TypeError, ValueError) as exc:
+                return {"error": str(exc)}
         if manager is None:
             return {"error": "native sub-agents are off; set TINI_EXPERIMENTAL=1 and restart"}
         if action == "cancel":
