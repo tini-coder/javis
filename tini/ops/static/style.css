@@ -615,6 +615,64 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .connmodal-message{flex:1;min-width:160px;color:var(--ink3);font-size:11.5px}
 .conn-force{margin-left:6px}
 .connmodal :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.knowledge-modal-back{position:fixed;inset:0;z-index:65;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:24px}
+.knowledge-modal{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.25);width:min(520px,100%);max-height:88vh;overflow-y:auto;padding:20px;outline:none}
+.knowledge-modal :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.knowledge-toolbar-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.knowledge-view-toggle{display:inline-flex;align-items:center;padding:3px;background:var(--panel);border:1px solid var(--line2);border-radius:8px}
+.knowledge-view-button{border:0;border-radius:5px;background:transparent;color:var(--ink2);padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer}
+.knowledge-view-button:hover{color:var(--ink);background:var(--bg)}
+.knowledge-view-button.active{background:var(--accent);color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.16)}
+.knowledge-view-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.knowledge-source-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.knowledge-groups-modal{width:min(760px,100%)}
+.knowledge-source-modal{width:min(780px,100%)}
+.knowledge-source-edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.knowledge-source-content-field{grid-column:1 / -1}
+.knowledge-source-content-field textarea{width:100%;min-height:220px;resize:vertical;padding:9px;background:var(--bg);border:1px solid var(--line2);border-radius:5px;color:var(--ink);font:13px/1.5 var(--mono)}
+.knowledge-source-history{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);line-height:1.6}
+.knowledge-source-modal-actions{justify-content:space-between}
+.knowledge-group-form{margin-top:16px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.knowledge-group-create,.knowledge-group-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.knowledge-group-create input,.knowledge-group-row input{min-width:150px;flex:1;padding:7px 9px;background:var(--bg);border:1px solid var(--line2);border-radius:5px;color:var(--ink);font:inherit;font-size:12px}
+.knowledge-group-create input:focus,.knowledge-group-row input:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.knowledge-groups-list{display:grid;gap:8px;margin-top:14px}
+.knowledge-group-row{padding-top:8px;border-top:1px solid var(--line)}
+.knowledge-group-fields{display:flex;flex:1;min-width:260px;gap:8px;flex-wrap:wrap}
+.knowledge-group-fields input{min-width:120px}
+.knowledge-group-count{min-width:75px;white-space:nowrap}
+.knowledge-group-row .meta{white-space:nowrap}
+.knowledge-group-row button:disabled{opacity:.45;cursor:not-allowed}
+.role-group-permissions{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.knowledge-map-shell{border:1px solid var(--line);background:var(--panel);overflow:hidden}
+.knowledge-map-intro{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--accent-soft)}
+.knowledge-map-kicker{color:var(--accent);font-size:10px;font-weight:700;letter-spacing:.12em}
+.knowledge-map-canvas{display:grid;gap:20px;padding:20px;background-color:var(--bg);background-image:radial-gradient(var(--line2) .7px,transparent .7px);background-size:18px 18px}
+.knowledge-map-cluster{display:grid;grid-template-columns:minmax(150px,190px) minmax(0,1fr);gap:18px;align-items:start}
+.knowledge-map-group-node{position:relative;display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:var(--panel);border:1px solid var(--accent);border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.06)}
+.knowledge-map-group-node::after{content:"";position:absolute;top:50%;right:-19px;width:18px;border-top:1px solid var(--accent);opacity:.7}
+.knowledge-map-source-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;position:relative}
+.knowledge-map-source-node{position:relative;min-width:0;padding:13px;background:var(--panel);border:1px solid var(--line2);border-radius:7px;box-shadow:0 3px 10px rgba(0,0,0,.05)}
+.knowledge-map-source-node::before{content:"";position:absolute;top:50%;left:-19px;width:18px;border-top:1px solid var(--line2)}
+.knowledge-map-node-head{display:flex;align-items:flex-start;gap:8px;justify-content:space-between;min-width:0}
+.knowledge-map-node-head b{overflow-wrap:anywhere}
+.knowledge-map-dot{width:7px;height:7px;flex:0 0 7px;margin-top:6px;border-radius:50%;background:var(--good)}
+.knowledge-map-node-meta{display:flex;align-items:center;gap:6px;margin:8px 0 5px;flex-wrap:wrap}
+.knowledge-source-type{color:var(--ink3);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.knowledge-map-source-node .knowledge-source-actions{margin-top:10px}
+.knowledge-map-source-node .save{padding:5px 9px;font-size:11px}
+.knowledge-map-empty{margin:0}
+.knowledge-expired{color:var(--bad)}
+@media(max-width:720px){
+  .knowledge-source-edit-grid{grid-template-columns:1fr}
+  .knowledge-source-content-field{grid-column:auto}
+  .knowledge-toolbar-actions{width:100%;justify-content:space-between}
+  .knowledge-map-canvas{padding:12px}
+  .knowledge-map-cluster{grid-template-columns:1fr;gap:10px}
+  .knowledge-map-group-node::after{top:auto;right:auto;bottom:-11px;left:24px;width:1px;height:10px;border-top:0;border-left:1px solid var(--accent)}
+  .knowledge-map-source-list{grid-template-columns:1fr;padding-left:18px}
+  .knowledge-map-source-node::before{top:24px;left:-19px;width:18px}
+}
 .user-row{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 12px;margin:4px 0;text-align:left;background:var(--panel);border:1px solid var(--line);color:var(--ink);cursor:pointer}
 .user-row:hover{border-color:var(--accent)}
 .usermodal-back{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px}

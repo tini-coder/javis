@@ -157,6 +157,108 @@ CREATE TABLE IF NOT EXISTS social_leads (
     scanned_at TEXT DEFAULT (datetime('now'))
 );
 
+-- Knowledge source brain: user-managed source records and immutable versions
+CREATE TABLE IF NOT EXISTS knowledge_groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    created_by INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_role_knowledge_groups (
+    role_id INTEGER NOT NULL REFERENCES auth_roles(id) ON DELETE CASCADE,
+    group_id TEXT NOT NULL REFERENCES knowledge_groups(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (role_id, group_id)
+);
+CREATE TABLE IF NOT EXISTS knowledge_access_migrations (
+    name TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_sources (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    origin TEXT DEFAULT '',
+    group_id TEXT REFERENCES knowledge_groups(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    current_version_id TEXT,
+    pending_version_id TEXT,
+    expires_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_error TEXT DEFAULT '',
+    created_by INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_source_versions (
+    id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL REFERENCES knowledge_sources(id),
+    version_number INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    content_fingerprint TEXT NOT NULL,
+    prepared_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(source_id, version_number)
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_passages (
+    id TEXT PRIMARY KEY,
+    version_id TEXT NOT NULL REFERENCES knowledge_source_versions(id),
+    sequence INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    location TEXT DEFAULT '',
+    UNIQUE(version_id, sequence)
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_passages_fts USING fts5(
+    text, location, content=knowledge_passages, content_rowid=rowid
+);
+
+CREATE TRIGGER IF NOT EXISTS knowledge_passages_ai AFTER INSERT ON knowledge_passages BEGIN
+    INSERT INTO knowledge_passages_fts(rowid, text, location) VALUES (new.rowid, new.text, new.location);
+END;
+CREATE TRIGGER IF NOT EXISTS knowledge_passages_ad AFTER DELETE ON knowledge_passages BEGIN
+    INSERT INTO knowledge_passages_fts(knowledge_passages_fts, rowid, text, location)
+    VALUES ('delete', old.rowid, old.text, old.location);
+END;
+CREATE TRIGGER IF NOT EXISTS knowledge_passages_au AFTER UPDATE ON knowledge_passages BEGIN
+    INSERT INTO knowledge_passages_fts(knowledge_passages_fts, rowid, text, location)
+    VALUES ('delete', old.rowid, old.text, old.location);
+    INSERT INTO knowledge_passages_fts(rowid, text, location)
+    VALUES (new.rowid, new.text, new.location);
+END;
+
+CREATE TABLE IF NOT EXISTS knowledge_preparation_runs (
+    id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL REFERENCES knowledge_sources(id),
+    version_id TEXT NOT NULL REFERENCES knowledge_source_versions(id),
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    error_message TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_citations (
+    id TEXT PRIMARY KEY,
+    answer_id INTEGER,
+    source_id TEXT NOT NULL,
+    source_version_id TEXT NOT NULL,
+    passage_id TEXT,
+    source_title TEXT NOT NULL,
+    passage_text TEXT NOT NULL,
+    location TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_status ON knowledge_sources(status);
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_updated ON knowledge_sources(updated_at);
+CREATE INDEX IF NOT EXISTS idx_knowledge_versions_source ON knowledge_source_versions(source_id, version_number);
+CREATE INDEX IF NOT EXISTS idx_knowledge_runs_source ON knowledge_preparation_runs(source_id, started_at);
+
 -- Social Lead Scanner: Hourly Posting Activity (0-23h for 14d)
 CREATE TABLE IF NOT EXISTS hourly_lead_activity (
     channel_id TEXT NOT NULL REFERENCES social_channels(id),
@@ -208,6 +310,22 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE social_leads ADD COLUMN company_name TEXT DEFAULT ''")
     if "post_url" not in sl_cols:
         conn.execute("ALTER TABLE social_leads ADD COLUMN post_url TEXT DEFAULT ''")
+    source_cols = {r[1] for r in conn.execute("PRAGMA table_info(knowledge_sources)").fetchall()}
+    if "pending_version_id" not in source_cols:
+        conn.execute("ALTER TABLE knowledge_sources ADD COLUMN pending_version_id TEXT")
+    if "expires_at" not in source_cols:
+        conn.execute("ALTER TABLE knowledge_sources ADD COLUMN expires_at TEXT")
+    marker = conn.execute(
+        "SELECT 1 FROM knowledge_access_migrations WHERE name = 'seed_existing_role_groups'"
+    ).fetchone()
+    if marker is None:
+        conn.execute(
+            "INSERT OR IGNORE INTO auth_role_knowledge_groups(role_id, group_id) "
+            "SELECT r.id, g.id FROM auth_roles r CROSS JOIN knowledge_groups g"
+        )
+        conn.execute(
+            "INSERT INTO knowledge_access_migrations(name) VALUES ('seed_existing_role_groups')"
+        )
     conn.commit()
 
 

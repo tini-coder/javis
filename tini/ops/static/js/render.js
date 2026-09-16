@@ -28,7 +28,8 @@ function histItem(m){
                       graph:m.meta.graph,
                       tools:m.meta.tools, iterations:m.meta.iterations,
                       latency_ms:m.meta.latency_ms, model:m.meta.model,
-                      provider:m.meta.provider, usage:m.meta.usage};
+                      provider:m.meta.provider, usage:m.meta.usage,
+                      knowledge_citations:m.meta.knowledge_citations};
   return {role:"tini", reply:m.content, historical:true};
 }
 
@@ -84,6 +85,12 @@ const usageFooter = t => t.usage
   ? `<div class="meta">usage · ${t.provider?`${esc(t.provider)} · `:""}${Number(t.usage.in||0).toLocaleString()} in / ${Number(t.usage.out||0).toLocaleString()} out (${t.usage.calls||0} LLM call${t.usage.calls===1?"":"s"})</div>`
   : "";
 
+const knowledgeCitations = t => (t.knowledge_citations || []).length
+  ? `<div class="meta" style="margin-top:8px"><b>Sources</b>${t.knowledge_citations.map(c =>
+      `<div style="margin-top:4px"><a class="reveal" href="#knowledge" title="Open knowledge sources">${esc(c.source_title)}</a>`
+      + ` · ${esc(c.location || "supporting passage")}: ${esc(c.passage_text)}</div>`).join("")}</div>`
+  : "";
+
 // The per-turn telemetry footer: seconds · iterations · model · consolidation.
 const teleFooter = t => `<div class="meta tele">${secs(t.latency_ms)} · ${t.iterations??"?"} iter${
   t.model?` · ${esc(t.model)}`:""}${t.consolidation?` · consolidated ${t.consolidation.new_facts} fact(s)`:""}</div>`;
@@ -100,6 +107,7 @@ const chatTurnCard = t => `<div class="card">
   ${nodesRow(t)}
   ${(t.tools||[]).length?`<div class="tele">${(t.tools||[]).map(toolRow).join("")}</div>`:""}
   <div class="r" style="margin-top:8px">${renderMarkdown(t.reply)}</div>
+  ${knowledgeCitations(t)}
   ${feedbackRow()}
   ${usageFooter(t)}
   ${teleFooter(t)}

@@ -69,6 +69,7 @@ class Session:
         self.settings = settings
         self.memory = memory  # tini.memory.Memory (None until Phase-2 wiring)
         self.session_id = session_id
+        self.user: dict | None = None
         self.history: list[dict] = []
 
     def build_system(self, user_message: str, notify=None) -> str:
@@ -89,7 +90,7 @@ class Session:
             # Hero moment #1: a cheap judge decides IF we retrieve at all —
             # default-on retrieval is slow and biases answers (see
             # memory/retrieval_gate.py for the why).
-            retrieved = self.memory.gated_retrieve(user_message, notify=notify)
+            retrieved = self.memory.gated_retrieve(user_message, notify=notify, user=self.user)
             if retrieved:
                 parts.append("\nRelevant memory:\n" + retrieved)
             skills = self.memory.matching_skills(user_message)

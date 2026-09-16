@@ -1249,14 +1249,371 @@ function renderCrmLeadsHTML() {
   `;
 }
 
+let knowledgeSources = [];
+let knowledgeGroups = [];
+let knowledgeQuery = "";
+let knowledgeViewMode = "map";
+let knowledgeEditSourceId = "";
+let knowledgeEditOriginalContent = "";
+
+async function loadKnowledgeData() {
+  const container = document.getElementById("knowledge-sources-container");
+  if (!container) return;
+  try {
+    const [sourcesResponse, groupsResponse] = await Promise.all([
+      fetch("/api/knowledge/sources"),
+      fetch("/api/knowledge/groups")
+    ]);
+    const sources = await sourcesResponse.json();
+    const groups = await groupsResponse.json();
+    knowledgeSources = sources.sources || [];
+    knowledgeGroups = groups.groups || [];
+    container.innerHTML = renderKnowledgeHTML();
+  } catch (error) {
+    container.innerHTML = `<div class="card empty">Unable to load knowledge sources.</div>`;
+    console.error("Failed to load knowledge sources:", error);
+  }
+}
+
+function openKnowledgeUploadModal() {
+  const root = document.getElementById("knowledge-modal-root");
+  if (!root) return;
+  markEditing();
+  root.innerHTML = `
+    <div class="knowledge-modal-back" onclick="closeKnowledgeUploadModal()" onkeydown="knowledgeModalKeydown(event)">
+      <section class="knowledge-modal" role="dialog" aria-modal="true" aria-labelledby="knowledge-modal-title" onclick="event.stopPropagation()">
+        <header class="connmodal-head">
+          <div class="connmodal-title">
+            <h3 id="knowledge-modal-title">Add knowledge source</h3>
+          </div>
+          <button class="connmodal-close" type="button" onclick="closeKnowledgeUploadModal()" aria-label="Close">Close</button>
+        </header>
+        <div style="display:grid;gap:10px;margin-top:16px">
+          <label class="fld" style="margin:0">
+            <span class="meta">File</span>
+            <input id="knowledge-file" class="fld" type="file" accept=".txt,.md,text/plain,text/markdown" onchange="markEditing();document.getElementById('knowledge-file-name').textContent=this.files[0]?this.files[0].name:'No file selected'">
+          </label>
+          <div id="knowledge-file-name" class="meta">No file selected</div>
+          <label class="fld" style="margin:0">
+            <span class="meta">Group</span>
+            <select id="knowledge-group" class="fld" onfocus="markEditing()">
+              <option value="">Ungrouped</option>
+              ${knowledgeGroups.map(group => `<option value="${esc(group.id)}">${esc(group.name)}</option>`).join("")}
+            </select>
+          </label>
+          <label class="fld" style="margin:0">
+            <span class="meta">Expires (optional)</span>
+            <input id="knowledge-expires-at" class="fld" type="datetime-local" onfocus="markEditing()">
+          </label>
+          <div class="connmodal-actions" style="margin-top:4px;padding-top:10px">
+            <button class="save" onclick="createKnowledgeSource()">Add source</button>
+            <button class="save ghost" type="button" onclick="closeKnowledgeUploadModal()">Cancel</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  `;
+  setTimeout(() => {
+    const firstInput = root.querySelector("#knowledge-file") || root.querySelector(".connmodal-close");
+    firstInput?.focus();
+  }, 0);
+}
+
+function closeKnowledgeUploadModal() {
+  editing = false;
+  const root = document.getElementById("knowledge-modal-root");
+  if (root) root.innerHTML = "";
+  if (activeView === "crm") render();
+}
+
+function setKnowledgeViewMode(mode) {
+  if (mode !== "table" && mode !== "map") return;
+  knowledgeViewMode = mode;
+  const container = document.getElementById("knowledge-sources-container");
+  if (container) container.innerHTML = renderKnowledgeHTML();
+}
+
+function knowledgeModalKeydown(event) {
+  if (event.key === "Escape") closeKnowledgeUploadModal();
+}
+
+async function createKnowledgeSource() {
+  const file = document.getElementById("knowledge-file");
+  const group = document.getElementById("knowledge-group");
+  if (!file || !file.files[0]) {
+    alert("Choose a .txt or .md file first.");
+    return;
+  }
+  const form = new FormData();
+  form.append("file", file.files[0]);
+  form.append("group_id", group && group.value ? group.value : "");
+  const expiresAt = document.getElementById("knowledge-expires-at");
+  form.append("expires_at", expiresAt && expiresAt.value ? expiresAt.value : "");
+  const response = await fetch("/api/knowledge/sources", {
+    method: "POST",
+    body: form
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    alert(data.error || "Unable to create source");
+    return;
+  }
+  file.value = "";
+  const fileName = document.getElementById("knowledge-file-name");
+  if (fileName) fileName.textContent = "No file selected";
+  closeKnowledgeUploadModal();
+  await loadKnowledgeData();
+}
+
+async function prepareKnowledgeSource(sourceId) {
+  const response = await fetch(`/api/knowledge/sources/${encodeURIComponent(sourceId)}/action`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "retry" })
+  });
+  const data = await response.json();
+  if (!response.ok) alert(data.error || "Unable to prepare source");
+  await loadKnowledgeData();
+}
+
+async function toggleKnowledgeSource(sourceId, action) {
+  const response = await fetch(`/api/knowledge/sources/${encodeURIComponent(sourceId)}/action`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action })
+  });
+  const data = await response.json();
+  if (!response.ok) alert(data.error || "Unable to update source");
+  await loadKnowledgeData();
+}
+
+async function saveKnowledgeSource() {
+  const sourceId = knowledgeEditSourceId;
+  const title = document.getElementById("knowledge-edit-title");
+  const content = document.getElementById("knowledge-edit-content");
+  const group = document.getElementById("knowledge-edit-group");
+  const expires = document.getElementById("knowledge-edit-expires");
+  if (!sourceId || !title || !content) return;
+  const payload = {
+    title: title.value,
+    group_id: group ? group.value : "",
+    expires_at: expires ? expires.value : "",
+  };
+  if (content.value !== knowledgeEditOriginalContent) payload.content = content.value;
+  const response = await fetch(`/api/knowledge/sources/${encodeURIComponent(sourceId)}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    alert(data.error || "Unable to save source");
+    return;
+  }
+  closeKnowledgeSourceModal();
+  await loadKnowledgeData();
+}
+
+async function removeKnowledgeSource() {
+  if (!knowledgeEditSourceId || !confirm("Remove this knowledge source?")) return;
+  await toggleKnowledgeSource(knowledgeEditSourceId, "remove");
+  closeKnowledgeSourceModal();
+}
+
+function closeKnowledgeSourceModal() {
+  knowledgeEditSourceId = "";
+  knowledgeEditOriginalContent = "";
+  editing = false;
+  const root = document.getElementById("knowledge-modal-root");
+  if (root) root.innerHTML = "";
+}
+
+async function saveKnowledgeGroup(action, groupId = "") {
+  const name = document.getElementById(`knowledge-group-name-${groupId}`);
+  const description = document.getElementById(`knowledge-group-description-${groupId}`);
+  const payload = { action, group_id: groupId, name: name ? name.value : "", description: description ? description.value : "" };
+  const response = await fetch("/api/knowledge/groups", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    alert(data.error || "Unable to update group");
+    return;
+  }
+  await loadKnowledgeData();
+}
+
+function openKnowledgeGroupsModal() {
+  const root = document.getElementById("knowledge-modal-root");
+  if (!root) return;
+  markEditing();
+  root.innerHTML = `<div class="knowledge-modal-back" onclick="closeKnowledgeGroupsModal()">
+    <section class="knowledge-modal knowledge-groups-modal" role="dialog" aria-modal="true" aria-labelledby="knowledge-groups-modal-title" onclick="event.stopPropagation()">
+      <header class="connmodal-head"><div class="connmodal-title"><h3 id="knowledge-groups-modal-title">Manage groups</h3><div class="meta">A group can be removed only when it has no documents.</div></div>
+        <button class="connmodal-close" type="button" onclick="closeKnowledgeGroupsModal()" aria-label="Close">Close</button></header>
+      <div class="knowledge-group-create knowledge-group-form">
+        <input id="knowledge-group-name-" placeholder="New group name" aria-label="New group name">
+        <input id="knowledge-group-description-" placeholder="Description" aria-label="New group description">
+        <button class="save" type="button" onclick="saveKnowledgeGroup('create')">Add group</button>
+      </div>
+      <div class="knowledge-groups-list">${knowledgeGroups.map(group => {
+        const count = Number(group.source_count || 0);
+        return `<div class="knowledge-group-row">
+          <div class="knowledge-group-fields"><input id="knowledge-group-name-${esc(group.id)}" value="${esc(group.name)}" aria-label="Group name">
+          <input id="knowledge-group-description-${esc(group.id)}" value="${esc(group.description || "")}" aria-label="Group description"></div>
+          <span class="meta knowledge-group-count">${count} document${count === 1 ? "" : "s"}</span>
+          <button class="save ghost" type="button" onclick="saveKnowledgeGroup('update','${esc(group.id)}')">Save</button>
+          <button class="save ghost" type="button" ${count ? "disabled title=\"Move all documents out of this group first\"" : ""} onclick="saveKnowledgeGroup('delete','${esc(group.id)}')">Remove</button>
+        </div>`;
+      }).join("") || `<div class="meta">No groups yet.</div>`}</div>
+    </section>
+  </div>`;
+  setTimeout(() => root.querySelector("#knowledge-group-name-")?.focus(), 0);
+}
+
+function closeKnowledgeGroupsModal() {
+  editing = false;
+  const root = document.getElementById("knowledge-modal-root");
+  if (root) root.innerHTML = "";
+}
+
+function renderKnowledgeGroups() {
+  if (!AUTH || !AUTH.user || !AUTH.user.permissions.includes("admin.roles")) return "";
+  return `<button class="save ghost" style="white-space:nowrap" onclick="openKnowledgeGroupsModal()">Manage Group</button>`;
+}
+
+async function openKnowledgeSource(sourceId) {
+  const response = await fetch(`/api/knowledge/sources/${encodeURIComponent(sourceId)}`);
+  const data = await response.json();
+  if (!response.ok || !data.source) {
+    alert(data.error || "Unable to load source");
+    return;
+  }
+  const source = data.source;
+  const root = document.getElementById("knowledge-modal-root");
+  if (!root) return;
+  knowledgeEditSourceId = source.id;
+  knowledgeEditOriginalContent = source.content || "";
+  markEditing();
+  root.innerHTML = `<div class="knowledge-modal-back" onclick="closeKnowledgeSourceModal()">
+    <section class="knowledge-modal knowledge-source-modal" role="dialog" aria-modal="true" aria-labelledby="knowledge-source-modal-title" onclick="event.stopPropagation()">
+      <header class="connmodal-head"><div class="connmodal-title"><h3 id="knowledge-source-modal-title">${esc(source.title)}</h3><div class="meta">${esc(source.status)} · active v${esc(source.version_number || "-")}${source.pending_version_number ? ` · pending v${esc(source.pending_version_number)}` : ""}</div></div>
+        <button class="connmodal-close" type="button" onclick="closeKnowledgeSourceModal()" aria-label="Close">Close</button></header>
+      <div class="knowledge-source-edit-grid">
+        <label class="fld">Title<input id="knowledge-edit-title" value="${esc(source.title)}"></label>
+        <label class="fld">Group<select id="knowledge-edit-group"><option value="">Ungrouped</option>${knowledgeGroups.map(group => `<option value="${esc(group.id)}" ${group.id === source.group_id ? "selected" : ""}>${esc(group.name)}</option>`).join("")}</select></label>
+        <label class="fld">Expires (optional)<input id="knowledge-edit-expires" type="datetime-local" value="${esc((source.expires_at || "").slice(0, 16))}"></label>
+        <label class="fld knowledge-source-content-field">Content<textarea id="knowledge-edit-content" rows="12">${esc(source.content || "")}</textarea></label>
+      </div>
+      <div class="knowledge-source-history"><b>Preparation history</b><div class="meta">${(data.preparation_runs || []).map(run => `${esc(run.status)} · ${esc(run.started_at || "")} ${run.error_message ? `· ${esc(run.error_message)}` : ""}`).join("<br>") || "No preparation runs"}</div></div>
+      <footer class="connmodal-actions knowledge-source-modal-actions"><button class="save" type="button" onclick="saveKnowledgeSource()">Save changes</button><button class="save ghost" type="button" onclick="removeKnowledgeSource()">Remove</button></footer>
+    </section>
+  </div>`;
+  setTimeout(() => root.querySelector("#knowledge-edit-title")?.focus(), 0);
+}
+
+function knowledgeSourceActions(source) {
+  return `<div class="knowledge-source-actions">
+    <button class="save" onclick="openKnowledgeSource('${esc(source.id)}')">View</button>
+    ${source.status === "PENDING" || source.status === "FAILED" ? `<button class="save" onclick="prepareKnowledgeSource('${esc(source.id)}')">Prepare</button>` : ""}
+    ${source.status === "READY" ? `<button class="save" onclick="toggleKnowledgeSource('${esc(source.id)}', 'disable')">Disable</button>` : ""}
+    ${source.status === "DISABLED" ? `<button class="save" onclick="toggleKnowledgeSource('${esc(source.id)}', 'enable')">Enable</button>` : ""}
+  </div>`;
+}
+
+function knowledgeSourceMeta(source) {
+  return `<span class="knowledge-source-type">${esc(source.source_type)}</span>
+    <span class="segment-tag-pill">${esc(source.status)}</span>`;
+}
+
+function renderKnowledgeTable(filtered) {
+  const rows = filtered.map(source => `
+    <tr>
+      <td><b>${esc(source.title)}</b><div class="meta">${esc(source.origin || "User source")} · v${esc(source.version_number || "-")}</div></td>
+      <td>${esc(source.source_type)}</td>
+      <td><span class="segment-tag-pill">${esc(source.status)}</span></td>
+      <td>${esc(source.updated_at || "")}<div class="meta">${source.expires_at ? `expires ${esc(source.expires_at)}` : "no expiry"}</div></td>
+      <td>${knowledgeSourceActions(source)}</td>
+    </tr>
+  `).join("");
+  return `<div class="scrolly">
+    <table>
+      <thead><tr><th>Title</th><th>Type</th><th>Status</th><th>Updated</th><th>Actions</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="5"><div class="card empty">No knowledge sources found.</div></td></tr>`}</tbody>
+    </table>
+  </div>`;
+}
+
+function renderKnowledgeMap(filtered) {
+  const groups = new Map();
+  const groupNames = new Map(knowledgeGroups.map(group => [group.id, group.name]));
+  filtered.forEach(source => {
+    const groupId = source.group_id || "ungrouped";
+    if (!groups.has(groupId)) groups.set(groupId, []);
+    groups.get(groupId).push(source);
+  });
+  if (!groups.size) return `<div class="knowledge-map-empty card empty">No knowledge sources found.</div>`;
+
+  const clusters = [...groups.entries()].map(([groupId, sources]) => `
+    <section class="knowledge-map-cluster">
+      <div class="knowledge-map-group-node">
+        <span class="knowledge-map-kicker">GROUP</span>
+        <b>${esc(groupNames.get(groupId) || "Ungrouped")}</b>
+        <span class="meta">${sources.length} source${sources.length === 1 ? "" : "s"}</span>
+      </div>
+      <div class="knowledge-map-source-list">
+        ${sources.map(source => `<article class="knowledge-map-source-node">
+          <div class="knowledge-map-node-head"><b>${esc(source.title)}</b><span class="knowledge-map-dot"></span></div>
+          <div class="knowledge-map-node-meta">${knowledgeSourceMeta(source)}</div>
+          <div class="meta">${esc(source.origin || "User source")} · ${esc(source.updated_at || "")}</div>
+          ${knowledgeSourceActions(source)}
+        </article>`).join("")}
+      </div>
+    </section>
+  `).join("");
+
+  return `<div class="knowledge-map-shell">
+    <div class="knowledge-map-intro"><span class="knowledge-map-kicker">KNOWLEDGE MAP</span><span class="meta">Groups anchor the sources Tini can use.</span></div>
+    <div class="knowledge-map-canvas">${clusters}</div>
+  </div>`;
+}
+
+function renderKnowledgeHTML() {
+  const query = knowledgeQuery.trim().toLowerCase();
+  const filtered = knowledgeSources.filter(source => !query ||
+    `${source.title} ${source.origin || ""}`.toLowerCase().includes(query));
+  const content = knowledgeViewMode === "map" ? renderKnowledgeMap(filtered) : renderKnowledgeTable(filtered);
+  return `
+    <div class="card" style="margin-bottom:16px">
+      <h2 style="margin:0 0 8px">Knowledge sources</h2>
+      <div class="meta">Manage the information Tini may use when answering questions.</div>
+    </div>
+    <div class="crm-filter-bar">
+      <div class="crm-search-box" style="flex:1"><input class="crm-search-input" placeholder="Search sources" value="${esc(knowledgeQuery)}" onfocus="markEditing()" oninput="markEditing();knowledgeQuery=this.value;document.getElementById('knowledge-sources-container').innerHTML=renderKnowledgeHTML()"></div>
+      <div class="knowledge-toolbar-actions">
+        <div class="knowledge-view-toggle" role="group" aria-label="Knowledge view">
+          <button type="button" class="knowledge-view-button ${knowledgeViewMode === "table" ? "active" : ""}" aria-pressed="${knowledgeViewMode === "table"}" onclick="setKnowledgeViewMode('table')">Table</button>
+          <button type="button" class="knowledge-view-button ${knowledgeViewMode === "map" ? "active" : ""}" aria-pressed="${knowledgeViewMode === "map"}" onclick="setKnowledgeViewMode('map')">Map</button>
+        </div>
+        ${renderKnowledgeGroups()}
+        <button class="save" style="white-space:nowrap" onclick="openKnowledgeUploadModal()">Add source</button>
+      </div>
+    </div>
+    ${content}
+    <div id="knowledge-modal-root"></div>
+  `;
+}
+
 const VIEWS = {
   crm(d, sub){
     const activeSub = sub || "scan";
-    const subtabs = subtabBar("crm", [["scan", "SCAN"], ["leads", "LEAD"]], activeSub);
+    const subtabs = subtabBar("crm", [["scan", "SCAN"], ["leads", "LEAD"], ["knowledge", "KNOWLEDGE"]], activeSub);
 
     if (activeSub === "leads") {
       setTimeout(loadCrmLeadsData, 50);
       return subtabs + `<div id="crm-leads-container">${renderCrmLeadsHTML()}</div>`;
+    }
+    if (activeSub === "knowledge") {
+      setTimeout(loadKnowledgeData, 50);
+      return subtabs + `<div id="knowledge-sources-container">${renderKnowledgeHTML()}</div>`;
     }
 
     setTimeout(loadSocialScannerData, 50);

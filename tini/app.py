@@ -114,6 +114,7 @@ class Tini:
                 "model": self.settings.small_model if quick else self.settings.model,
                 "provider": self.settings.provider,
                 "specialist_route": captured.get("specialist_route"),
+                "knowledge_citations": getattr(self.memory, "last_knowledge_results", []),
             }
             self.session.add_exchange(user_message, result.reply, tool_calls=result.tool_calls,
                                       source=source, meta=meta)

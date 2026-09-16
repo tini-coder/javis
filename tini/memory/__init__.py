@@ -54,6 +54,7 @@ class Memory:
         self.facts = self._make_fact_store(conn, settings)
         self.episodes = episode_store if episode_store is not None else self._make_episode_store(conn, settings)
         self.skills = SkillLoader([*bundled_skill_dirs(), settings.home / "skills"])
+        self.last_knowledge_results: list[dict] = []
 
     @staticmethod
     def _make_fact_store(conn, settings):
@@ -88,16 +89,36 @@ class Memory:
         return SqliteEpisodeStore(conn)
 
     # ---- retrieval (gated — see retrieval_gate.py for why)
-    def gated_retrieve(self, message: str, notify=None) -> str:
+    def gated_retrieve(self, message: str, notify=None, user: dict | None = None) -> str:
         retrieve, query, reason = retrieval_gate.should_retrieve(
             self.client, self.settings.small_model, message
         )
         if notify:
             notify("gate", {"decision": "retrieve" if retrieve else "skip", "reason": reason})
         if not retrieve:
+            self.last_knowledge_results = []
             return ""
         found = self.facts.search(query, self.settings.retrieval_top_k)
         found += self.episodes.search(query, top_k=3)
+        self.last_knowledge_results = []
+        try:
+            from tini.memory.knowledge.search import search_sources
+
+            from tini.ops.auth import visible_group_ids
+
+            knowledge = search_sources(
+                self.conn, query, top_k=self.settings.retrieval_top_k,
+                visible_group_ids=visible_group_ids(self.conn, user),
+            )
+            self.last_knowledge_results = knowledge
+            found += [
+                (f"[source: {item['source_title']} ({item['source_id']})] {item['passage_text']} "
+                 f"(version {item['source_version_id']}; {item['location']})")
+                for item in knowledge
+            ]
+        except Exception as exc:
+            if notify:
+                notify("knowledge_retrieval", {"status": "failed", "error": str(exc)})
         return "\n".join(found)
 
     # ---- procedural
@@ -115,10 +136,27 @@ class Memory:
         )
         # meta (gate/latency/iterations/tools) rides on the assistant row so a
         # reopened thread can render the full turn card, not just the text.
-        self.conn.execute(
+        assistant = self.conn.execute(
             "INSERT INTO chat_log (role, content, session_id, source, meta) VALUES ('assistant', ?, ?, ?, ?)",
             (reply, session_id, source, _json.dumps(meta) if meta else None),
         )
+        for citation in (meta or {}).get("knowledge_citations", []):
+            self.conn.execute(
+                """INSERT INTO knowledge_citations
+                   (id, answer_id, source_id, source_version_id, passage_id,
+                    source_title, passage_text, location, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))""",
+                (
+                    f"citation-{assistant.lastrowid}-{citation['passage_id']}",
+                    assistant.lastrowid,
+                    citation["source_id"],
+                    citation["source_version_id"],
+                    citation["passage_id"],
+                    citation["source_title"],
+                    citation["passage_text"],
+                    citation.get("location", ""),
+                ),
+            )
         self.conn.commit()
 
     # ---- sessions (for the dashboard's chat history + "New chat")

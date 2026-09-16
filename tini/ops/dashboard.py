@@ -64,7 +64,8 @@ PORT = 9000
 STATIC = Path(__file__).resolve().parent / "static"
 
 
-def chat(message: str, permissions: set[str] | None = None, actor_id: int | None = None) -> dict:
+def chat(message: str, permissions: set[str] | None = None, actor_id: int | None = None,
+         user: dict | None = None) -> dict:
     """One turn, one JSON result — the non-streaming door to the same room.
 
     The dashboard itself uses /api/chat/stream; this exists for scripts and for
@@ -80,12 +81,12 @@ def chat(message: str, permissions: set[str] | None = None, actor_id: int | None
         if kind == "done":
             final.update(ev)
 
-    chat_stream(message, collect_done, permissions=permissions, actor_id=actor_id)
+    chat_stream(message, collect_done, permissions=permissions, actor_id=actor_id, user=user)
     return final
 
 
 def chat_stream(message: str, emit, permissions: set[str] | None = None,
-                actor_id: int | None = None) -> None:
+                actor_id: int | None = None, user: dict | None = None) -> None:
     """Run one turn, calling emit(kind, event) for every harness event AS it
     happens — gate decision, tool calls, and the reply text token by token —
     so the browser can show thinking stream in (like the CLI/voice do). Ends
@@ -109,10 +110,12 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None,
     with agent_lock:
         agent = get_agent()
         maybe_rotate_session(agent)
+        previous_user = agent.session.user
         previous_permissions = agent.tools.permissions
         previous_actor_id = agent.tools.actor_id
         agent.tools.permissions = permissions
         agent.tools.actor_id = actor_id
+        agent.session.user = user
         start = datetime.now(UTC)
         try:
             result = agent.respond(message, observer=observer, source="dashboard", stream=True)
@@ -120,6 +123,7 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None,
         finally:
             agent.tools.permissions = previous_permissions
             agent.tools.actor_id = previous_actor_id
+            agent.session.user = previous_user
 
     gate = next((e for e in events if e["kind"] == "gate"), None)
     cons = next((e for e in events if e["kind"] == "consolidation"), None)
@@ -1110,6 +1114,8 @@ class Handler(BaseHTTPRequestHandler):
         user = self._guard() if self.path.startswith("/api/") else None
         if self.path.startswith("/api/") and user is None:
             return
+        if self.path.startswith("/api/knowledge") and not self._require(user, "memory.read"):
+            return
         get_permissions = {
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
@@ -1236,6 +1242,36 @@ class Handler(BaseHTTPRequestHandler):
             stats = social_leads.get_crm_lead_stats(conn)
             conn.close()
             self._send_json(stats)
+        elif self.path.startswith("/api/knowledge/"):
+            from urllib.parse import parse_qs, unquote, urlparse
+
+            from tini.memory.knowledge.search import search_sources
+            from tini.memory.knowledge.store import KnowledgeStore
+
+            conn, user = self._db_user()
+            store = KnowledgeStore(conn)
+            visible_groups = auth.visible_group_ids(conn, user)
+            parsed = urlparse(self.path)
+            path = parsed.path
+            parts = [unquote(part) for part in path.split("/") if part]
+            if parts == ["api", "knowledge", "sources"]:
+                payload = {"sources": store.list_sources(visible_group_ids=visible_groups)}
+            elif parts == ["api", "knowledge", "groups"]:
+                payload = {"groups": store.list_groups(visible_groups)}
+            elif len(parts) == 4 and parts[:3] == ["api", "knowledge", "sources"]:
+                source = store.get_source(parts[3], visible_groups)
+                payload = {"source": source,
+                           "versions": store.list_versions(parts[3]) if source else [],
+                           "preparation_runs": store.list_preparation_runs(parts[3]) if source else []}
+                if payload["source"] is None:
+                    payload = {"error": "source_not_found"}
+            elif parts == ["api", "knowledge", "search"]:
+                query = parse_qs(parsed.query).get("q", [""])[0]
+                payload = {"query": query, "results": search_sources(conn, query, visible_group_ids=visible_groups)}
+            else:
+                payload = {"error": "unknown knowledge route"}
+            conn.close()
+            self._send_json(payload, 404 if "error" in payload else 200)
         elif self.path.startswith("/api/events"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1294,6 +1330,10 @@ class Handler(BaseHTTPRequestHandler):
         user = self._guard()
         if self.path.startswith("/api/") and user is None:
             return
+        if self.path.startswith("/api/knowledge/groups") and not self._require(user, "admin.roles"):
+            return
+        if self.path.startswith("/api/knowledge") and not self._require(user, "memory.write"):
+            return
         required = {
             "/api/chat": "chat.use", "/api/chat/stream": "chat.use", "/api/voice": "chat.use",
             "/api/session": "chat.use", "/api/memory": "memory.write", "/api/query": "settings.read",
@@ -1340,6 +1380,101 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
             self._send_json(res)
             return
+        if self.path.startswith("/api/knowledge"):
+            from urllib.parse import unquote, urlparse
+
+            from tini.memory.knowledge.models import SourceValidationError
+            from tini.memory.knowledge.preparation import prepare_source
+            from tini.memory.knowledge.service import change_source_status
+            from tini.memory.knowledge.store import KnowledgeStore
+            from tini.memory.knowledge.upload import parse_source_upload
+
+            raw_body = self.rfile.read(length)
+            try:
+                is_multipart = self.headers.get("Content-Type", "").lower().startswith("multipart/form-data")
+                if is_multipart:
+                    payload = parse_source_upload(self.headers, raw_body)
+                else:
+                    payload = json.loads(raw_body or "{}")
+            except (SourceValidationError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+                return
+            conn, _ = self._db_user()
+            store = KnowledgeStore(conn)
+            visible_groups = auth.visible_group_ids(conn, user)
+            parsed = urlparse(self.path)
+            parts = [unquote(part) for part in parsed.path.split("/") if part]
+            try:
+                if self.path == "/api/knowledge/sources":
+                    group_id = payload.get("group_id") or None
+                    if visible_groups is not None and group_id is not None and group_id not in visible_groups:
+                        raise PermissionError("permission_denied")
+                    source = store.create_source(
+                        title=payload.get("title", ""),
+                        source_type=payload.get("source_type", "text"),
+                        content=payload.get("content", ""),
+                        origin=payload.get("origin", ""),
+                        group_id=group_id,
+                        created_by=user["id"],
+                        expires_at=payload.get("expires_at"),
+                    )
+                    out, status = {"source": source}, 201
+                elif self.path == "/api/knowledge/groups":
+                    action = payload.get("action", "create")
+                    if action == "create":
+                        group = store.create_group(payload.get("name", ""), payload.get("description", ""), user["id"])
+                        out, status = {"group": group}, 201
+                    elif action == "update":
+                        group = store.update_group(payload.get("group_id", ""), payload.get("name", ""), payload.get("description", ""))
+                        out, status = ({"group": group}, 200) if group else ({"error": "group_not_found"}, 404)
+                    elif action == "delete":
+                        out, status = {"ok": store.delete_group(payload.get("group_id", ""))}, 200
+                    else:
+                        out, status = {"error": "unknown group action"}, 400
+                elif len(parts) == 4 and parts[:3] == ["api", "knowledge", "sources"]:
+                    source_id = parts[3]
+                    if store.get_source(source_id, visible_groups) is None:
+                        raise PermissionError("permission_denied")
+                    target_group = payload.get("group_id", None)
+                    if visible_groups is not None and target_group and target_group not in visible_groups:
+                        raise PermissionError("permission_denied")
+                    out = {"source": store.update_source(source_id, payload)}
+                    status = 200
+                elif len(parts) == 5 and parts[:3] == ["api", "knowledge", "sources"] and parts[4] == "action":
+                    source_id = parts[3]
+                    if store.get_source(source_id, visible_groups) is None:
+                        raise PermissionError("permission_denied")
+                    action = payload.get("action", "")
+                    if action == "enable":
+                        target = "READY"
+                    elif action == "disable":
+                        target = "DISABLED"
+                    elif action == "remove":
+                        target = "REMOVED"
+                    elif action == "retry":
+                        source = store.get_source(source_id, visible_groups)
+                        if source is None:
+                            raise ValueError("source not found")
+                        if source["status"] != "PENDING":
+                            change_source_status(conn, source_id, "PENDING")
+                        out = {"source": prepare_source(conn, source_id)}
+                        status = 200
+                        target = None
+                    else:
+                        raise ValueError("unknown source action")
+                    if target is not None:
+                        out = {"source": change_source_status(conn, source_id, target)}
+                        status = 200
+                else:
+                    out, status = {"error": "unknown knowledge route"}, 404
+            except PermissionError as exc:
+                out, status = {"error": str(exc)}, 403
+            except (SourceValidationError, ValueError) as exc:
+                out, status = {"error": str(exc)}, 400
+            finally:
+                conn.close()
+            self._send_json(out, status)
+            return
         if self.path == "/api/social-leads/config":
             payload = json.loads(self.rfile.read(length) or "{}")
             ch_id = payload.get("channel_id", "facebook")
@@ -1364,7 +1499,8 @@ class Handler(BaseHTTPRequestHandler):
             conn, _ = self._db_user()
             try:
                 out = auth.save_role(conn, payload.get("id"), payload.get("name", ""),
-                                     payload.get("description", ""), payload.get("permissions", []))
+                                     payload.get("description", ""), payload.get("permissions", []),
+                                     payload.get("group_ids", []))
             except Exception as exc:
                 out = {"error": f"{type(exc).__name__}: {exc}"}
             conn.close()
@@ -1409,7 +1545,7 @@ class Handler(BaseHTTPRequestHandler):
                 emit("done", {"error": "empty message"})
                 return
             try:
-                chat_stream(message, emit, permissions=user["permissions"], actor_id=user["id"])
+                chat_stream(message, emit, permissions=user["permissions"], actor_id=user["id"], user=user)
             except Exception as exc:  # surface as a terminal event, don't 500
                 emit("done", {"error": f"{type(exc).__name__}: {exc}"})
             return

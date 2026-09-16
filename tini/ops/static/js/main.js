@@ -12,6 +12,7 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 crm:"CRM — Social Lead Scanner",
                 "crm/scan":"CRM — Scan Social Leads",
                 "crm/leads":"CRM — Quản lý tệp Lead",
+                "crm/knowledge":"CRM — Knowledge sources",
                 "ops/evals":"LLM Ops — Offline evals",
                 "ops/live":"LLM Ops — Live turn data",
                 "ops/feedback":"LLM Ops — User feedback",
@@ -25,6 +26,7 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 "compare/models":"Model race — ten brains, one harness",
                 "compare/memory":"Memory race — one brain, five places to put facts",
                 settings:"Behaviour — how a turn runs",
+                knowledge:"Knowledge sources",
                 roles:"Roles & access",
                 users:"Users",
                 database:"Database — everything Tini stores (state.db)"};
@@ -34,6 +36,7 @@ function render(){
   // Preserve shared links and old bookmarks while keeping all operational
   // metrics under one Ops surface.
   if (v === "feedback") { v = "ops"; subRaw = "feedback"; }
+  if (v === "knowledge") { v = "crm"; subRaw = "knowledge"; }
   const sub = subRaw || null;
   const view = VIEWS[v] ? v : "overview";
   const effSub = sub || (view === "compare" ? "models" : view === "ops" ? "live" : null);
