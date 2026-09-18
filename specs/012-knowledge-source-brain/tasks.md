@@ -118,18 +118,36 @@ description: "Implementation tasks for the Knowledge Source Brain feature"
 - [ ] T030 [US4] Render search input, result passages, source links, no-match state, pagination, and history panels in `tini/ops/static/js/views.js`.
 - [ ] T031 [US4] Add source provenance links from chat citations back to the Knowledge detail view in `tini/ops/static/js/dock.js` and `tini/ops/static/js/main.js`.
 
-**Checkpoint**: All four user stories are independently testable and the user can inspect what the app knows and why.
+**Checkpoint**: All four original user stories are independently testable and the user can inspect what the app knows and why.
+
+## Phase 7: User Story 5 - Import and Refresh Google Drive Documents (Priority: P1)
+
+**Goal**: Authorized users can import a connected, read-only Google Drive document by File ID and keep one Knowledge document synchronized across Drive revisions.
+
+**Independent Test**: Submit a Drive File ID with a group and expiry date, verify the imported document, sync the unchanged file to confirm idempotency, then change the Drive revision and sync again to confirm a new version on the same source.
+
+### Tests for User Story 5
+
+- [ ] T032 [P] [US5] Add Google Drive import, permission, validation, unchanged-revision idempotency, changed-revision versioning, expiry, and historical-provenance tests in `evals/deterministic/test_knowledge_sources.py`.
+
+### Implementation for User Story 5
+
+- [X] T033 [US5] Add the Knowledge-area Import from Google Drive form with File ID, visible-group selector, expiry date, loading, success, and human-readable error states in `tini/ops/static/js/views.js`.
+- [X] T034 [US5] Wire the Drive import action into Knowledge navigation/detail rendering and refresh the source list after a successful sync in `tini/ops/static/js/main.js` and `tini/ops/static/js/views.js`.
+- [X] T035 [US5] Document the File ID extraction flow, read-only OAuth prerequisite, sync behavior, and versioning validation in `specs/012-knowledge-source-brain/quickstart.md`.
+
+**Checkpoint**: A connected user can import and refresh Drive documents from Knowledge without a Drive Picker or duplicate sources.
 
 ---
 
-## Phase 7: Polish & Cross-Cutting Concerns
+## Phase 8: Polish & Cross-Cutting Concerns
 
 **Purpose**: Validate performance, security, documentation, and release readiness across all stories.
 
-- [ ] T032 [P] Add indexes and bounded-query benchmarks for source status, current version, passage lookup, and citation lookup in `tini/db.py` and `evals/deterministic/test_knowledge_sources.py`.
-- [ ] T033 [P] Add HTML escaping and permission regression coverage for source titles, origins, content excerpts, errors, and citation text in `evals/deterministic/test_knowledge_sources.py`.
-- [X] T034 [P] Document the v1 SQLite storage decision, replaceable storage boundary, source lifecycle, and future backend extension point in `specs/012-knowledge-source-brain/research.md` and `specs/012-knowledge-source-brain/quickstart.md`.
-- [ ] T035 Run the complete quickstart validation flow and deterministic release gate from `specs/012-knowledge-source-brain/quickstart.md` and `Makefile`.
+- [ ] T036 [P] Add indexes and bounded-query benchmarks for source status, current version, passage lookup, and citation lookup in `tini/db.py` and `evals/deterministic/test_knowledge_sources.py`.
+- [ ] T037 [P] Add HTML escaping and permission regression coverage for source titles, origins, content excerpts, errors, and citation text in `evals/deterministic/test_knowledge_sources.py`.
+- [X] T038 [P] Document the v1 SQLite storage decision, replaceable storage boundary, source lifecycle, and future backend extension point in `specs/012-knowledge-source-brain/research.md` and `specs/012-knowledge-source-brain/quickstart.md`.
+- [ ] T039 Run the complete quickstart validation flow and deterministic release gate from `specs/012-knowledge-source-brain/quickstart.md` and `Makefile`.
 
 ---
 
@@ -143,7 +161,8 @@ description: "Implementation tasks for the Knowledge Source Brain feature"
 - **User Story 2 (Phase 4)**: Depends on Foundational and the source entities from US1; can begin after T011, but its tests and preparation logic should remain independently runnable.
 - **User Story 3 (Phase 5)**: Depends on Foundational and the ready-source lifecycle from US2.
 - **User Story 4 (Phase 6)**: Depends on Foundational and searchable passages from US2; citation deep links from US3 are integrated when available.
-- **Polish (Phase 7)**: Depends on all desired user stories.
+- **User Story 5 (Phase 7)**: Depends on the existing Google Drive OAuth connector, US1 source/group records, and US2 version/preparation lifecycle.
+- **Polish (Phase 8)**: Depends on all desired user stories.
 
 ### User Story Dependencies
 
@@ -151,6 +170,7 @@ description: "Implementation tasks for the Knowledge Source Brain feature"
 - **US2 (P1)**: Requires US1 source records, but preparation can be developed in parallel with US1 after the schema boundary is complete.
 - **US3 (P1)**: Requires US2's `READY` source lifecycle and passage records.
 - **US4 (P2)**: Requires US2's passage search; citation deep-link integration optionally follows US3.
+- **US5 (P1)**: Requires the existing Google Drive OAuth connector, US1 source/group records, and US2 version/preparation lifecycle; it can proceed independently of direct search UI.
 
 ### Parallel Opportunities
 
@@ -158,7 +178,8 @@ description: "Implementation tasks for the Knowledge Source Brain feature"
 - T005, T006, T007, and T008 can run in parallel after schema decisions are agreed.
 - T010/T011, T015/T016, T021/T022, and T027/T028 are test/service pairs that can be prepared in parallel only when the shared contracts are stable; tests must fail before implementation is accepted.
 - Within each story, dashboard backend work and static UI work can proceed in parallel after their service contract is fixed.
-- T032, T033, and T034 can run in parallel after the stories stabilize.
+- T036, T037, and T038 can run in parallel after the stories stabilize.
+- T032/T033 can run in parallel after the existing Drive sync contract is confirmed; T035 follows the UI and test behavior.
 
 ## Parallel Example: User Story 1
 
@@ -177,6 +198,13 @@ Task: T016 [P] [US2] Implement immutable versions and preparation records in tin
 Task: T019 [P] [US2] Render lifecycle status and retry controls in tini/ops/static/js/views.js
 ```
 
+## Parallel Example: User Story 5
+
+```text
+Task: T032 [P] [US5] Add Google Drive sync regression tests in evals/deterministic/test_knowledge_sources.py
+Task: T033 [US5] Add the Drive import form in tini/ops/static/js/views.js
+```
+
 ## Implementation Strategy
 
 ### MVP First (User Story 1 Only)
@@ -193,8 +221,9 @@ Task: T019 [P] [US2] Render lifecycle status and retry controls in tini/ops/stat
 2. US1: create and organize sources; demo the knowledge inventory.
 3. US2: prepare, refresh, retry, enable, disable, and remove sources; demo lifecycle safety.
 4. US3: retrieve source passages in chat with citations; demo the brain answering from a known source.
-5. US4: search and inspect knowledge directly; demo transparency and correction.
-6. Polish: benchmark, harden permissions and escaping, run the full gate.
+5. US5: import and refresh Google Drive documents by File ID; demo idempotent versioning.
+6. US4: search and inspect knowledge directly; demo transparency and correction.
+7. Polish: benchmark, harden permissions and escaping, run the full gate.
 
 ## Notes
 

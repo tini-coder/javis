@@ -16,7 +16,7 @@ class RawLead:
     author_name: str
     author_profile_url: str
     content_snippet: str
-    posted_at: datetime = field(default_factory=datetime.now)
+    posted_at: Optional[datetime] = None
     phone_number: str = ""
     email: str = ""
     source_type: str = "POST"  # 'POST' | 'COMMENT'

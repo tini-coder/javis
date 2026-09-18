@@ -8,7 +8,7 @@
 
 ## Summary
 
-Add a local-first knowledge-source layer that lets authorized users create, organize, refresh, search, enable, disable, and remove source content. The feature keeps source metadata and immutable versions separate from distilled semantic facts, exposes source management through the existing dashboard and memory permissions, and extends the existing retrieval path so answers can include durable citations to the exact source version and passage used.
+Add a local-first knowledge-source layer that lets authorized users create, organize, refresh, search, enable, disable, and remove source content. The feature keeps source metadata and immutable versions separate from distilled semantic facts, exposes source management through the existing dashboard and memory permissions, supports read-only Google Drive imports by File ID, and extends the existing retrieval path so answers can include durable citations to the exact source version and passage used.
 
 Version 1 is bounded to user-supplied text and document-like sources. It does not introduce autonomous web crawling, model training, or a second agent loop.
 
@@ -28,9 +28,9 @@ Version 1 is bounded to user-supplied text and document-like sources. It does no
 
 **Performance Goals**: A known phrase search opens a relevant result in under 10 seconds; normal local source retrieval remains within the existing turn latency budget; 90% of valid source additions become searchable within 60 seconds
 
-**Constraints**: Local-first and offline-capable by default; no new default dependency; source preparation failures must be isolated; disabled/failed/removed sources must never enter retrieval; prior citations must remain readable after source changes
+**Constraints**: Local-first and offline-capable by default; no new default dependency; Google Drive uses the existing optional OAuth connector and read-only scope; imports require a File ID because Drive Picker is not in scope; source preparation failures must be isolated; disabled/failed/removed sources must never enter retrieval; prior citations must remain readable after source changes
 
-**Scale/Scope**: Single-user or small local-team runtime, existing dashboard permissions, text/document-like sources, versioned passages, direct search, and agent citations; no multi-tenant collaboration or web-wide crawling in v1
+**Scale/Scope**: Single-user or small local-team runtime, existing dashboard permissions, text/document-like sources, versioned passages, direct search, agent citations, and explicit Google Drive File ID imports; no multi-tenant collaboration, Drive Picker, or web-wide crawling in v1
 
 ## Constitution Check
 
@@ -68,9 +68,9 @@ tini/
 │   ├── __init__.py               # Memory facade integration with source retrieval
 │   └── retrieval_gate.py         # existing gate remains the retrieval decision point
 └── ops/
-    ├── dashboard.py              # permission-guarded knowledge routes
+    ├── dashboard.py              # permission-guarded knowledge routes, including Drive sync
     └── static/js/
-        ├── views.js              # knowledge list, detail, search, status actions
+        ├── views.js              # knowledge list, detail, search, status actions, Drive import
         └── main.js               # title/navigation registration if needed
 
 evals/deterministic/

@@ -1,0 +1,16 @@
+{
+  "unique_key": "https://www.facebook.com/agenticaivietnam",
+  "url": "https://www.facebook.com/agenticAIVietNam",
+  "method": "GET",
+  "payload": null,
+  "headers": {},
+  "user_data": {
+    "__crawlee": {
+      "state": 4
+    }
+  },
+  "retry_count": 0,
+  "no_retry": false,
+  "loaded_url": "https://www.facebook.com/agenticAIVietNam",
+  "handled_at": "2026-09-17 14:12:36.317845+00:00"
+}

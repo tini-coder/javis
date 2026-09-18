@@ -21,6 +21,8 @@ Bound to 127.0.0.1 only. For deep trace waterfalls use Phoenix (`make trace`).
 from __future__ import annotations
 
 import json
+import csv
+import io
 import os
 import shutil
 import threading
@@ -62,6 +64,51 @@ PORT = 9000
 # served as-is by this stdlib server — no build step, no framework. Edit those
 # to change the UI; edit this file to change the server/API.
 STATIC = Path(__file__).resolve().parent / "static"
+
+
+def crm_leads_csv(leads: list[dict]) -> bytes:
+    """Serialize the visible CRM rows as an Excel-compatible UTF-8 CSV."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow(["STT", "Tên khách hàng", "Kênh", "Lý do AI", "SĐT", "Email", "Trạng thái", "Tệp khách hàng"])
+    for index, lead in enumerate(leads, 1):
+        writer.writerow([
+            index,
+            lead.get("author_name") or "",
+            lead.get("channel_id") or "",
+            lead.get("ai_reason") or lead.get("content_snippet") or "",
+            lead.get("phone_number") or "",
+            lead.get("email") or "",
+            lead.get("status") or "NEW",
+            lead.get("segment_name") or "",
+        ])
+    return output.getvalue().encode("utf-8-sig")
+
+
+def youtube_comments_csv(comments: list[dict]) -> bytes:
+    """Serialize synced YouTube comments and replies as an Excel-compatible CSV."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow([
+        "Comment ID", "Thread ID", "Parent ID", "Type", "Video", "Video ID",
+        "Author", "Author Channel ID", "Text", "Likes", "Published", "Updated",
+    ])
+    for comment in comments:
+        writer.writerow([
+            comment.get("comment_id") or "",
+            comment.get("thread_id") or "",
+            comment.get("parent_id") or "",
+            "Reply" if comment.get("is_reply") else "Top-level",
+            comment.get("video_title") or "",
+            comment.get("video_id") or "",
+            comment.get("author") or "",
+            comment.get("author_channel_id") or "",
+            comment.get("text") or "",
+            comment.get("like_count", 0),
+            comment.get("published_at") or "",
+            comment.get("updated_at") or "",
+        ])
+    return output.getvalue().encode("utf-8-sig")
 
 
 def chat(message: str, permissions: set[str] | None = None, actor_id: int | None = None,
@@ -459,6 +506,20 @@ def collect(permissions: set[str] | None = None) -> dict:
     # Peek at the shared agent WITHOUT building one — a page load should never
     # pay for an agent nobody has chatted with yet.
     live = browser_agent.current()
+    facts = rows("SELECT id, subject, content, source, created_at FROM facts ORDER BY id DESC")
+    facts_source = "sqlite"
+    facts_error = ""
+    if settings.semantic_store != "sqlite":
+        facts_source = settings.semantic_store
+        if live is not None:
+            try:
+                facts = live.memory.facts.list()
+            except Exception as exc:
+                facts = []
+                facts_error = str(exc)
+        else:
+            facts = []
+            facts_error = "Start a chat to load the active semantic backend."
 
     # --- graph workflows: topology straight from the engine (never hand-drawn,
     # so the picture can't drift) + quick/full split from the trace events
@@ -505,7 +566,9 @@ def collect(permissions: set[str] | None = None) -> dict:
                        for e in events[-200:]][::-1],
         "trace_file": (trace_files[-1].name if trace_files else None),
         "trace_errors": trace_errors,
-        "facts": rows("SELECT id, subject, content, source, created_at FROM facts ORDER BY id DESC"),
+        "facts": facts,
+        "facts_source": facts_source,
+        "facts_error": facts_error,
         "episodes": episodes_data["items"],
         "episodes_source": episodes_data["source"],
         "episodes_error": episodes_data["error"],
@@ -1242,6 +1305,70 @@ class Handler(BaseHTTPRequestHandler):
             stats = social_leads.get_crm_lead_stats(conn)
             conn.close()
             self._send_json(stats)
+        elif self.path == "/api/crm/gmail/status":
+            from tini.ops import gmail as gmail_ops
+            self._send_json(gmail_ops.get_status(load_settings().home))
+        elif self.path.startswith("/api/crm/gmail/messages") and "/api/crm/gmail/messages/" not in self.path:
+            from urllib.parse import parse_qs, urlparse
+            from tini.ops import gmail as gmail_ops
+            qs = parse_qs(urlparse(self.path).query)
+            q = qs.get("q", [""])[0]
+            label_ids = qs.get("labelIds") or None
+            page_token = qs.get("pageToken", [None])[0]
+            max_results = int(qs.get("maxResults", ["50"])[0])
+            try:
+                result = gmail_ops.list_messages(
+                    load_settings().home, q=q,
+                    label_ids=label_ids, page_token=page_token,
+                    max_results=max_results,
+                )
+                self._send_json(result)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+        elif self.path.startswith("/api/crm/gmail/messages/"):
+            from tini.ops import gmail as gmail_ops
+            message_id = self.path.split("/api/crm/gmail/messages/", 1)[1].split("?")[0]
+            try:
+                self._send_json(gmail_ops.get_message(load_settings().home, message_id))
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+        elif self.path == "/api/crm/gmail/labels":
+            from tini.ops import gmail as gmail_ops
+            try:
+                self._send_json({"labels": gmail_ops.list_labels(load_settings().home)})
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+        elif self.path.startswith("/api/connections/youtube/status"):
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.tools.youtube import connect_status
+
+            session_id = parse_qs(urlparse(self.path).query).get("session", [""])[0]
+            status = connect_status(session_id)
+            if status.get("status") == "connected":
+                result = apply_integration("youtube", {
+                    "TINI_YOUTUBE": "1",
+                    "YOUTUBE_CREDENTIALS_FILE": str(load_settings().home / "credentials.json"),
+                    "YOUTUBE_TOKEN_FILE": status["token_file"],
+                })
+                if not result.ok:
+                    status = {"status": "error", "error": result.error or "YouTube connection failed"}
+            self._send_json(status)
+        elif self.path == "/api/youtube/overview":
+            from tini.tools.youtube import channel_overview
+
+            try:
+                self._send_json({"ok": True, "channel": channel_overview(os.environ)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif self.path == "/api/youtube/comments":
+            from tini.tools.youtube import fetch_all_comments
+
+            try:
+                comments = fetch_all_comments(os.environ)
+                self._send_json({"ok": True, "comments": comments, "count": len(comments)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
         elif self.path.startswith("/api/knowledge/"):
             from urllib.parse import parse_qs, unquote, urlparse
 
@@ -1339,14 +1466,25 @@ class Handler(BaseHTTPRequestHandler):
             "/api/session": "chat.use", "/api/memory": "memory.write", "/api/query": "settings.read",
             "/api/settings": "settings.write", "/api/connections": "settings.write",
             "/api/connections/test": "settings.write", "/api/providers": "settings.write",
+            "/api/connections/youtube/connect": "settings.write",
+            "/api/connections/youtube/disconnect": "settings.write",
+            "/api/youtube/overview": "settings.read", "/api/youtube/comments": "settings.read",
+            "/api/youtube/comments/sync": "settings.read", "/api/youtube/comments/export/drive": "settings.read",
             "/api/pin": "settings.write", "/api/compare/stream": "settings.read",
             "/api/graph/stream": "chat.use",
             "/api/subagents": "chat.use",
             "/api/feedback": "chat.use",
+            "/api/crm/leads/export/drive": "memory.read",
+            "/api/crm/gmail/status": "memory.read",
+            "/api/crm/gmail/labels": "memory.read",
+            "/api/crm/gmail/connect": "settings.write",
+            "/api/crm/gmail/disconnect": "settings.write",
             "/api/roles": "admin.roles",
             "/api/users": "admin.roles",
         }
         permission = required.get(self.path)
+        if permission is None and self.path.startswith("/api/connections/youtube/status"):
+            permission = "settings.write"
         if permission and not self._require(user, permission):
             return
         if self.path == "/api/feedback":
@@ -1380,10 +1518,130 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
             self._send_json(res)
             return
+        if self.path == "/api/connections/youtube/connect":
+            try:
+                from tini.tools.youtube import start_connect
+
+                payload = json.loads(self.rfile.read(length) or "{}")
+                home = load_settings().home
+                credential_file = (payload.get("credential_file") or "").strip() or None
+                self._send_json({"ok": True, **start_connect(home, credential_file)})
+            except (json.JSONDecodeError, RuntimeError, OSError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path == "/api/connections/youtube/disconnect":
+            try:
+                from tini.tools.youtube import disconnect
+
+                home = load_settings().home
+                disconnect(home)
+                result = apply_integration(
+                    "youtube", {"TINI_YOUTUBE": ""},
+                    ("YOUTUBE_CREDENTIALS_FILE", "YOUTUBE_TOKEN_FILE", "YOUTUBE_CHANNEL_ID"),
+                    force=True,
+                )
+                if not result.ok:
+                    self._send_json({"error": result.error or "YouTube disconnect failed"}, 400)
+                else:
+                    self._send_json({"ok": True})
+            except (RuntimeError, OSError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path == "/api/crm/gmail/connect":
+            try:
+                from tini.ops import gmail as gmail_ops
+
+                payload = json.loads(self.rfile.read(length) or "{}")
+                home = load_settings().home
+                credential_file = (payload.get("credential_file") or "").strip() or os.environ.get(
+                    "GOOGLE_GMAIL_CREDENTIALS_FILE", str(home / "credentials.json")
+                )
+                previous_credential_file = os.environ.get("GOOGLE_GMAIL_CREDENTIALS_FILE")
+                if credential_file != previous_credential_file:
+                    os.environ["GOOGLE_GMAIL_CREDENTIALS_FILE"] = credential_file
+                gmail_ops.connect(home)
+                result = apply_integration(
+                    "gmail",
+                    {
+                        "TINI_GMAIL": "1",
+                        "GOOGLE_GMAIL_CREDENTIALS_FILE": credential_file,
+                    },
+                )
+                if not result.ok:
+                    self._send_json({"error": result.error or "Gmail connection failed"}, 400)
+                else:
+                    self._send_json({"ok": True, **gmail_ops.get_status(home)})
+            except (RuntimeError, OSError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path == "/api/crm/gmail/disconnect":
+            try:
+                from tini.ops import gmail as gmail_ops
+
+                home = load_settings().home
+                gmail_ops.disconnect(home)
+                result = apply_integration("gmail", {"TINI_GMAIL": ""}, force=True)
+                if not result.ok:
+                    self._send_json({"error": result.error or "Gmail disconnect failed"}, 400)
+                else:
+                    self._send_json({"ok": True, "connected": False, "email": None})
+            except (RuntimeError, OSError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path == "/api/youtube/comments/sync":
+            from tini.tools.youtube import fetch_all_comments
+
+            try:
+                comments = fetch_all_comments(os.environ)
+                self._send_json({"ok": True, "comments": comments, "count": len(comments)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        if self.path == "/api/youtube/comments/export/drive":
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                comments = payload.get("comments") or []
+                if not isinstance(comments, list):
+                    raise ValueError("comments must be a list")
+                comments = [comment for comment in comments if isinstance(comment, dict) and not comment.get("error")]
+                if not comments:
+                    raise ValueError("No synced comments to export")
+                from tini.memory.knowledge.google_drive import upload_csv
+
+                filename = f"YouTube_Comments_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.csv"
+                result = upload_csv(load_settings().home, filename, youtube_comments_csv(comments))
+                self._send_json({"ok": True, "filename": filename, "drive_url": result["url"], "file_id": result["id"]})
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            except RuntimeError as exc:
+                self._send_json({"error": str(exc)}, 400)
+            except Exception as exc:
+                self._send_json({"error": f"Google Drive upload failed: {exc}"}, 502)
+            return
+        if self.path == "/api/crm/leads/export/drive":
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                leads = payload.get("leads") or []
+                if not isinstance(leads, list):
+                    raise ValueError("leads must be a list")
+                content = crm_leads_csv([lead for lead in leads if isinstance(lead, dict)])
+                from tini.memory.knowledge.google_drive import upload_csv
+
+                filename = f"CRM_Leads_Export_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.csv"
+                result = upload_csv(load_settings().home, filename, content)
+                self._send_json({"ok": True, "filename": filename, "drive_url": result["url"], "file_id": result["id"]})
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            except RuntimeError as exc:
+                self._send_json({"error": str(exc)}, 400)
+            except Exception as exc:
+                self._send_json({"error": f"Google Drive upload failed: {exc}"}, 502)
+            return
         if self.path.startswith("/api/knowledge"):
             from urllib.parse import unquote, urlparse
 
             from tini.memory.knowledge.models import SourceValidationError
+            from tini.memory.knowledge.google_drive import sync_file
             from tini.memory.knowledge.preparation import prepare_source
             from tini.memory.knowledge.service import change_source_status
             from tini.memory.knowledge.store import KnowledgeStore
@@ -1405,7 +1663,19 @@ class Handler(BaseHTTPRequestHandler):
             parsed = urlparse(self.path)
             parts = [unquote(part) for part in parsed.path.split("/") if part]
             try:
-                if self.path == "/api/knowledge/sources":
+                if self.path == "/api/knowledge/drive/sync":
+                    file_id = str(payload.get("file_id") or "").strip()
+                    if not file_id:
+                        raise ValueError("file_id is required")
+                    group_id = payload.get("group_id") or None
+                    if visible_groups is not None and group_id is not None and group_id not in visible_groups:
+                        raise PermissionError("permission_denied")
+                    out = {"source": sync_file(
+                        conn, load_settings().home, file_id,
+                        group_id=group_id, expires_at=payload.get("expires_at"),
+                    )}
+                    status = 200
+                elif self.path == "/api/knowledge/sources":
                     group_id = payload.get("group_id") or None
                     if visible_groups is not None and group_id is not None and group_id not in visible_groups:
                         raise PermissionError("permission_denied")
@@ -1493,6 +1763,21 @@ class Handler(BaseHTTPRequestHandler):
             social_leads.update_lead_status(conn, lead_id, new_status)
             conn.close()
             self._send_json({"ok": True, "lead_id": lead_id, "status": new_status})
+            return
+        if self.path == "/api/crm/leads/delete":
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                lead_id = int(payload.get("lead_id"))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self._send_json({"error": "lead_id must be an integer"}, 400)
+                return
+            conn, _ = self._db_user()
+            deleted = social_leads.delete_lead(conn, lead_id)
+            conn.close()
+            if not deleted:
+                self._send_json({"error": "lead_not_found", "lead_id": lead_id}, 404)
+            else:
+                self._send_json({"ok": True, "lead_id": lead_id})
             return
         if self.path == "/api/roles":
             payload = json.loads(self.rfile.read(length) or "{}")

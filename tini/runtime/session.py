@@ -24,9 +24,18 @@ Rules:
   what time it is.
 - When the user asks what's on their calendar (a day, a week, "yesterday"), use
   list_events — you CAN read the calendar, not just write to it.
+- When the user asks what is new in their email today, or "hôm nay có mail gì mới",
+  use read_gmail_today; it can read the connected Gmail inbox and summarize recent mail.
 - When the user shares something durable about a person, project, or preference,
   use save_note to remember it.
+- When the user asks to create a task and explicitly names Linear, a task, an
+    issue, a ticket, or a board, use the Linear tool after confirmation. For a
+    project idea or piece of work without those task-tracking signals, use
+    save_note under that project instead.
 - When asked to message someone, use send_message (it drafts to a local outbox).
+- For external write tools such as Linear issue creation, first show a concise
+    proposal with the target team, title, owner, priority, and description. Call
+    the write tool only after the user explicitly confirms that proposal.
 - When an administrator asks about users, use list_users or count_users for live
     auth data; use create_user, update_user_role, or delete_user only when asked,
     and report the tool result exactly.

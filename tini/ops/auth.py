@@ -43,6 +43,7 @@ TOOL_PERMISSIONS: dict[str, str] = {
     "search_web": "tools.web.use",
     "read_apple_calendar": "tools.apple.use",
     "read_apple_mail": "tools.apple.use",
+    "read_gmail_today": "tools.apple.use",
     "create_reminder": "tools.apple.use",
     "create_note": "tools.apple.use",
     "gh_read": "tools.github.read",

@@ -68,6 +68,22 @@ As an app owner, I want to search and inspect the knowledge sources directly so 
 2. **Given** a search has no matches, **When** the results are shown, **Then** the app displays an empty state with a useful next action.
 3. **Given** a source result is selected, **When** the user opens it, **Then** the app shows its current content, status, group, and update history summary.
 
+### User Story 5 - Import and Refresh Google Drive Documents (Priority: P1)
+
+As an app owner, I want to import a document from Google Drive by its File ID so that Drive documents become versioned Knowledge documents without requiring a Drive Picker.
+
+**Why this priority**: The Drive connector and OAuth flow are already available; a small import flow makes that capability usable from the Knowledge area while keeping the external source under the user's control.
+
+**Independent Test**: Enter a valid Drive File ID, choose an allowed group and optional expiry date, sync it, and verify that a Knowledge document is created. Change the Drive file, sync again, and verify that the same document has a new version rather than a duplicate source.
+
+**Acceptance Scenarios**:
+
+1. **Given** Google Drive is connected, **When** an authorized user submits a valid File ID, **Then** the app imports the file and creates or updates one Knowledge document with its Drive title, origin, group, expiry, and sync status.
+2. **Given** the File ID is missing or invalid, **When** the user submits the import form, **Then** the app shows a human-readable validation or Drive error and does not create a partial document.
+3. **Given** the user can only access selected Knowledge groups, **When** they import a document, **Then** the group selector and sync request cannot assign the document to an inaccessible group.
+4. **Given** an imported Drive file has changed, **When** the user syncs the same File ID again, **Then** the existing Knowledge document receives a new source version and the previous citation/version remains readable.
+5. **Given** an imported Drive file has not changed, **When** the user syncs the same File ID again, **Then** the app does not create a duplicate source or unnecessary version.
+
 ### Edge Cases
 
 - A source may contain duplicate content; the app should avoid presenting duplicate results as independent knowledge.
@@ -84,7 +100,7 @@ As an app owner, I want to search and inspect the knowledge sources directly so 
 
 - **FR-001**: The app MUST provide a dedicated knowledge area where authorized users can view, add, edit, group, disable, enable, and remove knowledge sources.
 - **FR-002**: The app MUST represent each source with a stable identity, title, source type, group, lifecycle status, created time, updated time, and optional origin reference.
-- **FR-003**: The app MUST accept knowledge sources through file upload only in version 1, supporting UTF-8 `.txt` and `.md` files.
+- **FR-003**: The app MUST accept knowledge sources through UTF-8 `.txt` and `.md` upload and through an authorized Google Drive File ID in version 1.
 - **FR-004**: The app MUST reject unsupported file types, empty files, non-UTF-8 files, and oversized uploads with a user-readable reason.
 - **FR-005**: The app MUST prepare valid source content for knowledge retrieval and show whether each source is pending, ready, failed, disabled, or removed.
 - **FR-006**: The app MUST provide a retry action for source preparation failures without creating a duplicate source.
@@ -98,6 +114,9 @@ As an app owner, I want to search and inspect the knowledge sources directly so 
 - **FR-014**: The app MUST enforce the existing knowledge-area permissions for viewing and modifying source content.
 - **FR-015**: The app MUST keep source preparation and retrieval failures isolated so that one invalid source does not prevent other ready sources from being used.
 - **FR-016**: The app MUST preserve the provenance of previously generated answers when a source is later disabled or removed.
+- **FR-017**: The app MUST provide an authorized Google Drive import flow that accepts a File ID, optional Knowledge group, and optional expiry date.
+- **FR-018**: The app MUST use the Drive file's stable identity and revision metadata to update one existing Knowledge document, create a new source version only when the Drive file changed, and avoid duplicate documents on repeated syncs.
+- **FR-019**: The app MUST never expose or require a Drive write scope for importing Knowledge documents; imported content is read-only from Drive's perspective.
 
 ### Key Entities
 
@@ -124,7 +143,8 @@ As an app owner, I want to search and inspect the knowledge sources directly so 
 ## Assumptions
 
 - The primary users are authenticated app owners or operators who are already allowed to use the app's knowledge and memory surfaces.
-- Version 1 supports file uploads only, limited to UTF-8 `.txt` and `.md`; pasted text, automatic crawling of arbitrary websites, and broad external connector discovery are outside the initial scope unless separately specified.
+- Version 1 supports UTF-8 `.txt` and `.md` uploads plus explicitly requested Google Drive imports by File ID; pasted text, automatic crawling of arbitrary websites, Drive Picker integration, and broad external connector discovery are outside this scope.
+- Google Drive OAuth has already been connected before import; this feature does not redesign consent or token management.
 - The app remains local-first and should not require sending source content to an external service by default.
 - Existing authentication, authorization, conversation, and memory concepts are reused rather than replaced.
 - Source preparation may take time, so the user can leave the knowledge area and return to see the final status.
@@ -136,3 +156,4 @@ As an app owner, I want to search and inspect the knowledge sources directly so 
 - Training or fine-tuning a model on the user's source content.
 - Replacing the existing conversational memory system, calendar, CRM, or operational data stores.
 - Collaborative editing workflows across separate organizations or tenants.
+- Selecting files through the Google Drive Picker instead of entering a File ID.

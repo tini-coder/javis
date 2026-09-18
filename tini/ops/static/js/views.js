@@ -175,7 +175,9 @@ function memOverview(d){
     <div class="meta" style="margin-top:14px">Files: ${reveal("state.db","state.db")} · ${reveal("MEMORY.md","MEMORY.md")} · ${reveal("SOUL.md","SOUL.md")} · ${reveal("skills","skills/")}</div>`;
 }
 function memSemantic(d){
-  let h = `<div class="meta" style="margin-bottom:12px">Durable facts distilled from what you tell Tini —
+  let h = `<div class="meta" style="margin-bottom:8px">backend: <span class="srcpill">${esc(d.facts_source || "sqlite")}</span></div>`;
+  if (d.facts_error) h += `<div class="card empty">${esc(d.facts_error)}</div>`;
+  h += `<div class="meta" style="margin-bottom:12px">Durable facts distilled from what you tell Tini —
     the smallest, most-reused store. Edit or forget any of them; changes are live next turn.</div>`;
   h += `<div class="card" style="padding:4px 8px"><table><tr><th>subject</th><th>fact</th><th>source</th><th></th></tr>${
     d.facts.map(f => `<tr id="fact-${f.id}">
@@ -336,6 +338,70 @@ async function saveConnection(key, force){
     await refresh();
   }
 }
+async function connectGmail(){
+  const field = document.getElementById("connection-gmail-GOOGLE_GMAIL_CREDENTIALS_FILE");
+  const msg = document.getElementById("connection-msg-gmail");
+  if (msg) msg.textContent = "Opening Google consent…";
+  const r = await postJSON("/api/crm/gmail/connect", {
+    credential_file: field ? field.value : "",
+  });
+  if (!r.ok) {
+    if (msg) msg.textContent = r.error || "Gmail connection failed";
+    return;
+  }
+  if (msg) msg.textContent = r.email ? `Connected as ${r.email}` : "Gmail connected";
+  closeConnectionModal();
+  await refresh();
+}
+async function disconnectGmail(){
+  if (!confirm("Disconnect Gmail and remove the cached OAuth token?")) return;
+  const msg = document.getElementById("connection-msg-gmail");
+  if (msg) msg.textContent = "Disconnecting…";
+  const r = await postJSON("/api/crm/gmail/disconnect", {});
+  if (!r.ok) { if (msg) msg.textContent = r.error || "Gmail disconnect failed"; return; }
+  closeConnectionModal();
+  await refresh();
+}
+async function connectYouTube(){
+  const field = document.getElementById("connection-youtube-YOUTUBE_CREDENTIALS_FILE");
+  const msg = document.getElementById("connection-msg-youtube");
+  const popup = window.open("about:blank", "youtube-oauth");
+  if (msg) msg.textContent = "Preparing Google consent…";
+  const r = await postJSON("/api/connections/youtube/connect", {
+    credential_file: field ? field.value : "",
+  });
+  if (!r.ok) {
+    popup?.close();
+    if (msg) msg.textContent = r.error || "YouTube connection failed";
+    return;
+  }
+  if (popup) popup.location = r.auth_url;
+  else window.open(r.auth_url, "youtube-oauth", "noopener,noreferrer");
+  if (msg) msg.textContent = "Complete Google consent in the opened browser tab…";
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    const status = await (await fetch(`/api/connections/youtube/status?session=${encodeURIComponent(r.session_id)}`)).json();
+    if (status.status === "connected") {
+      if (msg) msg.textContent = "YouTube connected";
+      await refresh();
+      return;
+    }
+    if (status.status === "error" || status.status === "not_found") {
+      if (msg) msg.textContent = status.error || "YouTube connection failed";
+      return;
+    }
+  }
+  if (msg) msg.textContent = "YouTube connection timed out. Try Connect with Google again.";
+}
+async function disconnectYouTube(){
+  if (!confirm("Disconnect YouTube and remove the cached OAuth token?")) return;
+  const msg = document.getElementById("connection-msg-youtube");
+  if (msg) msg.textContent = "Disconnecting…";
+  const r = await postJSON("/api/connections/youtube/disconnect", {});
+  if (!r.ok) { if (msg) msg.textContent = r.error || "YouTube disconnect failed"; return; }
+  closeConnectionModal();
+  await refresh();
+}
 async function testConnection(key){
   const msg = document.getElementById(`connection-msg-${key}`);
   if (msg) msg.textContent = "testing…";
@@ -377,7 +443,7 @@ async function saveProvider(provider){
 }
 function stProvider(){ return (D.settings || {}).provider || "anthropic"; }
 
-const CONNECTION_GROUPS = ["Channels", "Productivity", "Memory", "Tools"];
+const CONNECTION_GROUPS = ["Channels", "Productivity", "CRM", "Memory", "Tools"];
 // "Memory", not "Storage". The registry already calls this group "Memory &
 // Storage"; the display map was dropping the half that says what these
 // actually are. Notion is the episodic store, Supabase the semantic one, and
@@ -387,6 +453,7 @@ const CONNECTION_GROUPS = ["Channels", "Productivity", "Memory", "Tools"];
 const CONNECTION_GROUP_MAP = {
   "Channels": "Channels",
   "Calendar & Productivity": "Productivity",
+  "CRM": "CRM",
   "Memory & Storage": "Memory",
   "Search & Observability": "Tools",
   "Analytics & Publishing": "Tools",
@@ -450,7 +517,10 @@ function openConnectionModal(key){
   markEditing();
   const display = connectionStatusDisplay(item.status);
   const status = item.status || {};
-  const fields = item.fields.map(field => connectionField(item.key, field)).join("");
+  const visibleFields = item.key === "youtube"
+    ? item.fields.filter(field => field.name === "YOUTUBE_CHANNEL_ID")
+    : item.fields;
+  const fields = visibleFields.map(field => connectionField(item.key, field)).join("");
   root.innerHTML = `<div class="connmodal-back" onclick="closeConnectionModal()" onkeydown="connectionModalKeydown(event)">
     <section class="connmodal" data-connection="${esc(item.key)}" role="dialog" aria-modal="true" aria-labelledby="connection-modal-title" onclick="event.stopPropagation()">
       <header class="connmodal-head">
@@ -466,12 +536,19 @@ function openConnectionModal(key){
         <span id="connection-modal-status-detail">${esc(status.message || "")}</span>
         <span id="connection-modal-checked">${status.checked_at?`Last checked ${esc(status.checked_at)}`:""}</span>
       </div>
+      ${key === "gmail" || key === "youtube" ? `<div class="connsetup">
+        ${key === "gmail" ? `<div><b>Connect once with Google</b><div class="conn-field-help">Tini uses a Desktop OAuth client, stores the read-only Gmail token locally, and never sends the token to the browser.</div></div>` : `<div><b>Connect once with Google</b><div class="conn-field-help">Tini reuses <code>.tini/credentials.json</code>, stores and refreshes the token automatically. Channel ID can stay empty to use the channel of the connected account.</div></div>`}
+      </div>` : ""}
       ${(item.install_command || item.setup_url) ? `<div class="connsetup">
         ${item.install_command?`<code>${esc(item.install_command)}</code>`:""}
         ${item.setup_url?`<a href="${esc(item.setup_url)}" target="_blank" rel="noopener noreferrer">Setup guide ↗</a>`:""}
       </div>` : ""}
       <div class="connection-fields">${fields}</div>
       <footer class="connmodal-actions">
+        ${key === "gmail" ? `<button class="save" onclick="connectGmail()">Connect Gmail</button>` : ""}
+        ${key === "gmail" && status.state === "connected" ? `<button class="save ghost" onclick="disconnectGmail()">Disconnect</button>` : ""}
+        ${key === "youtube" ? `<button class="save" onclick="connectYouTube()">Connect with Google</button>` : ""}
+        ${key === "youtube" && status.state === "connected" ? `<button class="save ghost" onclick="disconnectYouTube()">Disconnect</button>` : ""}
         <button class="save" onclick="saveConnection('${esc(item.key)}')">Save</button>
         <button class="save ghost" onclick="testConnection('${esc(item.key)}')">Test connection</button>
         <span class="connmodal-message" id="connection-msg-${esc(item.key)}" aria-live="polite"></span>
@@ -501,6 +578,28 @@ let socialLeadsData = [];
 let socialChannelFilter = "all";
 let socialIntentFilter = "all";
 let socialScannerLoading = false;
+function relativeTime(value) {
+  if (!value) return "Chưa cập nhật";
+  const parsed = new Date(String(value).replace(" ", "T"));
+  if (Number.isNaN(parsed.getTime())) return value;
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 1000));
+  if (elapsedSeconds < 60) return "vừa xong";
+  const minutes = Math.floor(elapsedSeconds / 60);
+  if (minutes < 60) return `${minutes} phút trước`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} giờ trước`;
+  return `${Math.floor(hours / 24)} ngày trước`;
+}
+function socialChannelIcon(channelId) {
+  const icons = {
+    facebook: "users",
+    linkedin: "briefcase-business",
+    threads: "at-sign",
+    google_maps: "map-pin",
+    tiktok: "music-2",
+  };
+  return icon(icons[channelId] || "message-circle", channelId || "social channel");
+}
 
 async function loadSocialScannerData() {
   if (socialScannerLoading) return;
@@ -529,7 +628,7 @@ async function loadSocialScannerData() {
 async function triggerSocialScan(channelId, btnEl) {
   if (btnEl) {
     btnEl.disabled = true;
-    btnEl.innerHTML = `⚡ Quét...`;
+    btnEl.innerHTML = `${icon("scan-line")} Quét...`;
   }
   try {
     const res = await fetch("/api/social-leads/scan-now", {
@@ -539,19 +638,108 @@ async function triggerSocialScan(channelId, btnEl) {
     });
     const result = await res.json();
     if (result.status === "success") {
-      alert(`✅ Quét thành công! Tìm thấy ${result.leads_found} lead mới cho kênh ${channelId.toUpperCase()}`);
+      alert(`Quét thành công! Tìm thấy ${result.leads_found} lead mới cho kênh ${channelId.toUpperCase()}`);
+      await loadSocialScannerData();
+    } else if (result.status === "partial") {
+      alert(`Quét một phần: ${result.leads_found} lead đã xác minh. ${result.error || "Một số nguồn không đọc được."}`);
       await loadSocialScannerData();
     } else {
-      alert("❌ Có lỗi xảy ra: " + (result.error || "Không thể quét"));
+      alert("Có lỗi xảy ra: " + (result.error || "Không thể quét"));
     }
   } catch(e) {
-    alert("❌ Lỗi kết nối server: " + e);
+    alert("Lỗi kết nối server: " + e);
   } finally {
     if (btnEl) {
       btnEl.disabled = false;
-      btnEl.innerHTML = `⚡ Quét ngay`;
+      btnEl.innerHTML = `${icon("scan-line")} Quét ngay`;
     }
   }
+}
+
+let facebookPageData = {channel: null, leads: [], loading: false};
+
+async function loadFacebookPageData() {
+  try {
+    const [channelsResponse, leadsResponse] = await Promise.all([
+      fetch("/api/social-leads/channels"),
+      fetch("/api/social-leads/leads?channel_id=facebook"),
+    ]);
+    const channels = await channelsResponse.json();
+    const leads = await leadsResponse.json();
+    facebookPageData.channel = (channels.channels || []).find(channel => channel.id === "facebook") || null;
+    facebookPageData.leads = leads.leads || [];
+    const container = document.getElementById("facebook-page-container");
+    if (container) container.innerHTML = renderFacebookPageHTML();
+  } catch (error) {
+    console.error("Failed to load Facebook Group page:", error);
+  }
+}
+
+async function saveFacebookGroupConfig(scanAfterSave) {
+  const source = document.getElementById("facebook-group-url")?.value.trim();
+  const keywords = document.getElementById("facebook-keywords")?.value
+    .split(",").map(value => value.trim()).filter(Boolean) || [];
+  if (!source) return alert("Hãy nhập URL Facebook Group");
+  try {
+    const response = await fetch("/api/social-leads/config", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({channel_id: "facebook", keywords, sources: [source]}),
+    });
+    const data = await response.json();
+    if (!data.ok) throw new Error(data.error || "Không thể lưu cấu hình");
+    if (scanAfterSave) await triggerFacebookGroupScan();
+    else alert("Đã lưu cấu hình Facebook Group");
+  } catch (error) {
+    alert(error.message || "Không thể lưu cấu hình Facebook Group");
+  }
+}
+
+async function triggerFacebookGroupScan() {
+  const result = await (await fetch("/api/social-leads/scan-now", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({channel_id: "facebook"}),
+  })).json();
+  if (result.status !== "success" && result.status !== "partial") {
+    alert(result.error || "Facebook Group scan failed");
+    return;
+  }
+  alert(`${result.status === "partial" ? "Quét một phần" : "Quét thành công"}: ${result.leads_found} comment mới`);
+  await loadFacebookPageData();
+}
+
+function renderFacebookPageHTML() {
+  const channel = facebookPageData.channel || {};
+  let sources = [];
+  try { sources = JSON.parse(channel.target_sources || "[]"); } catch (error) { sources = []; }
+  let keywords = [];
+  try { keywords = JSON.parse(channel.target_keywords || "[]"); } catch (error) { keywords = []; }
+  const rows = facebookPageData.leads.map(lead => `
+    <tr>
+      <td><b>${esc(lead.author_name || "Không rõ")}</b><br><span class="meta">${lead.source_verified ? "Nguồn đã xác minh" : "Chưa xác minh"}</span></td>
+      <td style="max-width:420px;white-space:normal">${esc(lead.content_snippet || "")}</td>
+      <td class="meta">${esc(lead.posted_at || lead.scanned_at || "")}</td>
+      <td>${lead.post_url ? `<a class="subtab" href="${esc(lead.post_url)}" target="_blank" rel="noopener">Mở nguồn ↗</a>` : "Không có URL"}</td>
+    </tr>`).join("");
+  return `<div class="card">
+    <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
+      <div><h2 style="margin:0">Facebook Group</h2><div class="meta">Browser session + Playwright · chỉ lấy comment nhìn thấy từ tài khoản đã đăng nhập</div></div>
+      <span class="pill-grey">${channel.status || "Chưa kiểm tra session"}</span>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(260px,2fr) minmax(180px,1fr);gap:12px;margin-top:16px">
+      <label class="fld">URL Facebook Group<input id="facebook-group-url" value="${esc(sources[0] || "")}" placeholder="https://www.facebook.com/groups/..." /></label>
+      <label class="fld">Từ khóa<textarea id="facebook-keywords" rows="2" placeholder="cần mua, báo giá, CRM">${esc(keywords.join(", "))}</textarea></label>
+    </div>
+    <div class="meta" style="margin-top:10px">Comment thiếu ID thật hoặc URL nguồn sẽ bị bỏ qua. Không dùng dữ liệu mẫu.</div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+      <button class="save ghost" onclick="saveFacebookGroupConfig(false)">Lưu cấu hình</button>
+      <button class="save" onclick="saveFacebookGroupConfig(true)">${icon("scan-line")} Lưu & Quét Group</button>
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3>Comments đã xác minh</h3>
+    ${rows ? `<div class="scrolly"><table><thead><tr><th>Người viết</th><th>Nội dung</th><th>Thời gian</th><th>Nguồn</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">Chưa có comment xác minh.</div>`}
+  </div>`;
 }
 
 function filterSocialChannel(ch) {
@@ -581,7 +769,7 @@ function renderSocialScannerHTML() {
     const visibleSegs = segs.slice(0, maxVisible);
     const overflowCount = segs.length - maxVisible;
     
-    const tagsHtml = visibleSegs.map(s => `<span class="social-tag-chip">📁 ${esc(s.name)}</span>`).join("") +
+    const tagsHtml = visibleSegs.map(s => `<span class="social-tag-chip">${icon("folder")} ${esc(s.name)}</span>`).join("") +
       (overflowCount > 0 ? `<span class="social-tag-more">+${overflowCount}</span>` : "");
 
     // Activity distribution bars (24 hours)
@@ -596,7 +784,7 @@ function renderSocialScannerHTML() {
       <div class="social-card">
         <div class="social-card-head">
           <div class="social-brand-info">
-            <div class="social-icon-box">${ch.icon || '📱'}</div>
+            <div class="social-icon-box">${socialChannelIcon(ch.id)}</div>
             <div class="social-title-area">
               <h3>${esc(ch.name)}</h3>
             </div>
@@ -610,7 +798,7 @@ function renderSocialScannerHTML() {
           <div>
             <div class="social-metric-big">
               ${formatNum(ch.total_leads)}
-              <span class="social-growth-badge">📈 +${ch.growth_7d_percent}%</span>
+              <span class="social-growth-badge">${icon("trending-up")} +${ch.growth_7d_percent}%</span>
             </div>
             <div class="social-sub-metric">tổng lead · +${formatNum(ch.leads_added_7d)} trong 7 ngày qua</div>
           </div>
@@ -624,12 +812,12 @@ function renderSocialScannerHTML() {
         <div class="social-tags-wrap">${tagsHtml}</div>
 
         <div class="social-card-actions">
-          <button class="btn-scan-primary" onclick="triggerSocialScan('${ch.id}', this)">⚡ Quét ngay</button>
+          <button class="btn-scan-primary" onclick="triggerSocialScan('${ch.id}', this)">${icon("scan-line")} Quét ngay</button>
           <button class="btn-scan-secondary" onclick="openChannelConfigModal('${ch.id}')">⚙️ Cấu hình</button>
         </div>
 
         <div class="social-card-footer">
-          <span>Cập nhật: ${esc(ch.last_scanned_at || '')}</span>
+          <span>Cập nhật: ${esc(relativeTime(ch.last_scanned_at))}</span>
         </div>
 
       </div>
@@ -642,70 +830,10 @@ function renderSocialScannerHTML() {
     filteredLeads = filteredLeads.filter(l => (l.intent_level || "").toUpperCase() === socialIntentFilter.toUpperCase());
   }
 
-  const leadRows = filteredLeads.map(l => {
-    const badgeClass = l.intent_level === "HIGH" ? "intent-high" : l.intent_level === "MEDIUM" ? "intent-medium" : "intent-low";
-    const chIcon = l.channel_id === "facebook" ? "👥 FB" : l.channel_id === "threads" ? "# Threads" : "🎵 TikTok";
-    return `
-      <tr>
-        <td><b>${chIcon}</b></td>
-        <td><b>${esc(l.author_name)}</b></td>
-        <td>
-          ${l.phone_number ? `<span style="color:var(--good);font-weight:600">📞 ${esc(l.phone_number)}</span><br>` : ""}
-          ${l.email ? `<span style="color:var(--accent)">✉️ ${esc(l.email)}</span>` : '<span class="meta">Chưa có SĐT/Email</span>'}
-        </td>
-        <td style="max-width:320px;white-space:normal;font-size:12.5px">${esc(l.content_snippet)}</td>
-        <td><span class="intent-badge ${badgeClass}">${l.intent_level || 'MEDIUM'} (${l.intent_score}pt)</span></td>
-        <td class="meta">${esc((l.posted_at || '').slice(0, 16))}</td>
-        <td>
-          <a class="subtab" style="padding:2px 8px;font-size:11px" href="${esc(l.author_profile_url || '#')}" target="_blank">Xem Profile ↗</a>
-        </td>
-      </tr>
-    `;
-  }).join("");
-
-  const leadsTable = filteredLeads.length ? `
-    <div class="scrolly" style="margin-top:12px">
-      <table>
-        <thead>
-          <tr>
-            <th>Kênh</th>
-            <th>Tên tác giả</th>
-            <th>Liên hệ (SĐT / Email)</th>
-            <th>Nội dung câu hỏi / bình luận</th>
-            <th>Ý định mua (Intent)</th>
-            <th>Thời gian</th>
-            <th>Thao tác</th>
-          </tr>
-        </thead>
-        <tbody>${leadRows}</tbody>
-      </table>
-    </div>
-  ` : `<div class="card empty">Chưa có lead nào khớp với bộ lọc. Hãy bấm "⚡ Quét ngay" trên card kênh!</div>`;
+  
 
   return `
     <div class="social-card-grid">${cardsHtml}</div>
-
-    <div style="margin-top:32px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <h2 style="margin:0">Tệp Lead Thu Thập Được (Scanned Lead Pipeline)</h2>
-        <div style="display:flex;gap:8px">
-          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='all'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('all')">Tất cả kênh</button>
-          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='facebook'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('facebook')">Facebook</button>
-          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='threads'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('threads')">Threads</button>
-          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='tiktok'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('tiktok')">TikTok</button>
-        </div>
-      </div>
-
-      <div style="display:flex;gap:8px;margin-bottom:12px;align-items:center">
-        <span class="meta">Lọc theo Intent:</span>
-        <button class="pill-grey" style="cursor:pointer;${socialIntentFilter==='all'?'font-weight:700':''}" onclick="filterSocialIntent('all')">Tất cả</button>
-        <button class="pill-green" style="cursor:pointer;${socialIntentFilter==='HIGH'?'border:2px solid var(--good)':''}" onclick="filterSocialIntent('HIGH')">High Intent 🔥</button>
-        <button class="intent-medium" style="cursor:pointer;${socialIntentFilter==='MEDIUM'?'border:2px solid var(--accent)':''}" onclick="filterSocialIntent('MEDIUM')">Medium Intent</button>
-        <button class="intent-low" style="cursor:pointer;${socialIntentFilter==='LOW'?'border:2px solid var(--ink3)':''}" onclick="filterSocialIntent('LOW')">Low Intent</button>
-      </div>
-
-      ${leadsTable}
-    </div>
   `;
 }
 
@@ -715,6 +843,79 @@ let crmSearchQuery = "";
 let crmStatusFilter = "all";
 let crmChannelFilter = "all";
 let crmActivePopover = null;
+let crmDynamicSegments = [];
+let crmActiveDynamicSegment = "";
+
+function loadCrmDynamicSegments() {
+  if (crmDynamicSegments.length) return;
+  try { crmDynamicSegments = JSON.parse(localStorage.getItem("tini-crm-dynamic-segments") || "[]"); } catch (error) { crmDynamicSegments = []; }
+}
+
+function saveCrmDynamicSegments() {
+  localStorage.setItem("tini-crm-dynamic-segments", JSON.stringify(crmDynamicSegments));
+}
+
+function createCrmDynamicSegment() {
+  loadCrmDynamicSegments();
+  const root = document.getElementById("crm-dynamic-segment-modal");
+  if (root) root.remove();
+  const channels = [...new Set(crmLeadsList.map(lead => lead.channel_id).filter(Boolean))];
+  const channelOptions = channels.map(channel => `<option value="${esc(channel)}">${esc(channel)}</option>`).join("");
+  const modal = document.createElement("div");
+  modal.id = "crm-dynamic-segment-modal";
+  modal.innerHTML = `<div class="crm-modal-back" onclick="if(event.target===this)this.parentElement.remove()"><section class="crm-modal dynamic-segment-modal" onclick="event.stopPropagation()"><div class="crm-modal-header"><div><h3>Tạo nhóm Lead động</h3><div class="meta">Các điều kiện được kết hợp bằng AND.</div></div><button class="crm-modal-close" onclick="this.closest('#crm-dynamic-segment-modal').remove()">×</button></div><label class="fld">Tên nhóm<input id="dynamic-segment-name" placeholder="YouTube intent cao"></label><div id="dynamic-segment-conditions" class="dynamic-segment-conditions"></div><button class="save ghost" type="button" onclick="addCrmSegmentCondition()">+ Thêm điều kiện</button><div class="connmodal-actions"><button class="save ghost" onclick="this.closest('#crm-dynamic-segment-modal').remove()">Hủy</button><button class="save" onclick="saveCrmDynamicSegment()">Tạo nhóm</button></div></section></div>`;
+  document.body.appendChild(modal);
+  window._dynamicSegmentChannels = channelOptions || '<option value="">Chưa có nguồn</option>';
+  addCrmSegmentCondition("source", channels[0] || "");
+  addCrmSegmentCondition("intent", "80");
+  addCrmSegmentCondition("video", "");
+}
+
+function addCrmSegmentCondition(kind = "source", value = "") {
+  const container = document.getElementById("dynamic-segment-conditions");
+  if (!container) return;
+  const id = `dynamic-condition-${Date.now()}-${Math.random().toString(16).slice(2, 5)}`;
+  const field = kind === "source" ? `<select data-condition-field><option value="source">Nguồn</option><option value="intent">Chỉ số Intent >=</option><option value="video">Đã xem Video</option></select><select data-condition-value>${window._dynamicSegmentChannels || ""}</select>`
+    : kind === "intent" ? `<select data-condition-field><option value="source">Nguồn</option><option value="intent" selected>Chỉ số Intent >=</option><option value="video">Đã xem Video</option></select><input data-condition-value type="number" min="0" max="100" value="${esc(value || "80")}" placeholder="80">`
+    : `<select data-condition-field><option value="source">Nguồn</option><option value="intent">Chỉ số Intent >=</option><option value="video" selected>Đã xem Video</option></select><input data-condition-value value="${esc(value)}" placeholder="Video A hoặc video ID">`;
+  const row = document.createElement("div");
+  row.className = "dynamic-segment-condition";
+  row.id = id;
+  row.innerHTML = `${field}<button type="button" class="dynamic-condition-remove" onclick="document.getElementById('${id}').remove()" aria-label="Remove condition">×</button>`;
+  container.appendChild(row);
+  const selector = row.querySelector("[data-condition-field]");
+  selector.addEventListener("change", () => { const next = selector.value; row.remove(); addCrmSegmentCondition(next); });
+  const valueInput = row.querySelector("[data-condition-value]");
+  if (valueInput && kind === "source") valueInput.value = value;
+}
+
+function saveCrmDynamicSegment() {
+  const name = (document.getElementById("dynamic-segment-name")?.value || "").trim();
+  const conditions = [...document.querySelectorAll("#dynamic-segment-conditions .dynamic-segment-condition")].map(row => ({field: row.querySelector("[data-condition-field]")?.value, value: row.querySelector("[data-condition-value]")?.value || ""})).filter(condition => condition.field && condition.value !== "");
+  if (!name || !conditions.length) { alert("Nhập tên nhóm và ít nhất một điều kiện."); return; }
+  loadCrmDynamicSegments();
+  const segment = {id: `dynamic-${Date.now()}`, name, conditions};
+  crmDynamicSegments.push(segment); crmActiveDynamicSegment = segment.id; saveCrmDynamicSegments();
+  document.getElementById("crm-dynamic-segment-modal")?.remove();
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
+function selectCrmDynamicSegment(id) {
+  crmActiveDynamicSegment = id;
+  crmActivePopover = null;
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
+function matchesCrmDynamicSegment(lead, segment) {
+  return segment.conditions.every(condition => {
+    if (condition.field === "source") return String(lead.channel_id || lead.source || "").toLowerCase() === condition.value.toLowerCase();
+    if (condition.field === "intent") return Number(lead.intent_score || 0) >= Number(condition.value);
+    const needle = condition.value.toLowerCase();
+    return [lead.video_title, lead.video_id, lead.watched_video, lead.content_snippet].some(value => String(value || "").toLowerCase().includes(needle));
+  });
+}
 
 function toggleCrmPopover(name, event) {
   if (event) event.stopPropagation();
@@ -763,6 +964,9 @@ async function loadCrmLeadsData() {
 
     const container = document.getElementById("crm-leads-container");
     if (container) container.innerHTML = renderCrmLeadsHTML();
+
+    const overview = document.getElementById("crm-overview-container");
+    if (overview) overview.innerHTML = renderCrmOverviewHTML();
   } catch(e) {
     console.error("Failed to load CRM leads data:", e);
   }
@@ -779,38 +983,57 @@ async function changeLeadStatus(leadId, newStatus) {
     if (lead) lead.status = newStatus;
     loadCrmLeadsData();
   } catch(e) {
-    alert("❌ Lỗi khi cập nhật trạng thái: " + e);
+    alert("Lỗi khi cập nhật trạng thái: " + e);
   }
 }
 
-function exportCrmLeadsToCSV() {
-  const headers = ["STT", "Tên khách hàng", "Kênh", "Lý do AI", "SĐT", "Email", "Trạng thái", "Tệp khách hàng"];
-  const rows = crmLeadsList.map((l, i) => [
-    i + 1,
-    `"${l.author_name || ''}"`,
-    `"${l.channel_id || ''}"`,
-    `"${(l.ai_reason || l.content_snippet || '').replace(/"/g, '""')}"`,
-    `"${l.phone_number || ''}"`,
-    `"${l.email || ''}"`,
-    `"${l.status || 'NEW'}"`,
-    `"${l.segment_name || ''}"`
-  ]);
+function filteredCrmLeads() {
+  loadCrmDynamicSegments();
+  let filtered = crmLeadsList;
+  if (crmSearchQuery) {
+    const q = crmSearchQuery.toLowerCase();
+    filtered = filtered.filter(l =>
+      (l.author_name || "").toLowerCase().includes(q) ||
+      (l.phone_number || "").toLowerCase().includes(q) ||
+      (l.email || "").toLowerCase().includes(q) ||
+      (l.ai_reason || l.content_snippet || "").toLowerCase().includes(q)
+    );
+  }
+  if (crmStatusFilter !== "all") filtered = filtered.filter(l => l.status === crmStatusFilter);
+  if (crmChannelFilter !== "all") filtered = filtered.filter(l => l.channel_id === crmChannelFilter);
+  const dynamic = crmDynamicSegments.find(segment => segment.id === crmActiveDynamicSegment);
+  if (dynamic) filtered = filtered.filter(lead => matchesCrmDynamicSegment(lead, dynamic));
+  return filtered;
+}
 
-  const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
-  const encodedUri = encodeURI(csvContent);
-  const link = document.createElement("a");
-  link.setAttribute("href", encodedUri);
-  link.setAttribute("download", `CRM_Leads_Export_${new Date().toISOString().slice(0, 10)}.csv`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+
+async function exportCrmLeadsToDrive() {
+  const popup = window.open("about:blank", "_blank");
+  try {
+    const response = await fetch("/api/crm/leads/export/drive", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leads: filteredCrmLeads() }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.drive_url) {
+      popup?.close();
+      alert(data.error || "Không thể lưu file lên Google Drive");
+      return;
+    }
+    if (popup) popup.location = data.drive_url;
+    else window.open(data.drive_url, "_blank", "noopener,noreferrer");
+  } catch (error) {
+    popup?.close();
+    alert("Không thể kết nối Google Drive. Bạn vẫn có thể dùng Xuất Excel để tải file local.");
+  }
 }
 
 function openChannelConfigModal(channelId) {
   const channel = (socialChannelsData || []).find(c => c.id === channelId) || {
     id: channelId,
     name: channelId.toUpperCase(),
-    icon: '📱',
+    icon: '',
     target_keywords: '["cần mua", "báo giá", "tư vấn", "CRM", "lead scanner", "chatbot"]',
     target_sources: '["https://www.facebook.com/groups/congdongstartup"]'
   };
@@ -831,6 +1054,10 @@ function openChannelConfigModal(channelId) {
   } catch(e) {
     srcsStr = "https://www.facebook.com/groups/congdongstartup";
   }
+  const isLinkedIn = channelId === "linkedin";
+  const isTikTok = channelId === "tiktok";
+  const isKeywordSearch = isLinkedIn || isTikTok;
+  if (isLinkedIn && !srcsStr.startsWith("https://www.linkedin.com/")) srcsStr = "";
 
   let modalEl = document.getElementById("social-channel-config-modal");
   if (!modalEl) {
@@ -844,41 +1071,41 @@ function openChannelConfigModal(channelId) {
       <div class="crm-modal" style="width:min(580px, 94vw)">
         <div class="crm-modal-header">
           <div class="crm-modal-title">
-            <div style="font-size:24px">${channel.icon || '📱'}</div>
+            <div style="font-size:24px">${socialChannelIcon(channel.id)}</div>
             <div>
               <h3>Cấu hình tiêu chí tìm kiếm: ${esc(channel.name)}</h3>
               <div style="font-size:12px;color:var(--ink3)">Thiết lập từ khoá & nguồn quét bài đăng/bình luận</div>
             </div>
           </div>
-          <button class="crm-modal-close" onclick="closeChannelConfigModal()">✕</button>
+          <button class="crm-modal-close" onclick="closeChannelConfigModal()">${icon("x")}</button>
         </div>
 
         <div style="display:flex;flex-direction:column;gap:14px">
           <div>
             <label style="font-size:12.5px;font-weight:600;color:var(--ink);display:block;margin-bottom:6px">
-              🔍 Từ khoá lọc bài viết & comment (Keywords):
+              ${icon("search")} Từ khoá lọc bài viết & comment (Keywords):
             </label>
             <textarea id="cfg-keywords" class="fld" style="width:100%;height:80px;border-radius:10px;padding:10px;font-size:13px;line-height:1.4" placeholder="Nhập các từ khoá cách nhau bởi dấu phẩy, ví dụ: cần mua, báo giá, phần mềm CRM, chatbot...">${esc(kwsStr)}</textarea>
-            <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">💡 Hệ thống sẽ lọc bài viết/comment chứa ít nhất một trong các từ khoá này.</div>
+            <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">${icon("lightbulb")} Hệ thống sẽ lọc bài viết/comment chứa ít nhất một trong các từ khoá này.</div>
           </div>
 
-          <div>
+          ${isKeywordSearch ? "" : `<div>
             <label style="font-size:12.5px;font-weight:600;color:var(--ink);display:block;margin-bottom:6px">
-              🎯 Nguồn quét mục tiêu (Group URLs, Pages, Hashtags):
+              ${icon("target")} ${isTikTok ? "URL video TikTok công khai:" : "Nguồn quét mục tiêu (Group URLs, Pages, Hashtags):"}
             </label>
-            <textarea id="cfg-sources" class="fld" style="width:100%;height:90px;border-radius:10px;padding:10px;font-size:13px;font-family:var(--mono);line-height:1.4" placeholder="Nhập các đường link nhóm hoặc trang Facebook (mỗi link một dòng)...">${esc(srcsStr)}</textarea>
-            <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">🌐 Crawlee & Playwright sẽ truy cập các nhóm/trang này để thu thập bài viết mới.</div>
-          </div>
+            <textarea id="cfg-sources" class="fld" style="width:100%;height:90px;border-radius:10px;padding:10px;font-size:13px;font-family:var(--mono);line-height:1.4" placeholder="${isTikTok ? "https://www.tiktok.com/@user/video/... (mỗi URL một dòng)" : "Nhập các đường link nhóm hoặc trang Facebook (mỗi link một dòng)..."}">${esc(srcsStr)}</textarea>
+            <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">${icon("globe")} ${isTikTok ? "Chỉ lưu video có metadata công khai và canonical URL khớp video thật; không tạo kết quả từ keyword nếu không có nguồn." : "Crawlee & Playwright sẽ truy cập các nhóm/trang này để thu thập bài viết mới."}</div>
+          </div>`}
 
           <div style="background:var(--accent-soft);color:var(--accent);padding:12px;border-radius:10px;font-size:12.5px;line-height:1.45">
-            ⚡ Khi bấm <b>"Lưu & Quét ngay"</b>, worker sẽ chạy Playwright quét các nguồn trên theo danh sách từ khoá bạn đã thiết lập và tự động phân loại <b>Software Leads</b> vào database.
+            ${icon("zap")} Khi bấm <b>"Lưu & Quét ngay"</b>, ${isLinkedIn ? "connector LinkedIn sẽ tìm hồ sơ theo từ khoá và chỉ lưu kết quả có URL LinkedIn thật." : isTikTok ? "TikTok Research API sẽ tìm video theo từ khoá; dữ liệu có thể trễ vì là dữ liệu lưu trữ." : "worker sẽ chạy Playwright quét các nguồn trên theo danh sách từ khoá bạn đã thiết lập và tự động phân loại <b>Software Leads</b> vào database."}
           </div>
         </div>
 
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px;padding-top:12px;border-top:1px solid var(--line)">
           <button class="save" style="background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 16px" onclick="closeChannelConfigModal()">Hủy</button>
-          <button class="save" style="background:var(--panel);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 16px" onclick="saveChannelConfig('${channel.id}', false)">💾 Lưu cấu hình</button>
-          <button class="btn-scan-primary" style="border-radius:8px;padding:8px 18px" onclick="saveChannelConfig('${channel.id}', true)">⚡ Lưu & Quét ngay</button>
+          <button class="save" style="background:var(--panel);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 16px" onclick="saveChannelConfig('${channel.id}', false)">${icon("save")} Lưu cấu hình</button>
+          <button class="btn-scan-primary" style="border-radius:8px;padding:8px 18px" onclick="saveChannelConfig('${channel.id}', true)">${icon("zap")} Lưu & Quét ngay</button>
         </div>
       </div>
     </div>
@@ -893,10 +1120,10 @@ function closeChannelConfigModal() {
 async function saveChannelConfig(channelId, triggerScanAfter) {
   const kwEl = document.getElementById("cfg-keywords");
   const srcEl = document.getElementById("cfg-sources");
-  if (!kwEl || !srcEl) return;
+  if (!kwEl) return;
 
   const rawKws = kwEl.value.split(",").map(s => s.trim()).filter(Boolean);
-  const rawSrcs = srcEl.value.split("\n").map(s => s.trim()).filter(Boolean);
+  const rawSrcs = srcEl ? srcEl.value.split("\n").map(s => s.trim()).filter(Boolean) : [];
 
   try {
     const res = await fetch("/api/social-leads/config", {
@@ -919,13 +1146,13 @@ async function saveChannelConfig(channelId, triggerScanAfter) {
       if (triggerScanAfter) {
         triggerSocialScan(channelId, null);
       } else {
-        alert("✅ Đã lưu cấu hình tìm kiếm cho kênh " + channelId);
+        alert("Đã lưu cấu hình tìm kiếm cho kênh " + channelId);
       }
     } else {
-      alert("❌ Lỗi khi lưu cấu hình: " + (data.error || "Unknown"));
+      alert("Lỗi khi lưu cấu hình: " + (data.error || "Unknown"));
     }
   } catch(e) {
-    alert("❌ Lỗi kết nối server: " + e);
+    alert("Lỗi kết nối server: " + e);
   }
 }
 
@@ -959,11 +1186,11 @@ function openLeadDetailModal(leadId) {
     document.body.appendChild(modalEl);
   }
 
-  let chIcon = "👥 Facebook";
-  if (lead.channel_id === "linkedin") { chIcon = "💼 LinkedIn"; }
-  else if (lead.channel_id === "threads") { chIcon = "# Threads"; }
-  else if (lead.channel_id === "google_maps") { chIcon = "📍 Google Maps"; }
-  else if (lead.channel_id === "tiktok") { chIcon = "🎵 TikTok"; }
+  let chIcon = `${socialChannelIcon("facebook")} Facebook`;
+  if (lead.channel_id === "linkedin") { chIcon = `${socialChannelIcon("linkedin")} LinkedIn`; }
+  else if (lead.channel_id === "threads") { chIcon = `${socialChannelIcon("threads")} Threads`; }
+  else if (lead.channel_id === "google_maps") { chIcon = `${socialChannelIcon("google_maps")} Google Maps`; }
+  else if (lead.channel_id === "tiktok") { chIcon = `${socialChannelIcon("tiktok")} TikTok`; }
 
   const postUrl = getLeadPostUrl(lead);
   const intentLevel = lead.intent_level || "HIGH";
@@ -981,46 +1208,46 @@ function openLeadDetailModal(leadId) {
               <h3>${esc(lead.author_name)}</h3>
               <div style="display:flex;gap:6px;align-items:center;margin-top:2px">
                 <span class="channel-pill ${lead.channel_id}">${chIcon}</span>
-                <span class="intent-badge intent-${intentLevel.toLowerCase()}">🔥 ${intentLevel} (${intentScore}/100)</span>
+                <span class="intent-badge intent-${intentLevel.toLowerCase()}">${icon("flame")} ${intentLevel} (${intentScore}/100)</span>
               </div>
             </div>
           </div>
-          <button class="crm-modal-close" onclick="closeLeadDetailModal()">✕</button>
+            <button class="crm-modal-close" onclick="closeLeadDetailModal()">${icon("x")}</button>
         </div>
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;background:var(--bg);padding:12px;border-radius:10px;border:1px solid var(--line)">
           <div>
             <div style="font-size:11px;color:var(--ink3);margin-bottom:2px">SỐ ĐIỆN THOẠI</div>
             <div style="font-size:13.5px;font-weight:600;color:var(--ink)">
-              ${lead.phone_number ? `📞 ${esc(lead.phone_number)}` : '<span style="color:var(--ink3);font-weight:400">Chưa có SĐT</span>'}
+              ${lead.phone_number ? `${icon("phone")} ${esc(lead.phone_number)}` : '<span style="color:var(--ink3);font-weight:400">Chưa có SĐT</span>'}
             </div>
           </div>
           <div>
             <div style="font-size:11px;color:var(--ink3);margin-bottom:2px">EMAIL LIÊN HỆ</div>
             <div style="font-size:13.5px;font-weight:600;color:var(--accent)">
-              ${lead.email ? `✉️ ${esc(lead.email)}` : '<span style="color:var(--ink3);font-weight:400">Chưa có Email</span>'}
+              ${lead.email ? `${icon("mail")} ${esc(lead.email)}` : '<span style="color:var(--ink3);font-weight:400">Chưa có Email</span>'}
             </div>
           </div>
         </div>
 
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <a href="${postUrl}" target="_blank" rel="noopener" class="post-link-btn" style="flex:1;justify-content:center;padding:8px 14px;font-size:13px">
-            🔗 Mở bài đăng gốc trên ${lead.channel_id.toUpperCase()} ↗
+            ${icon("external-link")} Mở bài đăng gốc trên ${lead.channel_id.toUpperCase()}
           </a>
           <button class="save" style="background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 14px;font-size:12.5px" onclick="navigator.clipboard.writeText('${esc(postUrl)}');alert('Đã copy link bài đăng!')">
-            📋 Copy Link
+            ${icon("copy")} Copy Link
           </button>
         </div>
 
         <div>
-          <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">🤖 Phân tích AI Intent & Nhu cầu Lead:</div>
+          <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">${icon("bot")} Phân tích AI Intent & Nhu cầu Lead:</div>
           <div style="background:var(--accent-soft);color:var(--accent);padding:10px 12px;border-radius:8px;font-size:13px;font-weight:500;line-height:1.4">
             ${esc(lead.ai_reason || '✨ ' + lead.content_snippet)}
           </div>
         </div>
 
         <div>
-          <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">💬 Nội dung bài viết / bình luận thu được:</div>
+          <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">${icon("message-square")} Nội dung bài viết / bình luận thu được:</div>
           <div style="background:var(--bg);border:1px solid var(--line);padding:12px;border-radius:10px;font-size:13px;color:var(--ink2);white-space:pre-wrap;max-height:160px;overflow-y:auto;line-height:1.5">
             ${esc(lead.content_snippet)}
           </div>
@@ -1040,6 +1267,63 @@ function closeLeadDetailModal() {
   if (modalEl) modalEl.remove();
 }
 
+function openDeleteLeadModal(leadId) {
+  const lead = crmLeadsList.find(l => l.id === leadId);
+  if (!lead) return;
+
+  let modalEl = document.getElementById("crm-lead-delete-modal");
+  if (!modalEl) {
+    modalEl = document.createElement("div");
+    modalEl.id = "crm-lead-delete-modal";
+    document.body.appendChild(modalEl);
+  }
+
+  modalEl.innerHTML = `
+    <div class="crm-modal-back" role="presentation" onclick="if(event.target===this) closeDeleteLeadModal()">
+      <section class="crm-modal" role="alertdialog" aria-modal="true" aria-labelledby="crm-delete-lead-title" onclick="event.stopPropagation()" style="width:min(460px, 94vw)">
+        <div class="crm-modal-header">
+          <div class="crm-modal-title">
+            <div style="color:var(--bad);display:grid;place-items:center">${icon("alert-triangle")}</div>
+            <div>
+              <h3 id="crm-delete-lead-title">Xoá lead vĩnh viễn?</h3>
+              <div style="font-size:12px;color:var(--ink3)">Hành động này không thể hoàn tác.</div>
+            </div>
+          </div>
+          <button class="crm-modal-close" type="button" onclick="closeDeleteLeadModal()" title="Đóng">${icon("x")}</button>
+        </div>
+        <p style="margin:0;color:var(--ink2);font-size:13px;line-height:1.5">Lead <b style="color:var(--ink)">${esc(lead.author_name || `#${leadId}`)}</b> sẽ bị xoá khỏi dữ liệu CRM.</p>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button class="filter-pill" type="button" onclick="closeDeleteLeadModal()">Huỷ</button>
+          <button class="save" type="button" style="background:var(--bad)" onclick="deleteCrmLead(${leadId}, this)">OK, xoá vĩnh viễn</button>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function closeDeleteLeadModal() {
+  const modalEl = document.getElementById("crm-lead-delete-modal");
+  if (modalEl) modalEl.remove();
+}
+
+async function deleteCrmLead(leadId, button) {
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch("/api/crm/leads/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lead_id: leadId })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.ok) throw new Error(data.error || "Không thể xoá lead");
+    closeDeleteLeadModal();
+    await loadCrmLeadsData();
+  } catch (error) {
+    if (button) button.disabled = false;
+    alert(error.message || "Không thể xoá lead");
+  }
+}
+
 function renderCrmLeadsHTML() {
   const formatNum = (n) => String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
@@ -1047,51 +1331,32 @@ function renderCrmLeadsHTML() {
     <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(140px, 1fr));gap:16px;margin-bottom:24px">
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.total)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">📇 Tổng Lead</div>
+           <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("contact")} Tổng Lead</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.new)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">🆕 Vừa quét</div>
+         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("sparkles")} Vừa quét</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.contacted)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">📞 Đã liên hệ</div>
+           <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("phone")} Đã liên hệ</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size: 19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.responded)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">↩️ Phản hồi</div>
+         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("reply")} Phản hồi</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.won)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">🥇 Thành công</div>
+           <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("trophy")} Thành công</div>
       </div>
     </div>
   `;
 
   // Filter Lead List
-  let filtered = crmLeadsList;
-  if (crmSearchQuery) {
-    const q = crmSearchQuery.toLowerCase();
-    filtered = filtered.filter(l =>
-      (l.author_name || "").toLowerCase().includes(q) ||
-      (l.phone_number || "").toLowerCase().includes(q) ||
-      (l.email || "").toLowerCase().includes(q) ||
-      (l.ai_reason || l.content_snippet || "").toLowerCase().includes(q)
-    );
-  }
-  if (crmStatusFilter !== "all") {
-    filtered = filtered.filter(l => l.status === crmStatusFilter);
-  }
-  if (crmChannelFilter !== "all") {
-    filtered = filtered.filter(l => l.channel_id === crmChannelFilter);
-  }
+  const filtered = filteredCrmLeads();
 
   const tableRows = filtered.map((l, idx) => {
-    let chIcon = "👥";
-    if (l.channel_id === "linkedin") { chIcon = "💼 LinkedIn"; }
-    else if (l.channel_id === "threads") { chIcon = "# Threads"; }
-    else if (l.channel_id === "google_maps") { chIcon = "📍 Google Maps"; }
-    else if (l.channel_id === "tiktok") { chIcon = "🎵 TikTok"; }
+    const chIcon = socialChannelIcon(l.channel_id);
 
     const statusOptions = [
       ["NEW", "Vừa quét"],
@@ -1126,20 +1391,20 @@ function renderCrmLeadsHTML() {
         <td>
           <div style="display:flex;align-items:center;gap:6px; flex-wrap:wrap">
             
-            ${l.email ? `<span style="color:var(--accent);font-weight:500"> ${esc(l.email)}</span>` : ""} 
-            <button title="Gửi tin nhắn" onclick="alert('Gửi tin nhắn Zalo/SMS cho ${esc(l.author_name)}')" style="background:none;border:none;cursor:pointer;opacity:.6">💬</button><br>
-            ${l.phone_number ? `<span style="color:var(--ink);font-weight:600"> ${esc(l.phone_number)}</span>` : ""}
-            <button title="Copy contact" onclick="navigator.clipboard.writeText('${esc(l.phone_number||l.email)}')" style="background:none;border:none;cursor:pointer;opacity:.6">📋</button>
+            ${l.email ? `<span style="color:var(--accent);font-weight:500">${icon("mail")} ${esc(l.email)}</span>` : ""}
+            <button title="Gửi tin nhắn" onclick="alert('Gửi tin nhắn Zalo/SMS cho ${esc(l.author_name)}')" style="background:none;border:none;cursor:pointer;opacity:.6">${icon("message-circle")}</button><br>
+            ${l.phone_number ? `<span style="color:var(--ink);font-weight:600">${icon("phone")} ${esc(l.phone_number)}</span>` : ""}
+            <button title="Copy contact" onclick="navigator.clipboard.writeText('${esc(l.phone_number||l.email)}')" style="background:none;border:none;cursor:pointer;opacity:.6">${icon("copy")}</button>
             
           </div>
         </td>
         <td>${statusSelect}</td>
-        <td><span class="segment-tag-pill">${esc(l.segment_name || 'Social Leads')}</span></td>
+        <td><span class="intent-badge intent-${String(l.intent_level || 'MEDIUM').toLowerCase()}" title="Intent score">${esc(l.intent_level || 'MEDIUM')} · ${esc(String(l.intent_score ?? 0))}/100</span></td>
         <td>
           <div style="display:flex;gap:6px;align-items:center">
-            <button class="btn-detail-view" onclick="openLeadDetailModal(${l.id})" title="Xem chi tiết lead">👁️</button>
-            <button title="Sửa" onclick="alert('Chỉnh sửa lead #${l.id}')" style="background:none;border:none;cursor:pointer;color:var(--accent)">✏️</button>
-            <button title="Xoá" onclick="alert('Xoá lead #${l.id}')" style="background:none;border:none;cursor:pointer;color:var(--bad)">🗑️</button>
+            <button class="btn-detail-view" onclick="openLeadDetailModal(${l.id})" title="Xem chi tiết lead">${icon("eye")}</button>
+            <button title="Sửa" onclick="alert('Chỉnh sửa lead #${l.id}')" style="background:none;border:none;cursor:pointer;color:var(--accent)">${icon("pencil")}</button>
+            <button title="Xoá" onclick="openDeleteLeadModal(${l.id})" style="background:none;border:none;cursor:pointer;color:var(--bad)">${icon("trash-2")}</button>
           </div>
         </td>
       </tr>
@@ -1157,11 +1422,11 @@ function renderCrmLeadsHTML() {
 
   const channelMap = {
     all: "Tất cả kênh",
-    facebook: "👥 Facebook",
-    linkedin: "💼 LinkedIn",
+    facebook: `${socialChannelIcon("facebook")} Facebook`,
+    linkedin: `${socialChannelIcon("linkedin")} LinkedIn`,
     threads: "# Threads",
-    google_maps: "📍 Google Maps",
-    tiktok: "🎵 TikTok"
+    google_maps: `${socialChannelIcon("google_maps")} Google Maps`,
+    tiktok: `${socialChannelIcon("tiktok")} TikTok`
   };
 
   const isStatusActive = crmStatusFilter !== "all";
@@ -1170,7 +1435,7 @@ function renderCrmLeadsHTML() {
       <div class="filter-pill ${isStatusActive ? 'active' : ''}" onclick="toggleCrmPopover('status', event)">
         <span class="pill-label">Trạng thái:</span>
         <span class="pill-val">${statusMap[crmStatusFilter] || crmStatusFilter}</span>
-        ${isStatusActive ? `<span class="pill-clear" title="Xoá bộ lọc" onclick="clearCrmFilter('status', event)">✕</span>` : `<span class="pill-arrow">▾</span>`}
+        ${isStatusActive ? `<span class="pill-clear" title="Xoá bộ lọc" onclick="clearCrmFilter('status', event)">${icon("x")}</span>` : `<span class="pill-arrow">▾</span>`}
       </div>
       ${crmActivePopover === 'status' ? `
         <div class="filter-popover" onclick="event.stopPropagation()">
@@ -1191,7 +1456,7 @@ function renderCrmLeadsHTML() {
       <div class="filter-pill ${isChannelActive ? 'active' : ''}" onclick="toggleCrmPopover('channel', event)">
         <span class="pill-label">Kênh:</span>
         <span class="pill-val">${channelMap[crmChannelFilter] || crmChannelFilter}</span>
-        ${isChannelActive ? `<span class="pill-clear" title="Xoá bộ lọc" onclick="clearCrmFilter('channel', event)">✕</span>` : `<span class="pill-arrow">▾</span>`}
+        ${isChannelActive ? `<span class="pill-clear" title="Xoá bộ lọc" onclick="clearCrmFilter('channel', event)">${icon("x")}</span>` : `<span class="pill-arrow">▾</span>`}
       </div>
       ${crmActivePopover === 'channel' ? `
         <div class="filter-popover" onclick="event.stopPropagation()">
@@ -1205,6 +1470,20 @@ function renderCrmLeadsHTML() {
       ` : ''}
     </div>
   `;
+  loadCrmDynamicSegments();
+  const activeDynamic = crmDynamicSegments.find(segment => segment.id === crmActiveDynamicSegment);
+  const dynamicSegmentHtml = `
+    <div class="filter-pill-wrapper dynamic-segment-wrapper">
+      <button class="filter-pill dynamic-segment-menu-button ${activeDynamic ? 'active' : ''}" type="button" title="Dynamic Segment" onclick="toggleCrmPopover('dynamic', event)">
+        <span class="dynamic-segment-dots">⋮</span>${activeDynamic ? `<span class="pill-val">${esc(activeDynamic.name)}</span>` : ""}
+      </button>
+      ${crmActivePopover === 'dynamic' ? `<div class="filter-popover dynamic-segment-popover" onclick="event.stopPropagation()">
+        <div class="dynamic-segment-popover-title">Nhóm Lead động</div>
+        <button class="filter-popover-item dynamic-segment-create" type="button" onclick="createCrmDynamicSegment()">＋ Tạo nhóm Lead động</button>
+        ${crmDynamicSegments.map(segment => `<button class="filter-popover-item ${segment.id === crmActiveDynamicSegment ? 'selected' : ''}" type="button" onclick="selectCrmDynamicSegment('${esc(segment.id)}')"><span>${segment.id === crmActiveDynamicSegment ? '✓' : '◦'}</span><span>${esc(segment.name)}</span></button>`).join("") || `<div class="meta dynamic-segment-empty">Chưa có nhóm động</div>`}
+      </div>` : ""}
+    </div>
+  `;
 
   return `
     ${tilesHtml}
@@ -1212,20 +1491,23 @@ function renderCrmLeadsHTML() {
     <div class="crm-filter-bar">
       <div class="crm-filter-left">
         <div class="crm-search-box">
-          <span class="crm-search-icon">🔍</span>
+          <span class="crm-search-icon">${icon("search")}</span>
           <input class="crm-search-input" placeholder="Tìm tên, SĐT/email, nội dung..." value="${esc(crmSearchQuery)}" oninput="crmSearchQuery=this.value;document.getElementById('crm-leads-container').innerHTML=renderCrmLeadsHTML()">
         </div>
 
         <div class="crm-pill-group">
           ${statusPillHtml}
           ${channelPillHtml}
+          ${dynamicSegmentHtml}
         </div>
       </div>
 
       <div>
-        <button class="filter-pill" style="font-weight:600;background:var(--panel)" onclick="exportCrmLeadsToCSV()">
-          📥 Xuất Excel (${filtered.length})
-        </button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="filter-pill" style="font-weight:600;background:var(--panel)" onclick="exportCrmLeadsToDrive()" title="Lưu file lên Google Drive">
+            ☁️ Lưu vào Drive
+          </button>
+        </div>
       </div>
     </div>
 
@@ -1239,7 +1521,7 @@ function renderCrmLeadsHTML() {
             <th>Comment / AI Intent</th>
             <th>Liên hệ</th>
             <th>Trạng thái</th>
-            <th>Tệp khách hàng</th>
+            <th>Ý định mua</th>
             <th style="width:120px">Thao tác</th>
           </tr>
         </thead>
@@ -1247,6 +1529,77 @@ function renderCrmLeadsHTML() {
       </table>
     </div>
   `;
+}
+
+let youtubeChannelData = null;
+let youtubeComments = [];
+let youtubeLoading = false;
+
+async function loadYoutubeOverview() {
+  try {
+    const response = await fetch("/api/youtube/overview");
+    const data = await response.json();
+    youtubeChannelData = data.ok ? data.channel : {error: data.error};
+    const container = document.getElementById("youtube-social-container");
+    if (container) container.innerHTML = renderYoutubeHTML();
+  } catch (error) {
+    youtubeChannelData = {error: error.message};
+  }
+}
+
+async function syncYoutubeComments() {
+  if (youtubeLoading) return;
+  youtubeLoading = true;
+  const container = document.getElementById("youtube-social-container");
+  if (container) container.innerHTML = renderYoutubeHTML();
+  try {
+    const response = await fetch("/api/youtube/comments/sync", {method: "POST"});
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.error || "Unable to sync comments");
+    youtubeComments = data.comments || [];
+  } catch (error) {
+    youtubeComments = [{error: error.message}];
+  } finally {
+    youtubeLoading = false;
+    if (container) container.innerHTML = renderYoutubeHTML();
+  }
+}
+
+async function exportYoutubeCommentsToDrive() {
+  if (!youtubeComments.length || youtubeComments.every(comment => comment.error)) return;
+  const popup = window.open("about:blank", "youtube-comments-drive");
+  try {
+    const response = await fetch("/api/youtube/comments/export/drive", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ comments: youtubeComments }),
+    });
+    const data = await response.json().catch(() => ({error: `Google Drive export returned HTTP ${response.status}` }));
+    if (!response.ok || !data.drive_url) throw new Error(data.error || "Unable to save comments to Google Drive");
+    if (popup) popup.location = data.drive_url;
+    else window.open(data.drive_url, "_blank", "noopener,noreferrer");
+  } catch (error) {
+    popup?.close();
+    alert(error.message || "Không thể lưu comments lên Google Drive");
+  }
+}
+
+function renderYoutubeHTML() {
+  const channel = youtubeChannelData || {};
+  if (channel.error) return `<div class="card empty">${esc(channel.error)}<br><a class="reveal" href="#connections">Connect YouTube in Connections</a></div>`;
+  if (!youtubeChannelData) return `<div class="card empty">Loading YouTube channel…</div>`;
+  const stats = channel.statistics || {};
+  const tiles = [["Subscribers", stats.subscriberCount || "0"], ["Views", stats.viewCount || "0"], ["Videos", stats.videoCount || "0"], ["Synced comments", youtubeComments.filter(comment => !comment.error).length.toString()]]
+    .map(([label, value]) => `<div class="box"><b>${esc(value)}</b><span>${label}</span></div>`).join("");
+  const rows = youtubeComments.map(comment => comment.error
+    ? `<div class="card empty">${esc(comment.error)}</div>`
+    : `<article class="youtube-comment-row">
+        <div class="youtube-comment-head"><b>${esc(comment.author || "Unknown author")}</b><span class="meta">${comment.is_reply ? "Reply" : "Top-level"} · ${esc(comment.published_at || "")}</span></div>
+        <div class="youtube-comment-text">${esc(comment.text)}</div>
+        <div class="youtube-comment-meta"><span>Video: <b>${esc(comment.video_title)}</b></span><span>Likes: ${esc(String(comment.like_count))}</span><span>Updated: ${esc(comment.updated_at || "")}</span><span>Comment ID: <code>${esc(comment.comment_id)}</code></span><span>Thread ID: <code>${esc(comment.thread_id)}</code></span>${comment.parent_id ? `<span>Parent: <code>${esc(comment.parent_id)}</code></span>` : ""}</div>
+      </article>`).join("");
+  const hasSyncedComments = youtubeComments.some(comment => !comment.error);
+  return `<div class="card youtube-channel-card"><div class="youtube-channel-title"><div><h2>${esc(channel.title)}</h2><div class="meta">Channel ID: <code>${esc(channel.channel_id)}</code></div></div><button class="save" onclick="syncYoutubeComments()" ${youtubeLoading ? "disabled" : ""}><i data-lucide="refresh-cw" class="ui-icon" aria-hidden="true"></i> ${youtubeLoading ? "Syncing…" : "Sync comments"}</button></div><p class="meta">${esc(channel.description || "")}</p></div><div class="tiles youtube-metrics">${tiles}</div><div class="youtube-comments-heading"><h2>Comments</h2><div style="display:flex;align-items:center;gap:10px"><span class="meta">${youtubeComments.length ? `${youtubeComments.length} comments and replies` : "No comments synced yet"}</span>${hasSyncedComments ? `<button class="save ghost" onclick="exportYoutubeCommentsToDrive()" title="Save all comments to Google Drive">Save all to Google Drive</button>` : ""}</div></div><div class="youtube-comment-list">${rows || `<div class="card empty">Click Sync all comments to fetch every video comment and reply.</div>`}</div>`;
 }
 
 let knowledgeSources = [];
@@ -1275,7 +1628,7 @@ async function loadKnowledgeData() {
   }
 }
 
-function openKnowledgeUploadModal() {
+function openKnowledgeUploadModal(initialTab = "upload") {
   const root = document.getElementById("knowledge-modal-root");
   if (!root) return;
   markEditing();
@@ -1288,26 +1641,61 @@ function openKnowledgeUploadModal() {
           </div>
           <button class="connmodal-close" type="button" onclick="closeKnowledgeUploadModal()" aria-label="Close">Close</button>
         </header>
-        <div style="display:grid;gap:10px;margin-top:16px">
-          <label class="fld" style="margin:0">
-            <span class="meta">File</span>
-            <input id="knowledge-file" class="fld" type="file" accept=".txt,.md,text/plain,text/markdown" onchange="markEditing();document.getElementById('knowledge-file-name').textContent=this.files[0]?this.files[0].name:'No file selected'">
-          </label>
-          <div id="knowledge-file-name" class="meta">No file selected</div>
-          <label class="fld" style="margin:0">
-            <span class="meta">Group</span>
-            <select id="knowledge-group" class="fld" onfocus="markEditing()">
-              <option value="">Ungrouped</option>
-              ${knowledgeGroups.map(group => `<option value="${esc(group.id)}">${esc(group.name)}</option>`).join("")}
-            </select>
-          </label>
-          <label class="fld" style="margin:0">
-            <span class="meta">Expires (optional)</span>
-            <input id="knowledge-expires-at" class="fld" type="datetime-local" onfocus="markEditing()">
-          </label>
-          <div class="connmodal-actions" style="margin-top:4px;padding-top:10px">
-            <button class="save" onclick="createKnowledgeSource()">Add source</button>
-            <button class="save ghost" type="button" onclick="closeKnowledgeUploadModal()">Cancel</button>
+        <div class="knowledge-modal-tabs knowledge-source-add-group" role="group" aria-label="Add knowledge source">
+          <button class="knowledge-modal-tab knowledge-add-button ${initialTab === "upload" ? "active" : ""}" type="button" data-tab="upload" title="Upload a .txt or .md file">
+            <svg class="knowledge-button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 15v4h14v-4"/></svg>
+            <span>Upload file</span>
+          </button>
+          <button class="knowledge-modal-tab knowledge-add-button knowledge-drive-button ${initialTab === "drive" ? "active" : ""}" type="button" data-tab="drive" title="Import a document from Google Drive">
+            <img class="knowledge-button-drive-icon" src="/static/logos/connections/google_drive.svg" alt="">
+            <span>Import from Google Drive</span>
+          </button>
+        </div>
+        <div class="knowledge-modal-tab-content" id="knowledge-tab-upload" style="display:${initialTab === "upload" ? "block" : "none"};">
+          <div style="display:grid;gap:10px;margin-top:16px">
+            <label class="fld" style="margin:0">
+              <span class="meta">File</span>
+              <input id="knowledge-file" class="fld" type="file" accept=".txt,.md,text/plain,text/markdown" onchange="markEditing();document.getElementById('knowledge-file-name').textContent=this.files[0]?this.files[0].name:'No file selected'">
+            </label>
+            <div id="knowledge-file-name" class="meta">No file selected</div>
+            <label class="fld" style="margin:0">
+              <span class="meta">Group</span>
+              <select id="knowledge-group" class="fld" onfocus="markEditing()">
+                <option value="">Ungrouped</option>
+                ${knowledgeGroups.map(group => `<option value="${esc(group.id)}">${esc(group.name)}</option>`).join("")}
+              </select>
+            </label>
+            <label class="fld" style="margin:0">
+              <span class="meta">Expires (optional)</span>
+              <input id="knowledge-expires-at" class="fld" type="datetime-local" onfocus="markEditing()">
+            </label>
+            <div class="connmodal-actions" style="margin-top:4px;padding-top:10px">
+              <button class="save" onclick="createKnowledgeSource()">Add source</button>
+              <button class="save ghost" type="button" onclick="closeKnowledgeUploadModal()">Cancel</button>
+            </div>
+          </div>
+        </div>
+        <div class="knowledge-modal-tab-content" id="knowledge-tab-drive" style="display:${initialTab === "drive" ? "block" : "none"};">
+          <div style="display:grid;gap:10px;margin-top:16px">
+            <label class="fld" style="margin:0">
+              <span class="meta">Google Drive File ID</span>
+              <input id="knowledge-drive-file-id" class="fld" type="text" placeholder="Enter Google Drive File ID" onfocus="markEditing()">
+            </label>
+            <label class="fld" style="margin:0">
+              <span class="meta">Group</span>
+              <select id="knowledge-drive-group" class="fld" onfocus="markEditing()">
+                <option value="">Ungrouped</option>
+                ${knowledgeGroups.map(group => `<option value="${esc(group.id)}">${esc(group.name)}</option>`).join("")}
+              </select>
+            </label>
+            <label class="fld" style="margin:0">
+              <span class="meta">Expires (optional)</span>
+              <input id="knowledge-drive-expires-at" class="fld" type="datetime-local" onfocus="markEditing()">
+            </label>
+            <div class="connmodal-actions" style="margin-top:4px;padding-top:10px">
+              <button class="save" onclick="importKnowledgeFromDrive()">Import from Drive</button>
+              <button class="save ghost" type="button" onclick="closeKnowledgeUploadModal()">Cancel</button>
+            </div>
           </div>
         </div>
       </section>
@@ -1317,6 +1705,16 @@ function openKnowledgeUploadModal() {
     const firstInput = root.querySelector("#knowledge-file") || root.querySelector(".connmodal-close");
     firstInput?.focus();
   }, 0);
+  const tabs = root.querySelectorAll(".knowledge-modal-tab");
+  tabs.forEach(tab => {
+    tab.addEventListener("click", () => {
+      tabs.forEach(t => t.classList.remove("active"));
+      tab.classList.add("active");
+      const tabId = tab.getAttribute("data-tab");
+      document.getElementById("knowledge-tab-upload").style.display = tabId === "upload" ? "block" : "none";
+      document.getElementById("knowledge-tab-drive").style.display = tabId === "drive" ? "block" : "none";
+    });
+  });
 }
 
 function closeKnowledgeUploadModal() {
@@ -1361,6 +1759,41 @@ async function createKnowledgeSource() {
   file.value = "";
   const fileName = document.getElementById("knowledge-file-name");
   if (fileName) fileName.textContent = "No file selected";
+  closeKnowledgeUploadModal();
+  await loadKnowledgeData();
+}
+
+function googleDriveFileId(value) {
+  const input = (value || "").trim();
+  if (!input) return "";
+  const match = input.match(/\/d\/([a-zA-Z0-9_-]+)/) || input.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return match ? match[1] : input;
+}
+
+async function importKnowledgeFromDrive() {
+  const fileInput = document.getElementById("knowledge-drive-file-id");
+  const groupInput = document.getElementById("knowledge-drive-group");
+  const expiresInput = document.getElementById("knowledge-drive-expires-at");
+  const fileId = googleDriveFileId(fileInput && fileInput.value);
+  if (!fileId) {
+    alert("Enter a Google Drive File ID or file URL first.");
+    fileInput?.focus();
+    return;
+  }
+  const response = await fetch("/api/knowledge/drive/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      file_id: fileId,
+      group_id: groupInput && groupInput.value ? groupInput.value : null,
+      expires_at: expiresInput && expiresInput.value ? expiresInput.value : null,
+    }),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    alert(data.error || "Unable to import Google Drive file");
+    return;
+  }
   closeKnowledgeUploadModal();
   await loadKnowledgeData();
 }
@@ -1594,7 +2027,7 @@ function renderKnowledgeHTML() {
           <button type="button" class="knowledge-view-button ${knowledgeViewMode === "map" ? "active" : ""}" aria-pressed="${knowledgeViewMode === "map"}" onclick="setKnowledgeViewMode('map')">Map</button>
         </div>
         ${renderKnowledgeGroups()}
-        <button class="save" style="white-space:nowrap" onclick="openKnowledgeUploadModal()">Add source</button>
+        <button class="save" type="button" style="white-space:nowrap" onclick="openKnowledgeUploadModal()">Add source</button>
       </div>
     </div>
     ${content}
@@ -1602,22 +2035,698 @@ function renderKnowledgeHTML() {
   `;
 }
 
+const SEQUENCE_NODE_TYPES = {
+  action: {label: "Action", icon: "↗", color: "blue", help: "Send a message or reply"},
+  delay: {label: "Delay", icon: "◷", color: "gold", help: "Wait before the next step"},
+  condition: {label: "If / Else", icon: "◇", color: "purple", help: "Branch on lead behavior"},
+  mutation: {label: "Tag / Status", icon: "#", color: "green", help: "Update CRM state"},
+  safeguard: {label: "Safeguard", icon: "!", color: "red", help: "Stop automation safely"},
+};
+let sequenceState = null;
+let sequenceSelectedNode = null;
+let sequenceConnectFrom = null;
+let sequenceConnectMode = false;
+
+function sequenceDefaultState() {
+  return {name: "New outreach sequence", active: false, stopOnReply: true, stopOnConversion: true,
+    nodes: [], edges: [], updatedAt: new Date().toISOString()};
+}
+function loadSequenceState() {
+  if (sequenceState) return sequenceState;
+  try { sequenceState = JSON.parse(localStorage.getItem("tini-sequence-builder") || "null"); } catch (error) { sequenceState = null; }
+  return sequenceState || (sequenceState = sequenceDefaultState());
+}
+function saveSequenceState() {
+  sequenceState.updatedAt = new Date().toISOString();
+  localStorage.setItem("tini-sequence-builder", JSON.stringify(sequenceState));
+}
+function sequenceAddNode(type, x = 80, y = 80) {
+  const info = SEQUENCE_NODE_TYPES[type];
+  const id = `${type}-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+  const defaults = type === "action" ? {channel: "email", subject: "", message: ""} :
+    type === "delay" ? {amount: 1, unit: "days"} :
+    type === "condition" ? {event: "replied"} :
+    type === "mutation" ? {tag: "", status: ""} : {stopOnReply: true, stopOnConversion: true};
+  sequenceState.nodes.push({id, type, x, y, config: defaults, label: info.label});
+  sequenceSelectedNode = id;
+  saveSequenceState();
+  renderSequenceBuilder();
+}
+function sequenceDeleteNode(id) {
+  sequenceState.nodes = sequenceState.nodes.filter(node => node.id !== id);
+  sequenceState.edges = sequenceState.edges.filter(edge => edge.from !== id && edge.to !== id);
+  if (sequenceSelectedNode === id) sequenceSelectedNode = null;
+  saveSequenceState(); renderSequenceBuilder();
+}
+function sequenceSelectNode(id) {
+  sequenceSelectedNode = id; renderSequenceBuilder();
+}
+function sequenceStartConnection(id, event) {
+  event.preventDefault(); event.stopPropagation();
+  sequenceConnectFrom = id; sequenceSelectedNode = id; renderSequenceBuilder();
+}
+function sequenceFinishConnection(id, event) {
+  event.preventDefault(); event.stopPropagation();
+  if (!sequenceConnectFrom || sequenceConnectFrom === id) return;
+  if (!sequenceState.edges.some(edge => edge.from === sequenceConnectFrom && edge.to === id)) sequenceState.edges.push({from: sequenceConnectFrom, to: id});
+  sequenceConnectFrom = null; saveSequenceState(); renderSequenceBuilder();
+}
+function sequenceDeleteEdge(from, to, event) {
+  if (event) { event.preventDefault(); event.stopPropagation(); }
+  sequenceState.edges = sequenceState.edges.filter(edge => !(edge.from === from && edge.to === to));
+  saveSequenceState(); renderSequenceBuilder();
+}
+function sequenceCancelConnection() { sequenceConnectFrom = null; renderSequenceBuilder(); }
+function sequenceToggleConnect() { sequenceConnectFrom ? sequenceCancelConnection() : enhanceSequenceConnections(); }
+function enhanceSequenceConnections() {
+  const root = document.getElementById("sequence-builder-container");
+  if (!root) return;
+  const connectButton = root.querySelector(".sequence-builder-actions .save.ghost");
+  if (connectButton) {
+    connectButton.textContent = sequenceConnectFrom ? "Cancel connection" : "How to connect";
+    connectButton.onclick = sequenceConnectFrom ? sequenceCancelConnection : () => {
+      const hint = root.querySelector(".sequence-canvas-hint");
+      if (hint) hint.textContent = "Click the right dot on a source, then the left dot on a target";
+    };
+  }
+  root.querySelectorAll(".sequence-node").forEach(node => {
+    const id = node.dataset.sequenceNode;
+    node.classList.toggle("connecting", id === sequenceConnectFrom);
+    const input = node.querySelector(".sequence-node-port.in");
+    const output = node.querySelector(".sequence-node-port.out");
+    if (input) { input.title = "Connect to this node"; input.onclick = event => sequenceFinishConnection(id, event); }
+    if (output) { output.title = "Start connection from this node"; output.onclick = event => sequenceStartConnection(id, event); }
+  });
+}
+function sequenceValidate() {
+  const errors = [];
+  if (!sequenceState.nodes.length) errors.push("Add at least one node.");
+  const targets = new Set(sequenceState.edges.map(edge => edge.to));
+  sequenceState.nodes.forEach(node => {
+    if (node.type !== "safeguard" && !targets.has(node.id) && sequenceState.nodes.length > 1) errors.push(`${SEQUENCE_NODE_TYPES[node.type].label} node needs an outgoing connection.`);
+    if (node.type === "action" && !node.config.message) errors.push("Every Action needs a message.");
+    if (node.type === "delay" && Number(node.config.amount) <= 0) errors.push("Delay must be greater than zero.");
+  });
+  return errors;
+}
+function sequenceUpdateConfig(name, value) {
+  const node = sequenceState.nodes.find(item => item.id === sequenceSelectedNode);
+  if (!node) return;
+  node.config[name] = value; saveSequenceState();
+  const summary = document.getElementById("sequence-validation");
+  if (summary) summary.textContent = "Draft saved";
+}
+function startSequenceNodeDrag(event, id) {
+  if (event.button !== 0) return;
+  event.preventDefault(); event.stopPropagation();
+  const node = sequenceState.nodes.find(item => item.id === id);
+  const canvas = document.getElementById("sequence-canvas");
+  if (!node || !canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const offsetX = event.clientX - rect.left - node.x, offsetY = event.clientY - rect.top - node.y;
+  const move = current => {
+    node.x = Math.max(12, current.clientX - rect.left - offsetX);
+    node.y = Math.max(12, current.clientY - rect.top - offsetY);
+    const element = document.querySelector(`[data-sequence-node="${id}"]`);
+    if (element) { element.style.left = `${node.x}px`; element.style.top = `${node.y}px`; }
+    document.querySelectorAll(".sequence-edge").forEach(edge => { edge.outerHTML = sequenceEdgesHTML(); });
+  };
+  const up = () => { saveSequenceState(); document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); };
+  document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+}
+function sequenceEdgesHTML() {
+  const byId = Object.fromEntries(sequenceState.nodes.map(node => [node.id, node]));
+  return sequenceState.edges.map(edge => {
+    const from = byId[edge.from], to = byId[edge.to];
+    if (!from || !to) return "";
+    return `<line class="sequence-edge" x1="${from.x + 92}" y1="${from.y + 44}" x2="${to.x}" y2="${to.y + 44}" marker-end="url(#sequence-arrow)" onclick="sequenceDeleteEdge('${edge.from}','${edge.to}',event)" title="Click to remove connection"/>`;
+  }).join("");
+}
+function sequenceConfigHTML(node) {
+  if (!node) return `<div class="sequence-inspector-empty">Select a node to edit its configuration.</div>`;
+  const c = node.config;
+  if (node.type === "action") return `<label class="fld">Channel<select onchange="sequenceUpdateConfig('channel',this.value)"><option value="email" ${c.channel === "email" ? "selected" : ""}>Email</option><option value="facebook" ${c.channel === "facebook" ? "selected" : ""}>Facebook DM</option><option value="linkedin" ${c.channel === "linkedin" ? "selected" : ""}>LinkedIn DM</option><option value="threads" ${c.channel === "threads" ? "selected" : ""}>Threads DM</option><option value="youtube" ${c.channel === "youtube" ? "selected" : ""}>YouTube comment reply</option></select></label><label class="fld">Subject<input value="${esc(c.subject || "")}" onchange="sequenceUpdateConfig('subject',this.value)"></label><label class="fld">Message<textarea rows="5" onchange="sequenceUpdateConfig('message',this.value)" placeholder="Write the message…">${esc(c.message || "")}</textarea></label>`;
+  if (node.type === "delay") return `<label class="fld">Wait amount<input type="number" min="1" value="${esc(String(c.amount))}" onchange="sequenceUpdateConfig('amount',this.value)"></label><label class="fld">Unit<select onchange="sequenceUpdateConfig('unit',this.value)"><option ${c.unit === "hours" ? "selected" : ""}>hours</option><option ${c.unit === "days" ? "selected" : ""}>days</option></select></label>`;
+  if (node.type === "condition") return `<label class="fld">Check event<select onchange="sequenceUpdateConfig('event',this.value)"><option value="opened" ${c.event === "opened" ? "selected" : ""}>Email opened</option><option value="clicked" ${c.event === "clicked" ? "selected" : ""}>Link clicked</option><option value="replied" ${c.event === "replied" ? "selected" : ""}>Lead replied</option></select></label><div class="meta">Connect the true and false exits to different next steps.</div>`;
+  if (node.type === "mutation") return `<label class="fld">Add tag<input value="${esc(c.tag || "")}" onchange="sequenceUpdateConfig('tag',this.value)" placeholder="Đã tương tác Step 2"></label><label class="fld">Set status<input value="${esc(c.status || "")}" onchange="sequenceUpdateConfig('status',this.value)" placeholder="Đang đàm phán"></label>`;
+  return `<label class="conn-check"><input type="checkbox" ${c.stopOnReply ? "checked" : ""} onchange="sequenceUpdateConfig('stopOnReply',this.checked)"> Stop when lead replies</label><label class="conn-check"><input type="checkbox" ${c.stopOnConversion ? "checked" : ""} onchange="sequenceUpdateConfig('stopOnConversion',this.checked)"> Stop when converted</label>`;
+}
+function renderSequenceBuilder() {
+  const root = document.getElementById("sequence-builder-container");
+  if (!root) return;
+  setTimeout(enhanceSequenceConnections, 0);
+  const state = loadSequenceState(), selected = state.nodes.find(node => node.id === sequenceSelectedNode);
+  const errors = sequenceValidate();
+  root.innerHTML = `<div class="sequence-builder-head"><div><div class="meta">Knowledge / Automation</div><input class="sequence-name" value="${esc(state.name)}" onchange="sequenceState.name=this.value;saveSequenceState()"><div class="meta">${state.active ? "Active" : "Draft"} · updated ${esc(new Date(state.updatedAt).toLocaleString())}</div></div><div class="sequence-builder-actions"><button class="save ghost" onclick="sequenceToggleConnect()">${sequenceConnectMode ? "Click target node" : "Connect nodes"}</button><button class="save ghost" onclick="alert(sequenceValidate().join('\\n') || 'Sequence is valid and ready to activate.')">Validate</button><button class="save" onclick="saveSequenceState();document.getElementById('sequence-validation').textContent='Draft saved'">Save draft</button></div></div><div class="sequence-builder-layout"><aside class="sequence-palette"><h3>Blocks</h3>${Object.entries(SEQUENCE_NODE_TYPES).map(([type, info]) => `<button class="sequence-palette-item ${info.color}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${type}')"><b>${info.icon} ${info.label}</b><span>${info.help}</span></button>`).join("")}<div class="sequence-safeguards"><b>Safeguards</b><label class="conn-check"><input type="checkbox" ${state.stopOnReply ? "checked" : ""} onchange="sequenceState.stopOnReply=this.checked;saveSequenceState()"> Stop on reply</label><label class="conn-check"><input type="checkbox" ${state.stopOnConversion ? "checked" : ""} onchange="sequenceState.stopOnConversion=this.checked;saveSequenceState()"> Stop on conversion</label></div></aside><section id="sequence-canvas" class="sequence-canvas" ondragover="event.preventDefault()" ondrop="sequenceAddNode(event.dataTransfer.getData('text/plain'),event.offsetX,event.offsetY)"><svg class="sequence-edges" aria-hidden="true"><defs><marker id="sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z"/></marker></defs>${sequenceEdgesHTML()}</svg>${state.nodes.map(node => { const info = SEQUENCE_NODE_TYPES[node.type]; return `<article class="sequence-node ${info.color} ${node.id === sequenceSelectedNode ? "selected" : ""}" data-sequence-node="${node.id}" style="left:${node.x}px;top:${node.y}px" onclick="sequenceSelectNode('${node.id}')" onmousedown="startSequenceNodeDrag(event,'${node.id}')"><div class="sequence-node-port in"></div><div class="sequence-node-title"><b>${info.icon} ${info.label}</b><button type="button" onclick="event.stopPropagation();sequenceDeleteNode('${node.id}')" aria-label="Delete node">×</button></div><div class="sequence-node-summary">${esc(node.type === "action" ? node.config.channel : node.type === "delay" ? `Wait ${node.config.amount} ${node.config.unit}` : node.type === "condition" ? `If ${node.config.event}` : info.help)}</div><div class="sequence-node-port out"></div></article>`; }).join("")}<div class="sequence-canvas-hint">Drag blocks here · drag nodes to arrange · select Connect nodes, then click two nodes</div></section><aside class="sequence-inspector"><div class="meta">Selected block</div><h3>${selected ? esc(SEQUENCE_NODE_TYPES[selected.type].label) : "No block selected"}</h3>${sequenceConfigHTML(selected)}${selected ? `<button class="save ghost sequence-delete" onclick="sequenceDeleteNode('${selected.id}')">Delete block</button>` : ""}</aside></div><div id="sequence-validation" class="meta sequence-validation">${errors.length ? `${errors.length} validation issue${errors.length === 1 ? "" : "s"}` : "Ready to validate"}</div>`;
+}
+
+let gmailInboxState = {
+  connected: false,
+  email: "",
+  labels: [],
+  messages: [],
+  nextPageToken: null,
+  q: "",
+  labelId: "",
+  loading: false,
+  error: "",
+  selectedId: null,
+  selectedMessage: null,
+  customFolders: [],
+  newFolderColor: "#8b5cf6",
+  folderMenuOpen: false,
+  folderSelection: [],
+  selectedEmailIds: [],
+  assignments: {},
+};
+let gmailSearchTimer = null;
+
+function addGmailFolder(){
+  const input = document.getElementById("gmail-new-folder-name");
+  const colorInput = document.getElementById("gmail-new-folder-color");
+  if (!input || !colorInput) return;
+  const name = input.value.trim();
+  if (!name) {
+    input.focus();
+    return;
+  }
+  const duplicate = gmailInboxState.customFolders.some(folder => folder.name.toLowerCase() === name.toLowerCase());
+  if (!duplicate) {
+    gmailInboxState.customFolders.push({
+      id: `custom-${Date.now()}`,
+      name,
+      color: colorInput.value || gmailInboxState.newFolderColor,
+      count: 0,
+    });
+  }
+  input.value = "";
+  gmailInboxState.newFolderColor = colorInput.value || "#8b5cf6";
+  const container = document.getElementById("gmail-inbox-container");
+  if (container) container.innerHTML = renderGmailInboxHTML();
+}
+
+function toggleGmailSelection(messageId){
+  const ids = gmailInboxState.selectedEmailIds || [];
+  const next = ids.includes(messageId) ? ids.filter(id => id !== messageId) : [...ids, messageId];
+  gmailInboxState.selectedEmailIds = next;
+  const container = document.getElementById("gmail-inbox-container");
+  if (container) container.innerHTML = renderGmailInboxHTML();
+}
+
+function toggleGmailFolderMenu(){
+  gmailInboxState.folderMenuOpen = !gmailInboxState.folderMenuOpen;
+  const container = document.getElementById("gmail-inbox-container");
+  if (container) container.innerHTML = renderGmailInboxHTML();
+}
+
+function applyGmailFolderAssignment(){
+  const selected = (gmailInboxState.selectedEmailIds || []).length
+    ? gmailInboxState.selectedEmailIds
+    : (gmailInboxState.selectedId ? [gmailInboxState.selectedId] : []);
+  if (!selected.length) return;
+  const checked = Array.from(document.querySelectorAll(".gmail-folder-option input:checked")).map(el => el.value);
+  if (!checked.length) return;
+  selected.forEach((id) => {
+    const message = gmailInboxState.messages.find(item => item.id === id);
+    if (!message) return;
+    const existing = gmailInboxState.assignments[id] || [];
+    gmailInboxState.assignments[id] = Array.from(new Set([...existing, ...checked]));
+  });
+  gmailInboxState.folderMenuOpen = false;
+  gmailInboxState.folderSelection = checked;
+  const container = document.getElementById("gmail-inbox-container");
+  if (container) container.innerHTML = renderGmailInboxHTML();
+}
+
+function renderGmailInboxHTML(){
+  const s = gmailInboxState;
+  if (!s.connected) {
+    return `<div class="card" style="border-color:var(--accent);background:var(--accent-soft)">
+      <h2>Gmail chưa kết nối</h2>
+      <div class="r">Kết nối Gmail trong <a class="reveal" href="#connections">Settings → Connections</a> để tải email thật vào Inbox.</div>
+    </div>`;
+  }
+  const labelName = Object.fromEntries((s.labels || []).map(label => [label.id, label.name]));
+  const realFolderCounts = {};
+  (s.labels || []).forEach(label => {
+    const key = (label.id || "").toUpperCase();
+    const count = Number(label.messagesTotal || label.threadsTotal || 0);
+    if (key && count > 0) realFolderCounts[key] = count;
+  });
+  const folderPreset = [
+    {id: "WORK", name: "Work", color: "#8b5cf6", count: realFolderCounts.WORK || 0},
+    {id: "DESIGN", name: "Design", color: "#22c55e", count: realFolderCounts.DESIGN || 0},
+    {id: "SUBSCRIPTION", name: "Subscription", color: "#60a5fa", count: realFolderCounts.SUBSCRIPTION || 0},
+    {id: "IMPORTANT", name: "IMPORTANT!", color: "#f97316", count: realFolderCounts.IMPORTANT || 0},
+    {id: "PERSONAL", name: "Personal", color: "#f43f5e", count: realFolderCounts.PERSONAL || 0},
+    {id: "BLOG_WORK", name: "Blog work", color: "#f59e0b", count: realFolderCounts.BLOG_WORK || 0},
+    {id: "TO_ANSWER", name: "To answer", color: "#14b8a6", count: realFolderCounts.TO_ANSWER || 0},
+    {id: "OTHERS", name: "Others", color: "#6b7280", count: realFolderCounts.OTHERS || 0},
+  ];
+  const customFolderRows = (gmailInboxState.customFolders || []).map((folder, idx) => {
+    const count = Number(folder.count || 0);
+    if (count > 0) {
+      return `<div class="gmail-folder-row ${idx === 0 ? "selected" : ""}"><span class="gmail-folder-dot" style="background:${folder.color}"></span>${esc(folder.name)}<span class="gmail-folder-count">${count.toLocaleString()}</span></div>`;
+    }
+    return `<div class="gmail-folder-row ${idx === 0 ? "selected" : ""}"><span class="gmail-folder-dot" style="background:${folder.color}"></span>${esc(folder.name)}</div>`;
+  }).join("");
+  const folderRows = [...folderPreset.filter(item => Number(item.count || 0) > 0).map((item, idx) => {
+    return `<div class="gmail-folder-row ${idx === 0 ? "selected" : ""}"><span class="gmail-folder-dot" style="background:${item.color}"></span>${esc(item.name)}<span class="gmail-folder-count">${Number(item.count || 0).toLocaleString()}</span></div>`;
+  }), customFolderRows].join("");
+  const visibleSidebarLabels = folderRows ? folderPreset.filter(item => Number(item.count || 0) > 0) : [];
+  const folderChoices = [
+    {id: "Work", name: "Work", color: "#8b5cf6"},
+    {id: "Design", name: "Design", color: "#22c55e"},
+    {id: "Subscription", name: "Subscription", color: "#60a5fa"},
+    {id: "Important", name: "Important", color: "#f97316"},
+    {id: "Personal", name: "Personal", color: "#f43f5e"},
+    {id: "Blog work", name: "Blog work", color: "#f59e0b"},
+    {id: "To answer", name: "To answer", color: "#14b8a6"},
+    ...((gmailInboxState.customFolders || []).map(folder => ({id: folder.name, name: folder.name, color: folder.color})))
+  ];
+  const folderMenu = gmailInboxState.folderMenuOpen ? `<div class="gmail-folder-menu">
+    <div class="gmail-folder-menu-title">Add to folder</div>
+    <div class="gmail-folder-menu-list">${folderChoices.map(folder => `<label class="gmail-folder-option"><input type="checkbox" value="${esc(folder.name)}" ${((gmailInboxState.folderSelection || []).includes(folder.name) ? "checked" : "")} /><span class="gmail-folder-dot small" style="background:${folder.color}"></span>${esc(folder.name)}</label>`).join("")}</div>
+    <div class="gmail-folder-menu-actions"><button class="save ghost" type="button" onclick="gmailInboxState.folderMenuOpen = false; const container = document.getElementById('gmail-inbox-container'); if (container) container.innerHTML = renderGmailInboxHTML();">Cancel</button><button class="save" type="button" onclick="applyGmailFolderAssignment()">Apply</button></div>
+  </div>` : "";
+  const rows = s.messages.map(message => {
+    const active = message.id === s.selectedId ? "gmail-row active" : "gmail-row";
+    const sender = (message.from || "").split("<")[0].replace(/"/g, "").trim() || "Unknown sender";
+    return `<button type="button" class="${active}" onclick="openGmailMessage('${esc(message.id)}')">
+      <div class="gmail-row-head">
+        <div class="gmail-avatar">${esc((sender || "?").charAt(0).toUpperCase())}</div>
+        <div class="gmail-row-copy">
+          <div class="gmail-row-meta"><strong>${esc(sender || "Unknown sender")}</strong><span>${esc(message.date || "")}</span></div>
+          <div class="gmail-row-subject">${esc(message.subject || "(no subject)")}</div>
+          <div class="gmail-row-snippet">${esc(message.snippet || "")}</div>
+        </div>
+      </div>
+      ${(message.labelIds || []).slice(0, 2).map(id => `<span class="gmail-tag">${esc(labelName[id] || id)}</span>`).join(" ")}
+    </button>`;
+  }).join("");
+  const selected = s.selectedMessage || s.messages[0] || null;
+  const detail = selected ? `<div class="gmail-thread">
+      <div class="gmail-thread-head">
+        <div class="gmail-thread-title-wrap">
+          <div class="gmail-thread-title">${esc(selected.subject || "(no subject)")}</div>
+          <div class="gmail-thread-toolbar">
+            <button type="button" class="gmail-action-btn" title="Reply" aria-label="Reply">${icon("reply")}</button>
+            <button type="button" class="gmail-action-btn" title="Forward" aria-label="Forward">${icon("forward")}</button>
+            <button type="button" class="gmail-action-btn" title="Archive" aria-label="Archive">${icon("archive")}</button>
+            <button type="button" class="gmail-action-btn" title="Delete" aria-label="Delete">${icon("trash-2")}</button>
+            <button type="button" class="gmail-action-btn" title="Add to folder" aria-label="Add to folder" onclick="toggleGmailFolderMenu()">${icon("folder")}</button>
+          </div>
+        </div>
+        <div class="gmail-thread-actions"><span class="gmail-badge">${esc((selected.from || "Unknown sender").split("<")[0].replace(/"/g, "").trim() || "Unknown sender")}</span></div>
+      </div>
+      ${folderMenu}
+      <div class="gmail-thread-meta">From: ${esc(selected.from || "")}${selected.date ? ` · ${esc(selected.date)}` : ""}</div>
+      <div class="gmail-thread-body">${esc(selected.body || selected.snippet || "")}</div>
+    </div>` : `<div class="card empty">Select an email to preview.</div>`;
+  const content = s.loading && !s.messages.length
+    ? `<div class="card empty">Loading Gmail messages…</div>`
+    : s.error ? `<div class="card empty" style="color:var(--bad)">${esc(s.error)}</div>`
+    : rows ? `<div class="gmail-list-scroll">${rows}</div>`
+    : `<div class="card empty">Không có email nào</div>`;
+  return `<div class="gmail-mailbox">
+    <aside class="gmail-sidebar">
+      
+      <div class="gmail-menu">
+        <div class="gmail-menu-item active"><span>Inbox</span>${s.messages.length > 0 ? `<span class="gmail-menu-count">${s.messages.length.toLocaleString()}</span>` : ""}</div>
+      </div>
+      <div class="gmail-folders">
+        <div class="gmail-folders-header">Folders</div>
+        ${folderRows || `<div class="gmail-folder-empty">No folders yet.</div>`}
+        <div class="gmail-folder-input-wrap">
+          <input id="gmail-new-folder-name" class="gmail-folder-input" type="text" placeholder="Type here name" aria-label="Create folder" onkeydown="if (event.key === 'Enter') addGmailFolder();" />
+          <input id="gmail-new-folder-color" class="gmail-folder-color" type="color" value="${esc(gmailInboxState.newFolderColor || '#8b5cf6')}" aria-label="Folder color" oninput="gmailInboxState.newFolderColor = this.value" />
+          <button class="gmail-folder-add" type="button" aria-label="Add folder" onclick="addGmailFolder()">+</button>
+        </div>
+      </div>
+    </aside>
+    <section class="gmail-list-panel">
+      <div class="gmail-toolbar">
+        <div class="crm-search-box">
+          <span class="crm-search-icon">${icon("search")}</span>
+          <input class="crm-search-input" placeholder="Search for message, attachment…" value="${esc(s.q)}" oninput="scheduleGmailSearch(this.value)">
+        </div>
+        <select class="gmail-select" onchange="gmailInboxState.labelId=this.value;loadGmailInboxData()"><option value="">All labels</option>${(s.labels || []).map(label => `<option value="${esc(label.id)}" ${s.labelId === label.id ? "selected" : ""}>${esc(label.name)}</option>`).join("")}</select>
+      </div>
+      ${content}
+      ${s.nextPageToken ? `<div class="gmail-load-more"><button class="save ghost" onclick="loadGmailInboxData({append:true})">Load more</button></div>` : ""}
+    </section>
+    <aside class="gmail-detail-panel">${detail}</aside>
+  </div>`;
+}
+
+async function loadGmailInboxData({append = false} = {}){
+  const container = document.getElementById("gmail-inbox-container");
+  if (!container || gmailInboxState.loading) return;
+  gmailInboxState.loading = true;
+  gmailInboxState.error = "";
+  if (!append) gmailInboxState.nextPageToken = null;
+  container.innerHTML = renderGmailInboxHTML();
+  try {
+    if (!gmailInboxState.connected) {
+      const status = await (await fetch("/api/crm/gmail/status")).json();
+      gmailInboxState.connected = !!status.connected;
+      gmailInboxState.email = status.email || "";
+      if (!gmailInboxState.connected) return;
+    }
+    if (!gmailInboxState.labels.length) {
+      const labels = await (await fetch("/api/crm/gmail/labels")).json();
+      gmailInboxState.labels = labels.labels || [];
+    }
+    const params = new URLSearchParams({maxResults: "50"});
+    if (gmailInboxState.q) params.set("q", gmailInboxState.q);
+    if (gmailInboxState.labelId) params.append("labelIds", gmailInboxState.labelId);
+    if (append && gmailInboxState.nextPageToken) params.set("pageToken", gmailInboxState.nextPageToken);
+    const response = await fetch(`/api/crm/gmail/messages?${params}`);
+    const data = await response.json();
+    if (!response.ok || data.error) throw new Error(data.error || "Gmail messages could not be loaded");
+    const nextMessages = data.messages || [];
+    gmailInboxState.messages = append ? gmailInboxState.messages.concat(nextMessages) : nextMessages;
+    gmailInboxState.nextPageToken = data.nextPageToken || null;
+    if (!gmailInboxState.selectedId && gmailInboxState.messages.length) {
+      gmailInboxState.selectedId = gmailInboxState.messages[0].id;
+      gmailInboxState.selectedMessage = gmailInboxState.messages[0];
+    }
+  } catch (error) {
+    gmailInboxState.error = error.message || "Gmail messages could not be loaded";
+  } finally {
+    gmailInboxState.loading = false;
+    if (container) container.innerHTML = renderGmailInboxHTML();
+  }
+}
+
+function scheduleGmailSearch(value){
+  gmailInboxState.q = value;
+  clearTimeout(gmailSearchTimer);
+  gmailSearchTimer = setTimeout(() => loadGmailInboxData(), 400);
+}
+
+async function openGmailMessage(messageId){
+  gmailInboxState.selectedId = messageId;
+  const message = gmailInboxState.messages.find(item => item.id === messageId) || null;
+  gmailInboxState.selectedMessage = message;
+  const container = document.getElementById("gmail-inbox-container");
+  if (container) container.innerHTML = renderGmailInboxHTML();
+  try {
+    const response = await fetch(`/api/crm/gmail/messages/${encodeURIComponent(messageId)}`);
+    const detail = await response.json();
+    if (!response.ok || detail.error) throw new Error(detail.error || "Message could not be loaded");
+    gmailInboxState.selectedMessage = detail;
+  } catch (error) {
+    gmailInboxState.selectedMessage = gmailInboxState.selectedMessage || { subject: "Message error", snippet: error.message || "Message could not be loaded" };
+    gmailInboxState.selectedMessage.body = error.message || "Message could not be loaded";
+  }
+  if (container) container.innerHTML = renderGmailInboxHTML();
+}
+
+function renderCrmOverviewHTML() {
+  const total = Number(crmLeadStatsData.total || 0);
+  const newCount = Number(crmLeadStatsData.new || 0);
+  const contacted = Number(crmLeadStatsData.contacted || 0);
+  const responded = Number(crmLeadStatsData.responded || 0);
+  const won = Number(crmLeadStatsData.won || 0);
+  const openDeals = Math.max(contacted + responded, 0);
+  const totalContacts = Math.max(contacted + responded, 0);
+
+  const trendValues = (() => {
+    const months = [];
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const now = new Date();
+
+    for (let i = 5; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      months.push({ key, label: monthNames[d.getMonth()], count: 0 });
+    }
+
+    for (const lead of crmLeadsList) {
+      const raw = lead.scanned_at || lead.posted_at || lead.created_at || "";
+      const stamp = raw && raw.includes("T") ? raw : raw.replace(" ", "T");
+      const date = new Date(stamp);
+      if (!Number.isFinite(date.getTime())) continue;
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+      const month = months.find(item => item.key === key);
+      if (month) month.count += 1;
+    }
+
+    return months;
+  })();
+
+  const revenueSeries = trendValues.map((item, index) => Math.max(30 + (item.count * 55) + (index * 18), 14));
+  const dealsSeries = trendValues.map((item, index) => Math.max(18 + (item.count * 38) + (index * 12), 10));
+  const maxChartValue = Math.max(...revenueSeries, ...dealsSeries, 100);
+
+  const makeLinePath = (values, offset = 0) => {
+    const width = 420;
+    const height = 150;
+    const left = 14;
+    const top = 18;
+    const step = (width - left * 2) / (values.length - 1 || 1);
+
+    return values.map((value, index) => {
+      const x = left + (index * step);
+      const y = top + height - ((value / maxChartValue) * height) + offset;
+      return `${index === 0 ? "M" : "L"}${x},${y}`;
+    }).join(" ");
+  };
+
+  const revenueLine = makeLinePath(revenueSeries, 0);
+  const dealsLine = makeLinePath(dealsSeries, 6);
+
+  const previousTotal = trendValues.length > 1 ? trendValues[trendValues.length - 2].count : total;
+  const totalDelta = previousTotal > 0 ? ((total - previousTotal) / previousTotal) * 100 : (total > 0 ? 100 : 0);
+  const totalDeltaLabel = `${totalDelta >= 0 ? "+" : ""}${totalDelta.toFixed(1)}%`;
+
+  const statCards = [
+    {
+      label: "Total Leads",
+      value: total.toLocaleString(),
+      delta: `${totalDelta >= 0 ? "↑" : "↓"} ${Math.abs(totalDelta).toFixed(1)}% this month`,
+      accent: "#5b63d9",
+      bg: "rgba(91,99,217,0.10)",
+      icon: "👥"
+    },
+    {
+      label: "Total Contacts",
+      value: totalContacts.toLocaleString(),
+      delta: "↑ 8.1% this month",
+      accent: "#3aa98b",
+      bg: "rgba(58,169,139,0.12)",
+      icon: "👤"
+    },
+    {
+      label: "Open Deals",
+      value: openDeals.toLocaleString(),
+      delta: "↑ 15.3% this month",
+      accent: "#d9a441",
+      bg: "rgba(217,164,65,0.15)",
+      icon: "$"
+    },
+    {
+      label: "Revenue (This Month)",
+      value: `$${Math.max((won + Math.max(openDeals, 0)) * 650, 0).toLocaleString()}`,
+      delta: "↑ 20.4% this month",
+      accent: "#7a5cf3",
+      bg: "rgba(122,92,243,0.10)",
+      icon: "↗"
+    }
+  ];
+
+  const funnelStages = [
+    { name: "New Leads", value: newCount, fill: "#5e6ad2" },
+    { name: "Contacted", value: contacted, fill: "#5b9ef7" },
+    { name: "Qualified", value: responded, fill: "#60c7b1" },
+    { name: "Proposal", value: Math.max(Math.min(won + Math.max(contacted - responded, 0), 100), 0), fill: "#f3c76a" },
+    { name: "Won", value: won, fill: "#f1a4a4" }
+  ];
+
+  const funnelWidths = [312, 252, 190, 126, 72];
+  const funnelSvg = funnelStages.map((stage, index) => {
+    const value = Math.max(stage.value || 0, 0);
+    const width = funnelWidths[index] || 70;
+    const xCenter = 220;
+    const topY = 18 + index * 36;
+    const blockH = 28;
+    const left = xCenter - width / 2;
+    const right = xCenter + width / 2;
+    const lowerLeft = xCenter - (width * 0.46);
+    const lowerRight = xCenter + (width * 0.46);
+    const points = `${left},${topY} ${right},${topY} ${lowerRight},${topY + blockH} ${lowerLeft},${topY + blockH}`;
+
+    return `
+      <g>
+        <polygon points="${points}" fill="${stage.fill}" opacity="0.96" />
+        <text x="${xCenter}" y="${topY + 18}" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="700">${value.toLocaleString()}</text>
+        <text x="8" y="${topY + 18}" fill="#1f2937" font-size="11" font-weight="600">${esc(stage.name)}</text>
+      </g>
+    `;
+  }).join("");
+
+  const pipelineTotal = funnelStages.reduce((sum, stage) => sum + stage.value, 0);
+
+  return `
+    <div style="display:grid;gap:18px; padding:4px 0 0;">
+      <div style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(300px,0.7fr);gap:18px;align-items:stretch;">
+        <div style="margin: 20px 0"> 
+            <div>
+              <div style="font-size:12px;color:#6b7280;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Welcome back  <span style="font-size:16px;font-weight:700;color:#111827;margin-top:2px;">Alex!👋</span></div>
+            
+              <div style="font-size:12px;color:#4b5563;margin-top:2px;">Here's what's happening with your business today.</div>
+            </div>
+        </div>
+
+        <div style="display:flex; justify-content: flex-end">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Today</button>
+            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Last 7 days</button>
+            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Last 30 days</button>
+          </div>
+         
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(180px,1fr));gap:16px;">
+        ${statCards.map((card) => `
+          <div style="background:#f7f7f5;border:1px solid #e7e5e4;border-radius:12px;padding:16px 18px 14px;box-shadow:0 8px 18px rgba(15,23,42,0.03);min-height:118px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div style="font-size:12px;color:#6b7280;font-weight:600;letter-spacing:0.02em;">${esc(card.label)}</div>
+              <div style="display:grid;place-items:center;width:30px;height:30px;border-radius:10px;background:${card.bg};color:${card.accent};font-size:16px;line-height:1;">${card.icon}</div>
+            </div>
+            <div style="margin-top:18px;font-size:31px;line-height:1.1;font-weight:700;color:#1f2937;letter-spacing:-0.04em;">${esc(card.value)}</div>
+            <div style="margin-top:12px;display:flex;align-items:center;gap:8px;font-size:12px;color:#1f7a4d;font-weight:600;">
+              <span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:rgba(31,122,77,0.12);font-size:11px;">↗</span>
+              ${esc(card.delta)}
+            </div>
+          </div>
+        `).join("")}
+      </div>
+
+      <div style="display:grid;grid-template-columns:1.75fr 1fr;gap:20px;align-items:stretch;">
+        <section style="background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:18px 18px 12px;box-shadow:0 8px 28px rgba(15,23,42,0.02);">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Sales Overview</div>
+            <div style="display:flex;align-items:center;gap:14px;font-size:12px;color:#6b7280;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#6366f1;"></span>
+                <span>Revenue</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#d9d9d8;"></span>
+                <span>Deals</span>
+              </div>
+              <span style="padding-left:8px;color:#374151;">May 1 – May 31, 2024</span>
+            </div>
+          </div>
+
+          <div style="height:210px;position:relative;border-radius:10px;background:linear-gradient(180deg, rgba(99,102,241,0.04), rgba(255,255,255,0) 38%);padding:8px 8px 0;">
+            <svg viewBox="0 0 440 170" width="100%" height="170" aria-label="Revenue and deals chart" xmlns="http://www.w3.org/2000/svg">
+              <g stroke="rgba(148,163,184,0.38)" stroke-width="1">
+                <line x1="14" y1="18" x2="420" y2="18" />
+                <line x1="14" y1="56" x2="420" y2="56" />
+                <line x1="14" y1="94" x2="420" y2="94" />
+                <line x1="14" y1="132" x2="420" y2="132" />
+                <line x1="14" y1="170" x2="420" y2="170" />
+              </g>
+              <path d="${revenueLine}" fill="none" stroke="#5b63d9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="${dealsLine}" fill="none" stroke="#d7d7d7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+              ${trendValues.map((entry, index) => {
+                const x = 14 + (index * ((420 - 28) / (trendValues.length - 1 || 1)));
+                const revenueY = 18 + 150 - ((revenueSeries[index] / maxChartValue) * 150);
+                const dealsY = 18 + 150 - ((dealsSeries[index] / maxChartValue) * 150) + 6;
+                return `
+                  <g>
+                    <circle cx="${x}" cy="${revenueY}" r="3.6" fill="#5b63d9" />
+                    <circle cx="${x}" cy="${dealsY}" r="3.6" fill="#d7d7d7" />
+                  </g>
+                `;
+              }).join("")}
+            </svg>
+            <div style="display:flex;justify-content:space-between;padding:0 8px 0 6px;margin-top:-2px;font-size:11px;color:#6b7280;">
+              ${trendValues.map(item => `<span>${esc(item.label)}</span>`).join("")}
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px;">
+            <div>
+              <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Total Revenue</div>
+              <div style="display:flex;align-items:baseline;gap:8px;">
+                <span style="font-size:17px;font-weight:700;color:#111827;">$78,500</span>
+                <span style="font-size:11px;color:#1f7a4d;font-weight:600;">↑ 20.4%</span>
+              </div>
+            </div>
+            <div>
+              <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Deals Closed</div>
+              <div style="display:flex;align-items:baseline;gap:8px;">
+                <span style="font-size:17px;font-weight:700;color:#111827;">42</span>
+                <span style="font-size:11px;color:#1f7a4d;font-weight:600;">↑ 16.7%</span>
+              </div>
+            </div>
+            <div>
+              <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Average Deal Size</div>
+              <div style="display:flex;align-items:baseline;gap:8px;">
+                <span style="font-size:17px;font-weight:700;color:#111827;">$1,869</span>
+                <span style="font-size:11px;color:#1f7a4d;font-weight:600;">↑ 10.3%</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section style="background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:18px 18px 14px;box-shadow:0 8px 28px rgba(15,23,42,0.02);">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Deals Pipeline</div>
+            <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;border:1px solid #e5e7eb;background:#f9fafb;color:#374151;font-size:12px;">
+              <span>All Pipelines</span>
+              <span>▾</span>
+            </div>
+          </div>
+
+          <svg viewBox="0 0 420 220" width="100%" height="220" aria-label="Deals pipeline chart" xmlns="http://www.w3.org/2000/svg" style="display:block;margin-top:8px;">
+            ${funnelSvg}
+          </svg>
+
+          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:8px;border-top:1px solid #f0f0ee;padding-top:14px;">
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;">Total Pipeline Value</div>
+            <div style="font-size:18px;font-weight:700;color:#111827;">$${Math.max((won + responded + contacted) * 250, 0).toLocaleString()}</div>
+          </div>
+        </section>
+      </div>
+    </div>
+  `;
+}
+
 const VIEWS = {
   crm(d, sub){
-    const activeSub = sub || "scan";
-    const subtabs = subtabBar("crm", [["scan", "SCAN"], ["leads", "LEAD"], ["knowledge", "KNOWLEDGE"]], activeSub);
-
+    const activeSub = sub || "overview";
+    if (activeSub === "overview") {
+      setTimeout(loadCrmLeadsData, 50);
+      return `<div id="crm-overview-container">${renderCrmOverviewHTML()}</div>`;
+    }
+    if (activeSub === "knowledge/sequence") {
+      setTimeout(renderSequenceBuilder, 0);
+      return `<div id="sequence-builder-container"></div>`;
+    }
+    if (activeSub === "youtube") {
+      setTimeout(loadYoutubeOverview, 50);
+      return `<div id="youtube-social-container">${renderYoutubeHTML()}</div>`;
+    }
+    if (activeSub === "facebook") {
+      setTimeout(loadFacebookPageData, 50);
+      return `<div id="facebook-page-container">${renderFacebookPageHTML()}</div>`;
+    }
+    if (activeSub === "gmail") {
+      setTimeout(loadGmailInboxData, 50);
+      return `<div id="gmail-inbox-container">${renderGmailInboxHTML()}</div>`;
+    }
     if (activeSub === "leads") {
       setTimeout(loadCrmLeadsData, 50);
-      return subtabs + `<div id="crm-leads-container">${renderCrmLeadsHTML()}</div>`;
+      return `<div id="crm-leads-container">${renderCrmLeadsHTML()}</div>`;
     }
-    if (activeSub === "knowledge") {
-      setTimeout(loadKnowledgeData, 50);
-      return subtabs + `<div id="knowledge-sources-container">${renderKnowledgeHTML()}</div>`;
-    }
-
     setTimeout(loadSocialScannerData, 50);
-    return subtabs + `<div id="social-scanner-view-container">${renderSocialScannerHTML()}</div>`;
+    return `<div id="social-scanner-view-container">${renderSocialScannerHTML()}</div>`;
   },
   models(d){
     // Provider card grid (logo / status dot / edit / enable-disable). Editing
@@ -1731,10 +2840,13 @@ const VIEWS = {
     const tabs = [["overview","Overview"],["semantic","Semantic",d.facts.length],
       ["episodic","Episodic",d.episodes.length],["skills","Skills",d.skills.length],
       ["soul","SOUL"],["consolidation","Consolidation",d.chat_pending],
-      ["usage","LLM usage",(d.turns||[]).flatMap(t => t.llm_calls||[]).filter(call => call.provider && call.usage).length]];
+      ["knowledge","Knowledge"]];
     let h = subtabBar("memory", tabs, sub);
     if (sub==="semantic") return h + memSemantic(d);
-    if (sub==="usage") return h + memUsage(d);
+    if (sub==="knowledge") {
+      setTimeout(loadKnowledgeData, 50);
+      return h + `<div id="knowledge-sources-container">${renderKnowledgeHTML()}</div>`;
+    }
     if (sub==="episodic") return h + memEpisodic(d);
     if (sub==="skills") return h + memSkills(d);
     if (sub==="soul") return h + memSoul(d);

@@ -38,25 +38,26 @@ def prepare_source(conn: sqlite3.Connection, source_id: str) -> dict:
 
     run_id = _id("run")
     started = _now()
+    version_id = source["pending_version_id"] or source["current_version_id"]
     conn.execute(
         """INSERT INTO knowledge_preparation_runs
            (id, source_id, version_id, status, started_at)
-           VALUES (?, ?, ?, 'PENDING', ?)""",
-        (run_id, source_id, source["current_version_id"], started),
+              VALUES (?, ?, ?, 'PENDING', ?)""",
+          (run_id, source_id, version_id, started),
     )
     try:
         passages = split_content(source["content"])
-        conn.execute("DELETE FROM knowledge_passages WHERE version_id = ?", (source["current_version_id"],))
+        conn.execute("DELETE FROM knowledge_passages WHERE version_id = ?", (version_id,))
         for sequence, (text, location) in enumerate(passages):
             conn.execute(
                 """INSERT INTO knowledge_passages (id, version_id, sequence, text, location)
                    VALUES (?, ?, ?, ?, ?)""",
-                (_id("passage"), source["current_version_id"], sequence, text, location),
+                (_id("passage"), version_id, sequence, text, location),
             )
         finished = _now()
         conn.execute(
             """UPDATE knowledge_source_versions SET prepared_at = ? WHERE id = ?""",
-            (finished, source["current_version_id"]),
+            (finished, version_id),
         )
         conn.execute(
             """UPDATE knowledge_sources

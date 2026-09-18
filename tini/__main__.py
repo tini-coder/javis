@@ -3,6 +3,8 @@
   tini                       chat in the terminal (default)
     tini dashboard             the browser cockpit → localhost:9000 (+ Telegram if configured)
   tini connections           list configured integrations and their health
+    tini connect google-drive [file.json]  connect Google Drive through OAuth or a token JSON
+    tini connect youtube [client.json]      connect YouTube through browser OAuth
   tini voice                 talk to it (needs the [voice] extra)
   tini telegram              phone → laptop (needs TELEGRAM_BOT_TOKEN)
   tini discord               Discord → laptop (needs DISCORD_BOT_TOKEN)
@@ -32,6 +34,27 @@ def main() -> None:
         from tini.integrations import cli_main
 
         sys.exit(cli_main())
+    elif args[0] == "connect" and len(args) >= 2 and args[1] in {"google-drive", "drive"}:
+        from tini.config import load_settings
+        from tini.memory.knowledge.google_drive import connect, connect_from_file
+
+        try:
+            home = load_settings().home
+            cached = connect_from_file(home, args[2]) if len(args) >= 3 else connect(home)
+            print(f"Google Drive credentials cached at {cached}")
+        except (RuntimeError, OSError, ValueError) as exc:
+            print(f"Google Drive connection failed: {exc}")
+            sys.exit(1)
+    elif args[0] == "connect" and len(args) >= 2 and args[1] in {"youtube", "yt"}:
+        from tini.config import load_settings
+        from tini.tools.youtube import connect
+
+        try:
+            cached = connect(load_settings().home, args[2] if len(args) >= 3 else None)
+            print(f"YouTube credentials cached at {cached}")
+        except (RuntimeError, OSError, ValueError) as exc:
+            print(f"YouTube connection failed: {exc}")
+            sys.exit(1)
     elif args[0] == "voice":
         from tini.gateway.voice import main as voice_main
 

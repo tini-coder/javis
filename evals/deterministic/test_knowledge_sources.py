@@ -18,6 +18,7 @@ from tini.memory.knowledge.search import search_sources
 from tini.memory.knowledge.service import change_source_status
 from tini.memory.knowledge.store import KnowledgeStore
 from tini.memory.knowledge.upload import parse_source_upload
+from tini.memory.knowledge import google_drive
 from tini.memory import Memory
 from tini.ops import auth
 
@@ -186,10 +187,45 @@ def test_dashboard_knowledge_views_keep_table_and_map_renderers():
     assert 'Move all documents out of this group first' in source
     assert "function saveKnowledgeSource()" in source
     assert "function removeKnowledgeSource()" in source
+    assert "function googleDriveFileId(value)" in source
+    assert "function importKnowledgeFromDrive()" in source
+    assert "knowledge-source-add-group" in source
+    assert "knowledge-button-drive-icon" in source
+    assert 'class="knowledge-modal-tabs knowledge-source-add-group"' in source
+    assert 'onclick="openKnowledgeUploadModal()">Add source</button>' in source
+    assert 'src="/static/logos/connections/google_drive.svg"' in source
+    assert 'fetch("/api/knowledge/drive/sync"' in source
+    assert 'file_id: fileId' in source
+    assert 'group_id: groupInput && groupInput.value ? groupInput.value : null' in source
+    assert 'expires_at: expiresInput && expiresInput.value ? expiresInput.value : null' in source
     assert "knowledge-edit-content" in source
     assert "knowledge-source-modal" in source
     assert 'id="knowledge-edit-group"' in source
     assert 'id="knowledge-edit-expires"' in source
+
+
+def test_sequence_builder_is_nested_under_knowledge_without_crm_tabs():
+    root = Path(__file__).parents[2] / "tini" / "ops" / "static"
+    views = (root / "js" / "views.js").read_text(encoding="utf-8")
+    main = (root / "js" / "main.js").read_text(encoding="utf-8")
+    index = (root / "index.html").read_text(encoding="utf-8")
+    assert 'href="#crm/knowledge/sequence"' in index
+    assert 'data-sub="knowledge/sequence"' in index
+    assert 'let subRaw = routeParts.join("/");' in main
+    assert 'activeSub === "knowledge/sequence"' in views
+    assert "function sequenceAddNode(type" in views
+    assert "function sequenceValidate()" in views
+    assert "function sequenceToggleConnect()" in views
+    assert "function sequenceDeleteEdge(from, to, event)" in views
+    assert "Click to remove connection" in views
+    assert "sequence-stop" not in views
+
+
+def test_dashboard_exposes_drive_sync_route():
+    dashboard = Path(__file__).parents[2] / "tini" / "ops" / "dashboard.py"
+    source = dashboard.read_text(encoding="utf-8")
+    assert 'self.path == "/api/knowledge/drive/sync"' in source
+    assert "file_id is required" in source
 
 
 def test_role_group_grants_filter_sources_and_search_results(knowledge_db: sqlite3.Connection):
@@ -241,6 +277,61 @@ def test_failed_new_version_keeps_previous_ready_version(monkeypatch, knowledge_
     current = search_sources(knowledge_db, "original policy")
     assert current and current[0]["source_version_id"] == original["source_version_id"]
     assert search_sources(knowledge_db, "classified memorandum") == []
+
+
+def test_google_drive_sync_is_idempotent_and_promotes_revisions(monkeypatch, knowledge_db: sqlite3.Connection):
+    group = KnowledgeStore(knowledge_db).create_group("Drive docs")
+    payload = {
+        "title": "Drive handbook", "source_type": "text", "content": "drive original",
+        "origin": "Drive handbook", "external_id": "drive-1",
+        "external_url": "https://drive.google.com/open?id=drive-1",
+        "external_mime_type": "text/plain", "external_modified_at": "2026-09-16T10:00:00Z",
+        "external_revision_id": "1",
+    }
+    monkeypatch.setattr(google_drive, "fetch_file", lambda home, file_id: dict(payload))
+
+    first = google_drive.sync_file(knowledge_db, Path("/tmp"), "drive-1", group_id=group["id"])
+    same = google_drive.sync_file(knowledge_db, Path("/tmp"), "drive-1")
+    assert same["id"] == first["id"]
+    assert same["version_number"] == 1
+
+    payload.update({"content": "drive revision two", "external_revision_id": "2"})
+    updated = google_drive.sync_file(knowledge_db, Path("/tmp"), "drive-1")
+    assert updated["id"] == first["id"]
+    assert updated["status"] == SourceStatus.READY.value
+    assert updated["version_number"] == 2
+    assert updated["group_id"] == group["id"]
+    assert search_sources(knowledge_db, "drive revision two")[0]["source_id"] == first["id"]
+
+
+def test_google_drive_authorized_user_json_can_be_installed(tmp_path: Path):
+    credential_file = tmp_path / "authorized-user.json"
+    credential_file.write_text(
+        '{"type":"authorized_user","client_id":"client","client_secret":"secret",'
+        '"refresh_token":"refresh"}',
+        encoding="utf-8",
+    )
+
+    target = google_drive.connect_from_file(tmp_path, credential_file)
+
+    assert Path(target).name == "google-drive-token.json"
+    assert '"refresh_token": "refresh"' in Path(target).read_text(encoding="utf-8")
+
+
+def test_google_drive_rejects_client_only_json(tmp_path: Path):
+    credential_file = tmp_path / "credentials.json"
+    credential_file.write_text('{"installed":{"client_id":"client"}}', encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="OAuth client config"):
+        google_drive.connect_from_file(tmp_path, credential_file)
+
+
+def test_google_drive_rejects_web_oauth_client_for_loopback_flow(tmp_path: Path):
+    credential_file = tmp_path / "credentials.json"
+    credential_file.write_text('{"web":{"client_id":"client"}}', encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="Web application.*Desktop app"):
+        google_drive.connect(tmp_path)
 
 
 def test_upload_parser_accepts_utf8_txt_and_markdown():

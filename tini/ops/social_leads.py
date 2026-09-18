@@ -81,13 +81,18 @@ def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any
     try:
         from tini.services.scanners.worker import process_scan_job
         new_count = process_scan_job(conn, job_id, channel_id, limit=10)
+        job = conn.execute(
+            "SELECT status, error_message FROM scan_jobs WHERE id = ?", (job_id,)
+        ).fetchone()
+        job_status = job["status"] if job else "COMPLETED"
 
         return {
-            "status": "success",
+            "status": "partial" if job_status == "PARTIAL" else "success",
             "job_id": job_id,
             "channel_id": channel_id,
             "leads_found": new_count,
             "scanned_at": now_str,
+            "error": job["error_message"] if job and job["error_message"] else "",
         }
     except Exception as exc:
         return {
@@ -140,6 +145,13 @@ def update_lead_status(conn: sqlite3.Connection, lead_id: int, new_status: str) 
     conn.execute("UPDATE social_leads SET status = ? WHERE id = ?", (new_status, lead_id))
     conn.commit()
     return True
+
+
+def delete_lead(conn: sqlite3.Connection, lead_id: int) -> bool:
+    """Permanently delete one CRM lead and report whether it existed."""
+    cursor = conn.execute("DELETE FROM social_leads WHERE id = ?", (lead_id,))
+    conn.commit()
+    return cursor.rowcount > 0
 
 
 def update_channel_config(

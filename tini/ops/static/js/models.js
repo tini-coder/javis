@@ -294,7 +294,7 @@ function openProviderModal(provider){
   root.innerHTML = `<div class="provmodal-back" onclick="closeProviderModal()">
     <div class="provmodal${current ? " provmodal-models" : ""}" onclick="event.stopPropagation()">
       <div class="u" style="display:flex;justify-content:space-between;align-items:center">
-        <b>${esc(p.name)}</b><a class="reveal" onclick="closeProviderModal()">✕</a></div>
+        <b>${esc(p.name)}</b><a class="reveal" onclick="closeProviderModal()">${icon("x")}</a></div>
       <label class="fld"><span>API key <span class="meta">(${esc(f.name || "")})</span>
         ${f.configured ? `<span class="srcpill" style="background:var(--good-soft);color:var(--good)">set ····${esc(f.last4 || "")}</span>`
                        : `<span class="srcpill apple">not set</span>`}</span>

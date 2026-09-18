@@ -104,6 +104,25 @@ class Settings:
     youtube: bool = field(
         default_factory=lambda: os.getenv("TINI_YOUTUBE", "") in ("1", "true", "yes")
     )
+    # Read-only Gmail inbox for the CRM section. Token cached in .tini/gmail-token.json;
+    # credentials file path mirrors the Google Drive convention.
+    gmail: bool = field(
+        default_factory=lambda: os.getenv("TINI_GMAIL", "") in ("1", "true", "yes")
+    )
+    gmail_credentials_file: str = field(
+        default_factory=lambda: os.getenv(
+            "GOOGLE_GMAIL_CREDENTIALS_FILE", ".tini/credentials.json"
+        )
+    )
+    tiktok_research_access_token: str = field(
+        default_factory=lambda: os.getenv("TIKTOK_RESEARCH_ACCESS_TOKEN", "")
+    )
+    tiktok_research_api_url: str = field(
+        default_factory=lambda: os.getenv(
+            "TIKTOK_RESEARCH_API_URL",
+            "https://open.tiktokapis.com/v2/research/video/query/",
+        )
+    )
     # Give the agent read/write access to Apple Calendar, Mail, Reminders, Notes
     # (macOS; first use triggers the system Automation permission prompts).
     apple_tools: bool = field(

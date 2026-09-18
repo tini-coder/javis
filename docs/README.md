@@ -4,6 +4,23 @@ Documentation, architecture guides, and filming notes. Feature specifications li
 
 ## Reference & System Architecture
 
+## Linear MCP
+
+Tini can connect to Linear through the official MCP server. Install the optional
+MCP dependency and make sure Node.js/npm are available:
+
+```sh
+pip install -e '.[mcp]'
+```
+
+Copy `examples/linear.mcp.json` to `.tini/mcp.json`, preserving any existing
+servers. On the first start, `mcp-remote` opens Linear's OAuth flow. The Linear
+server exposes read tools for issues, projects, comments, assignees, and status.
+
+Tini may create a Linear issue only after it shows the proposed team, title,
+description, owner, priority, and due date and the user explicitly confirms.
+Never put a Linear API key or OAuth token in this repository.
+
 | file | what it answers |
 |---|---|
 | [architecture.md](architecture.md) | The four pillars, and which file corresponds to which architecture box |

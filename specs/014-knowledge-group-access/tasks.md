@@ -85,6 +85,17 @@
 - [x] **T027** Make Map the default document list view and preserve Table as an explicit alternate · `tini/ops/static/js/views.js`
 - [x] **T028** Verify group/expiry editing from the source detail popup and default Map behavior · `evals/deterministic/test_knowledge_sources.py`, repository validation
 
+## Phase 11: Google Drive Connector
+
+- [x] **T029** Add Drive source metadata and backward-compatible schema migration · `tini/db.py`, `tini/memory/knowledge/store.py`
+- [x] **T030** Add read-only Drive OAuth, file export/download, idempotent revision sync, and lifecycle promotion · `tini/memory/knowledge/google_drive.py`, `tini/memory/knowledge/preparation.py`
+- [x] **T031** Add deterministic connector revision and group-preservation coverage · `evals/deterministic/test_knowledge_sources.py`
+- [x] **T033** Expose authenticated Drive sync by file ID through the dashboard API · `tini/ops/dashboard.py`
+- [x] **T034** Register Google Drive in the Connections surface with enable toggle, OAuth client path, health probe, and logo · `tini/integrations.py`, `tini/memory/knowledge/google_drive.py`, `tini/ops/static/logos/connections/google_drive.svg`
+- [ ] **T032** Add dashboard Drive picker/sync controls and scheduled sync worker · `tini/ops/static/js/views.js`, `tini/ops/dashboard.py`, `tini/ops/knowledge_sync.py`
+
+Connector status: the backend, file-based credential import, authenticated file-ID sync API, Connections card, idempotent revision sync, and lifecycle promotion are implemented. Drive Picker and scheduled background sync remain deferred.
+
 ## Dependencies & Execution Order
 
 Schema and auth helpers (Wave 1) block visibility queries (Wave 2), which block dashboard enforcement and UI work. Group CRUD and role grant UI follow the server contracts. Validation runs after all implementation waves.

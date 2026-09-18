@@ -4,13 +4,50 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import random
+import re
 from datetime import datetime
 from typing import List, Optional
 
 from tini.services.scanners.base import BaseSocialScanner, RawLead
 
 logger = logging.getLogger(__name__)
+
+
+def normalize_facebook_comment(
+    record: dict, keywords: list[str], group_url: str,
+) -> RawLead | None:
+    """Normalize only an observed comment with real source identity/evidence."""
+    comment_id = str(record.get("comment_id") or "").strip()
+    content = str(record.get("content") or "").strip()
+    comment_url = str(record.get("comment_url") or "").strip()
+    if not comment_id or not content or not comment_url:
+        return None
+    folded = content.casefold()
+    matched = next((keyword for keyword in keywords if keyword.casefold() in folded), None)
+    if keywords and matched is None:
+        return None
+    return RawLead(
+        channel_id="facebook",
+        external_post_id=f"fb_comment_{comment_id}",
+        external_author_id=str(record.get("author_id") or "").strip(),
+        author_name=str(record.get("author_name") or "").strip(),
+        author_profile_url=str(record.get("author_url") or "").strip(),
+        content_snippet=content[:500],
+        source_type="COMMENT",
+        parent_post_id=str(record.get("post_id") or "").strip(),
+        post_url=str(record.get("post_url") or "").strip(),
+        raw_metadata={
+            "source_verified": True,
+            "comment_id": comment_id,
+            "post_id": str(record.get("post_id") or "").strip(),
+            "group_url": group_url,
+            "comment_url": comment_url,
+            "matched_keyword": matched or "",
+            "retrieved_at": datetime.now().isoformat(timespec="seconds"),
+        },
+    )
 
 # Attempt importing Crawlee PlaywrightCrawler
 try:
@@ -25,9 +62,12 @@ except ImportError:
 class FacebookScanner(BaseSocialScanner):
     """Scanner adapter for Facebook Groups, Pages, and Post search using Crawlee + Playwright."""
 
-    def __init__(self, headless: bool = True):
+    def __init__(self, headless: bool = True, user_data_dir: str | None = None):
         super().__init__(channel_id="facebook")
         self.headless = headless
+        self.user_data_dir = user_data_dir or os.getenv(
+            "TINI_FACEBOOK_USER_DATA_DIR", ".tini/facebook-profile"
+        )
 
     def scan_channel(
         self,
@@ -58,17 +98,64 @@ class FacebookScanner(BaseSocialScanner):
         target_urls = source_urls or [
             f"https://www.facebook.com/search/posts/?q={kw}" for kw in (keywords or ["software"])
         ]
+        group_scan = any("/groups/" in url for url in target_urls)
 
         crawler = PlaywrightCrawler(
             max_requests_per_crawl=limit,
             max_request_retries=3,
             headless=self.headless,
+            user_data_dir=self.user_data_dir,
         )
 
         @crawler.router.default_handler
         async def request_handler(context: PlaywrightCrawlingContext) -> None:
             page = context.page
             await page.wait_for_selector('body', timeout=10000)
+            body_text = (await page.locator("body").inner_text()).casefold()
+            blocked_markers = (
+                "log in to facebook",
+                "you must log in",
+                "captcha",
+                "temporarily blocked",
+                "you can't access this page",
+            )
+            if any(marker in body_text for marker in blocked_markers):
+                raise RuntimeError("Facebook session/login wall/CAPTCHA blocked this source")
+
+            if group_scan:
+                comment_elements = await page.query_selector_all(
+                    "[data-comment-id], [data-testid*='comment'], div[role='article']"
+                )
+                for comment in comment_elements[:limit]:
+                    comment_id = await comment.get_attribute("data-comment-id")
+                    if not comment_id:
+                        comment_id = await comment.get_attribute("data-id")
+                    links = await comment.query_selector_all("a[href]")
+                    source_link = ""
+                    for link in links:
+                        href = await link.get_attribute("href") or ""
+                        if "comment_id=" in href or "/comment/" in href:
+                            source_link = href if href.startswith("http") else f"https://www.facebook.com{href}"
+                            break
+                    if not comment_id and source_link:
+                        match = re.search(r"comment_id=([^&]+)|/comment/(\d+)", source_link)
+                        comment_id = next((value for value in match.groups() if value), "") if match else ""
+                    if not comment_id:
+                        continue
+                    author_element = await comment.query_selector("[data-author-name], strong, h2")
+                    record = {
+                        "comment_id": comment_id,
+                        "post_id": await comment.get_attribute("data-post-id") or "",
+                        "author_id": await comment.get_attribute("data-author-id") or "",
+                        "author_name": (await author_element.inner_text()).strip() if author_element else "",
+                        "content": (await comment.inner_text()).strip(),
+                        "comment_url": source_link or context.request.url,
+                        "post_url": context.request.url,
+                    }
+                    lead = normalize_facebook_comment(record, keywords, context.request.url)
+                    if lead:
+                        scraped_leads.append(lead)
+                return
             
             # Extract post elements from Facebook DOM
             post_elements = await page.query_selector_all('div[role="article"], div[data-ad-preview="message"]')

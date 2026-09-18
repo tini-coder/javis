@@ -2,6 +2,21 @@
 // Split out of app.js: classic <script>, shared global scope (no build
 // step, no modules). Load order + rules: static/README.md.
 
+function icon(name, label = "") {
+  const accessible = label ? ` role="img" aria-label="${esc(label)}"` : " aria-hidden=\"true\"";
+  return `<i data-lucide="${esc(name)}" class="ui-icon"${accessible}></i>`;
+}
+
+function refreshIcons() {
+  if (!window.lucide || !document.querySelector("i[data-lucide]")) return;
+  window.lucide.createIcons();
+  document.querySelectorAll("svg[data-lucide]").forEach(svg => svg.removeAttribute("data-lucide"));
+}
+
+if (window.MutationObserver) {
+  new MutationObserver(() => refreshIcons()).observe(document.body, {childList: true, subtree: true});
+}
+
 // Escapes quotes too, not just &<>. Text nodes never needed it, and for a long
 // time nothing put model output inside an ATTRIBUTE — so the gap was invisible.
 // The copy buttons (#58) are the first place that happens, and a reply

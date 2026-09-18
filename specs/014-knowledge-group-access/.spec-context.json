@@ -247,10 +247,50 @@
       "kind": "complete",
       "by": "ai",
       "at": "2026-09-16T09:12:09.206Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T029",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T10:08:35.712Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T030",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T10:08:35.953Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T031",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T10:08:36.226Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T033",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T10:08:36.466Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T034",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T10:15:40.505Z"
     }
   ],
   "telemetryInstanceId": "f6993e30-ed8e-450d-8a6c-12234d3f54b9",
-  "currentTask": "T028",
+  "currentTask": "T034",
   "task_summaries": {
     "T001": {
       "status": "DONE",
@@ -466,6 +506,46 @@
       "did": "Verified source detail popup group and expiry controls plus default Map regression coverage.",
       "files": [
         "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T029": {
+      "status": "DONE",
+      "did": "Added Google Drive source identity, revision, MIME, modified-time, sync-time, and error metadata with migrations.",
+      "files": [
+        "tini/db.py",
+        "tini/memory/knowledge/store.py"
+      ]
+    },
+    "T030": {
+      "status": "DONE",
+      "did": "Added read-only Drive OAuth, export/download handling, idempotent revision sync, and pending-version promotion.",
+      "files": [
+        "tini/memory/knowledge/google_drive.py",
+        "tini/memory/knowledge/preparation.py"
+      ]
+    },
+    "T031": {
+      "status": "DONE",
+      "did": "Added deterministic Drive revision, idempotency, and group-preservation coverage.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T033": {
+      "status": "DONE",
+      "did": "Added authenticated dashboard sync by Google Drive file ID with group and expiry controls.",
+      "files": [
+        "tini/ops/dashboard.py",
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T034": {
+      "status": "DONE",
+      "did": "Registered Google Drive in Connections with enable toggle, OAuth client path, health probe, and logo.",
+      "files": [
+        "tini/integrations.py",
+        "tini/memory/knowledge/google_drive.py",
+        "tini/ops/static/logos/connections/google_drive.svg"
       ]
     }
   }

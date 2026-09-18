@@ -63,6 +63,7 @@ gcal = [
 youtube = [
     "google-api-python-client>=2.0",
     "google-auth>=2.0",
+    "google-auth-oauthlib>=1.0",
 ]
 # Optional gateway: message Tini from Discord
 discord = [
@@ -109,7 +110,11 @@ notion = [
 ]
 # Optional: connect MCP servers (.tini/mcp.json)
 mcp = [
-    "mcp>=1.0",
+    "mcp>=1.0,<2.0",
+]
+# Optional social lead scanner: Facebook uses Crawlee with Playwright.
+social-scan = [
+    "crawlee[playwright]>=0.4",
 ]
 dev = [
     "pytest>=8.0",

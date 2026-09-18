@@ -154,6 +154,32 @@ def _darwin_tools(env: Mapping[str, str]) -> bool:
     return sys.platform == "darwin" and bool(env.get("TINI_APPLE_TOOLS"))
 
 
+def _google_drive_probe(values: Mapping[str, str]) -> None:
+    from tini.config import load_settings
+    from tini.memory.knowledge.google_drive import _credentials
+
+    credentials = _credentials(load_settings().home)
+    if credentials is None:
+        raise ValueError("Google Drive OAuth is not connected; connect Google Drive first")
+
+
+def _gmail_probe(values: Mapping[str, str]) -> None:
+    from tini.config import load_settings
+    from tini.ops.gmail import _credentials as _gmail_creds
+
+    credentials = _gmail_creds(load_settings().home)
+    if credentials is None:
+        raise ValueError(
+            "Gmail OAuth is not connected; go to Settings → Connections → Gmail and click 'Kết nối Gmail'"
+        )
+
+
+def _youtube_probe(values: Mapping[str, str]) -> None:
+    from tini.tools.youtube import probe_youtube
+
+    probe_youtube(values)
+
+
 INTEGRATIONS: tuple[Integration, ...] = (
     Integration("telegram", "Channels", "Telegram", "Lets Tini receive and send Telegram messages.",
                 (EnvField("TELEGRAM_BOT_TOKEN", "Bot token", required=True, secret=True),
@@ -184,16 +210,38 @@ INTEGRATIONS: tuple[Integration, ...] = (
                  EnvField("TINI_GOOGLE_CALENDAR_ID", "Calendar ID", default="primary")),
                 "gcal", "googleapiclient", "https://developers.google.com/calendar/api/quickstart/python",
                 ReloadMode.AGENT, lambda env: bool(env.get("TINI_GOOGLE_CALENDAR")), None),
+        Integration("google_drive", "Memory & Storage", "Google Drive",
+                    "Lets Tini sync Google Drive documents into the local knowledge base.",
+                    (EnvField("TINI_GOOGLE_DRIVE", "Enable Google Drive", FieldKind.BOOL),
+                     EnvField("GOOGLE_DRIVE_CREDENTIALS_FILE", "OAuth client file",
+                              default=".tini/credentials.json",
+                              help="Desktop OAuth client JSON. OAuth token is cached in .tini/google-drive-token.json.")),
+                    "gcal", "googleapiclient", "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+                    ReloadMode.AGENT, lambda env: env.get("TINI_GOOGLE_DRIVE", "") not in ("", "0"),
+                    _google_drive_probe),
+    Integration("gmail", "CRM", "Gmail",
+                "Kếo email từ Gmail vào CRM Inbox (read-only). Tái dùng Google Desktop OAuth client.",
+                (EnvField("TINI_GMAIL", "Enable Gmail", FieldKind.BOOL),
+                 EnvField("GOOGLE_GMAIL_CREDENTIALS_FILE", "OAuth client file",
+                          default=".tini/credentials.json",
+                          help="Desktop OAuth client JSON. OAuth token is cached in .tini/gmail-token.json. "
+                               "Reuses the same credentials.json as Google Drive if already set up.")),
+                "gcal", "googleapiclient",
+                "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
+                ReloadMode.AGENT,
+                lambda env: env.get("TINI_GMAIL", "") not in ("", "0"),
+                _gmail_probe),
     Integration("youtube", "Analytics & Publishing", "YouTube Studio",
-                "Lets Tini read channel and YouTube Studio analytics.",
+                "Lets Tini read your channel and YouTube Studio analytics.",
                 (EnvField("TINI_YOUTUBE", "Enable YouTube", FieldKind.BOOL),
-                 EnvField("YOUTUBE_ACCESS_TOKEN", "OAuth access token", required=True, secret=True),
-                 EnvField("YOUTUBE_REFRESH_TOKEN", "OAuth refresh token", secret=True),
-                 EnvField("YOUTUBE_CLIENT_ID", "OAuth client ID"),
-                 EnvField("YOUTUBE_CLIENT_SECRET", "OAuth client secret", secret=True),
+                 EnvField("YOUTUBE_CREDENTIALS_FILE", "Desktop OAuth client JSON",
+                          default=".tini/credentials.json",
+                          help="Reuses the existing Google Desktop OAuth client; the resulting token is cached locally."),
+                 EnvField("YOUTUBE_TOKEN_FILE", "Cached token file",
+                          default=".tini/youtube-token.json", secret=True),
                  EnvField("YOUTUBE_CHANNEL_ID", "Channel ID", help="Optional. Empty uses the signed-in channel.")),
                 "youtube", "googleapiclient", "https://console.cloud.google.com/apis/library/youtube.googleapis.com",
-                ReloadMode.AGENT, lambda env: bool(env.get("TINI_YOUTUBE")), None),
+                ReloadMode.AGENT, lambda env: bool(env.get("TINI_YOUTUBE")), _youtube_probe),
     Integration("apple_calendar", "Calendar & Productivity", "Apple Calendar",
                 "Lets Tini work with Apple Calendar on this Mac.",
                 (EnvField("TINI_APPLE_CALENDAR", "Enable Apple Calendar", FieldKind.BOOL),

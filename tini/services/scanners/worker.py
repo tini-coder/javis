@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 from datetime import datetime
@@ -11,6 +12,7 @@ from tini.db import connect
 from tini.services.lead_scoring import score_lead_intent
 from tini.services.scanners.base import BaseSocialScanner, RawLead
 from tini.services.scanners.facebook import FacebookScanner
+from tini.services.scanners.linkedin import LinkedInScanner
 from tini.services.scanners.threads import ThreadsScanner
 from tini.services.scanners.tiktok import TikTokScanner
 
@@ -18,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 SCANNER_REGISTRY: Dict[str, Type[BaseSocialScanner]] = {
     "facebook": FacebookScanner,
+    "linkedin": LinkedInScanner,
     "threads": ThreadsScanner,
     "tiktok": TikTokScanner,
 }
@@ -60,7 +63,9 @@ def process_scan_job(
             keywords = ["phần mềm", "CRM", "Lead Scanner", "AI", "Website"]
 
         # Select scanner adapter
-        scanner_cls = SCANNER_REGISTRY.get(channel_id, FacebookScanner)
+        scanner_cls = SCANNER_REGISTRY.get(channel_id)
+        if scanner_cls is None:
+            raise RuntimeError(f"No scanner configured for channel '{channel_id}'")
         scanner = scanner_cls()
 
         # Run scanner pipeline (Crawlee + Playwright or fallback)
@@ -74,6 +79,9 @@ def process_scan_job(
         current_hour = datetime.now().hour
 
         for r_lead in raw_leads:
+            if channel_id in {"facebook", "linkedin"} and not r_lead.raw_metadata.get("source_verified"):
+                raise RuntimeError(f"{channel_id.title()} scanner returned an unverified result")
+
             # Deduplication check by external_post_id & author
             exists = conn.execute(
                 "SELECT COUNT(*) FROM social_leads WHERE external_post_id = ? AND channel_id = ?",
@@ -87,6 +95,9 @@ def process_scan_job(
             scored = score_lead_intent(r_lead.content_snippet)
             phone = r_lead.phone_number or scored.phone_number
             email = r_lead.email or scored.email
+            posted_at = r_lead.posted_at.isoformat() if r_lead.posted_at else None
+            source_metadata = json.dumps(r_lead.raw_metadata, ensure_ascii=False)
+            source_verified = int(bool(r_lead.raw_metadata.get("source_verified")))
 
             # Get default segment ID if any
             seg_row = conn.execute(
@@ -99,8 +110,9 @@ def process_scan_job(
                 """INSERT INTO social_leads 
                    (channel_id, segment_id, external_post_id, external_author_id, author_name, 
                     author_profile_url, post_url, content_snippet, ai_reason, phone_number, email, 
-                    intent_score, intent_level, status, posted_at, scanned_at) 
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', datetime('now'), datetime('now'))""",
+                    intent_score, intent_level, status, posted_at, scanned_at,
+                    source_verified, source_metadata, is_demo)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', ?, datetime('now'), ?, ?, 0)""",
                 (
                     channel_id,
                     segment_id,
@@ -115,6 +127,9 @@ def process_scan_job(
                     email,
                     scored.intent_score,
                     scored.intent_level,
+                    posted_at,
+                    source_verified,
+                    source_metadata,
                 ),
             )
             inserted_count += 1
@@ -139,12 +154,15 @@ def process_scan_job(
                 (channel_id, current_hour, inserted_count),
             )
 
+        source_errors = getattr(scanner, "last_errors", [])
+        job_status = "PARTIAL" if source_errors and inserted_count else "COMPLETED"
+
         # Complete job
         conn.execute(
             """UPDATE scan_jobs 
-               SET status = 'COMPLETED', leads_found_count = ?, completed_at = datetime('now') 
+               SET status = ?, leads_found_count = ?, error_message = ?, completed_at = datetime('now')
                WHERE id = ?""",
-            (inserted_count, job_id),
+            (job_status, inserted_count, " | ".join(source_errors[:3]), job_id),
         )
         conn.commit()
         logger.info(f"ScanJob #{job_id} completed successfully. {inserted_count} new leads added.")

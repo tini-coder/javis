@@ -1,0 +1,278 @@
+{
+  "workflow": "speckit",
+  "specName": "TikTok Keyword Search Provider",
+  "branch": "subagent",
+  "currentStep": "implement",
+  "status": "implemented",
+  "history": [
+    {
+      "step": "implement",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-09-17T13:52:12.246Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T001",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:12.450Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T002",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:12.810Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T003",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:13.325Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T005",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:13.843Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T006",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:14.344Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T007",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:14.868Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T004",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:56.125Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T008",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:56.522Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T009",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:56.917Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T010",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:57.479Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T011",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:57.984Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T012",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:58.521Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T013",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:52:59.062Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T014",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:53:35.152Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T015",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T13:53:35.616Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-09-17T13:53:35.895Z"
+    }
+  ],
+  "telemetryInstanceId": "36b80a77-d00b-465a-9f2b-71e2dde94951",
+  "currentTask": "T015",
+  "task_summaries": {
+    "T001": {
+      "status": "DONE",
+      "did": "Added Research API fixtures and provider/scanner contract coverage.",
+      "files": [
+        "tests/fixtures/tiktok.py",
+        "tests/test_social_leads.py"
+      ]
+    },
+    "T002": {
+      "status": "DONE",
+      "did": "Added token and endpoint configuration with env example.",
+      "files": [
+        "tini/config.py",
+        ".env.example"
+      ]
+    },
+    "T003": {
+      "status": "DONE",
+      "did": "Added bounded stdlib TikTok Research API provider with pagination and redacted errors.",
+      "files": [
+        "tini/services/scanners/tiktok_api.py"
+      ]
+    },
+    "T005": {
+      "status": "DONE",
+      "did": "Added keyword-only empty, pagination, duplicate, and provider failure tests.",
+      "files": [
+        "tests/test_social_leads.py"
+      ]
+    },
+    "T006": {
+      "status": "DONE",
+      "did": "Connected TikTok scanner keyword path to official provider and verified video evidence.",
+      "files": [
+        "tini/services/scanners/tiktok.py"
+      ]
+    },
+    "T007": {
+      "status": "DONE",
+      "did": "Preserved URL fixture parsing while making keyword search the product path.",
+      "files": [
+        "tini/services/scanners/tiktok.py"
+      ]
+    },
+    "T004": {
+      "status": "DONE",
+      "did": "Reused existing provenance columns and worker persistence for provider metadata.",
+      "files": [
+        "tini/db.py",
+        "tini/services/scanners/worker.py"
+      ]
+    },
+    "T008": {
+      "status": "DONE",
+      "did": "Added evidence validation, missing fields, and enrichment-safe fixture coverage.",
+      "files": [
+        "tests/test_social_leads.py"
+      ]
+    },
+    "T009": {
+      "status": "DONE",
+      "did": "Persisted verified provider provenance through the existing worker lead metadata path.",
+      "files": [
+        "tini/services/scanners/tiktok.py",
+        "tini/services/scanners/worker.py"
+      ]
+    },
+    "T010": {
+      "status": "DONE",
+      "did": "Removed TikTok source URL input and added archived-data freshness guidance.",
+      "files": [
+        "tini/ops/static/js/views.js"
+      ]
+    },
+    "T011": {
+      "status": "DONE",
+      "did": "Covered provider credential, malformed, pagination, duplicate, and failure states with deterministic tests.",
+      "files": [
+        "tests/test_social_leads.py"
+      ]
+    },
+    "T012": {
+      "status": "DONE",
+      "did": "Mapped provider setup, auth, quota, timeout, and malformed response failures to safe errors.",
+      "files": [
+        "tini/services/scanners/tiktok_api.py"
+      ]
+    },
+    "T013": {
+      "status": "DONE",
+      "did": "Rendered keyword-only TikTok guidance and provider freshness messaging.",
+      "files": [
+        "tini/ops/static/js/views.js"
+      ]
+    },
+    "T014": {
+      "status": "DONE",
+      "did": "Documented Research API token setup, approval prerequisite, freshness, and keyword migration.",
+      "files": [
+        "specs/021-tiktok-keyword-search/quickstart.md"
+      ]
+    },
+    "T015": {
+      "status": "DONE",
+      "did": "Ran focused TikTok tests, lint, syntax, smoke, and diff validation.",
+      "files": [
+        "tests/test_social_leads.py",
+        "tini/services/scanners/tiktok.py",
+        "tini/services/scanners/tiktok_api.py",
+        "tini/ops/static/js/views.js"
+      ]
+    }
+  },
+  "last_action": "TikTok keyword Research API implementation complete; focused tests pass; gate blocked by unrelated Google Drive failures",
+  "verified": [
+    {
+      "what": "TikTok keyword scanner and repository gate",
+      "command": "uv run pytest -q tests/test_social_leads.py -k tiktok; make gate",
+      "result": "TikTok focused tests pass; repository gate has 680 passed, 62 skipped, 3 unrelated pre-existing failures",
+      "warnings": [
+        "test_registry_contract expected 25 integrations but found 26",
+        "Google Drive optional dependency test failed because gcal extra is not installed",
+        "google_drive.svg lacks title"
+      ]
+    }
+  ],
+  "concerns": [
+    {
+      "note": "Repository gate remains closed by unrelated Google Drive/integration worktree changes; TikTok focused validation is green.",
+      "step": "implement"
+    }
+  ]
+}

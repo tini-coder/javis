@@ -154,7 +154,10 @@ CREATE TABLE IF NOT EXISTS social_leads (
     intent_level TEXT DEFAULT 'MEDIUM',
     status TEXT DEFAULT 'NEW',  -- 'NEW' (Vừa quét), 'CONTACTED' (Đã liên hệ), 'RESPONDED' (Phản hồi), 'WON' (Thành công), 'CANCELLED' (Đã huỷ)
     posted_at TEXT DEFAULT (datetime('now')),
-    scanned_at TEXT DEFAULT (datetime('now'))
+    scanned_at TEXT DEFAULT (datetime('now')),
+    source_verified INTEGER DEFAULT 0,
+    source_metadata TEXT DEFAULT '{}',
+    is_demo INTEGER DEFAULT 0
 );
 
 -- Knowledge source brain: user-managed source records and immutable versions
@@ -188,6 +191,14 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
     current_version_id TEXT,
     pending_version_id TEXT,
     expires_at TEXT,
+    source_provider TEXT NOT NULL DEFAULT 'upload',
+    external_id TEXT,
+    external_url TEXT,
+    external_mime_type TEXT,
+    external_modified_at TEXT,
+    external_revision_id TEXT,
+    last_synced_at TEXT,
+    sync_error TEXT DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     last_error TEXT DEFAULT '',
@@ -310,11 +321,34 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE social_leads ADD COLUMN company_name TEXT DEFAULT ''")
     if "post_url" not in sl_cols:
         conn.execute("ALTER TABLE social_leads ADD COLUMN post_url TEXT DEFAULT ''")
+    if "source_verified" not in sl_cols:
+        conn.execute("ALTER TABLE social_leads ADD COLUMN source_verified INTEGER DEFAULT 0")
+    if "source_metadata" not in sl_cols:
+        conn.execute("ALTER TABLE social_leads ADD COLUMN source_metadata TEXT DEFAULT '{}'")
+    if "is_demo" not in sl_cols:
+        conn.execute("ALTER TABLE social_leads ADD COLUMN is_demo INTEGER DEFAULT 0")
+    conn.execute(
+        "UPDATE social_leads SET is_demo = 1 WHERE channel_id = 'linkedin' "
+        "AND external_post_id IS NULL AND is_demo = 0"
+    )
     source_cols = {r[1] for r in conn.execute("PRAGMA table_info(knowledge_sources)").fetchall()}
     if "pending_version_id" not in source_cols:
         conn.execute("ALTER TABLE knowledge_sources ADD COLUMN pending_version_id TEXT")
     if "expires_at" not in source_cols:
         conn.execute("ALTER TABLE knowledge_sources ADD COLUMN expires_at TEXT")
+    source_columns = {
+        "source_provider": "TEXT NOT NULL DEFAULT 'upload'",
+        "external_id": "TEXT",
+        "external_url": "TEXT",
+        "external_mime_type": "TEXT",
+        "external_modified_at": "TEXT",
+        "external_revision_id": "TEXT",
+        "last_synced_at": "TEXT",
+        "sync_error": "TEXT DEFAULT ''",
+    }
+    for name, definition in source_columns.items():
+        if name not in source_cols:
+            conn.execute(f"ALTER TABLE knowledge_sources ADD COLUMN {name} {definition}")
     marker = conn.execute(
         "SELECT 1 FROM knowledge_access_migrations WHERE name = 'seed_existing_role_groups'"
     ).fetchone()

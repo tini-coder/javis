@@ -99,7 +99,7 @@ async function loadFeedbackData() {
     feedbacks.map(f => `<tr>
       <td>${f.id}</td>
       <td class="meta">${esc(f.session_id)}</td>
-      <td><span class="pill ${f.rating > 0 ? "pass" : "fail"}">${f.rating > 0 ? "+1 👍" : "-1 👎"}</span></td>
+      <td><span class="pill ${f.rating > 0 ? "pass" : "fail"}">${f.rating > 0 ? `${icon("thumbs-up")} +1` : `${icon("thumbs-down")} -1`}</span></td>
       <td><code>${esc(f.category || "general")}</code></td>
       <td>${esc(f.comment || "—")}</td>
       <td class="meta">${esc((f.created_at || "").replace("T", " ").slice(0, 19))}</td>

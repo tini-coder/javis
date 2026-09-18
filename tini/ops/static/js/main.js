@@ -9,10 +9,14 @@ let activeView = null, activeSub = null;
 // out of that page, what remained was two switches that change how a turn runs,
 // which is a behaviour, not a setting.
 const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
-                crm:"CRM — Social Lead Scanner",
+                crm:"CRM — Overview",
+                "crm/overview":"CRM — Overview",
                 "crm/scan":"CRM — Scan Social Leads",
                 "crm/leads":"CRM — Quản lý tệp Lead",
-                "crm/knowledge":"CRM — Knowledge sources",
+                "crm/knowledge":"Memory — Knowledge sources",
+                "crm/knowledge/sequence":"Sequence Builder",
+                "crm/facebook":"SOCIAL — Facebook Group",
+                "crm/youtube":"SOCIAL — YouTube",
                 "ops/evals":"LLM Ops — Offline evals",
                 "ops/live":"LLM Ops — Live turn data",
                 "ops/feedback":"LLM Ops — User feedback",
@@ -26,17 +30,21 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 "compare/models":"Model race — ten brains, one harness",
                 "compare/memory":"Memory race — one brain, five places to put facts",
                 settings:"Behaviour — how a turn runs",
-                knowledge:"Knowledge sources",
+                knowledge:"Memory — Knowledge sources",
                 roles:"Roles & access",
                 users:"Users",
                 database:"Database — everything Tini stores (state.db)"};
 function render(){
   if (!D) return;
-  let [v, subRaw] = (location.hash||"#overview").slice(1).split("/");
+  const routeParts = (location.hash||"#overview").slice(1).split("/");
+  let v = routeParts.shift();
+  let subRaw = routeParts.join("/");
   // Preserve shared links and old bookmarks while keeping all operational
   // metrics under one Ops surface.
   if (v === "feedback") { v = "ops"; subRaw = "feedback"; }
   if (v === "knowledge") { v = "crm"; subRaw = "knowledge"; }
+  if (v === "crm" && subRaw === "knowledge") { v = "memory"; subRaw = "knowledge"; }
+  if (v === "crm" && (subRaw === "gmail" || !subRaw)) { subRaw = "overview"; }
   const sub = subRaw || null;
   const view = VIEWS[v] ? v : "overview";
   const effSub = sub || (view === "compare" ? "models" : view === "ops" ? "live" : null);
@@ -47,6 +55,9 @@ function render(){
   // NEITHER race and the sidebar would show no current page at all.
   document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",
     a.dataset.v === view && (!a.dataset.sub || a.dataset.sub === effSub)));
+  const pageHead = document.querySelector(".pagehead");
+  const isOverviewShell = view === "crm" && effSub === "overview";
+  if (pageHead) pageHead.style.display = isOverviewShell ? "none" : "";
   document.getElementById("title").textContent =
     TITLES[`${view}/${effSub}`] || TITLES[view] || view[0].toUpperCase()+view.slice(1);
   if (view === "overview" || view === "graph"){
@@ -73,10 +84,13 @@ function render(){
   if (sysNav) sysNav.style.display = (D.settings && D.settings.show_system === false) ? "none" : "block";
   const arenaNav = document.getElementById("nav-group-arena");
   if (arenaNav) arenaNav.style.display = (D.settings && D.settings.show_arena === false) ? "none" : "block";
+  refreshIcons();
 
   document.getElementById("model").textContent = `${D.provider} · ${D.model}`;
-  const ncrm = document.getElementById("n-crm"); if (ncrm) ncrm.textContent = "3";
-  const nleads = document.getElementById("n-leads"); if (nleads) nleads.textContent = "48.6k";
+  const crmNew = Number(crmLeadStatsData && crmLeadStatsData.new ? crmLeadStatsData.new : 0);
+  const crmTotal = Number(crmLeadStatsData && crmLeadStatsData.total ? crmLeadStatsData.total : 0);
+  const ncrm = document.getElementById("n-crm"); if (ncrm) ncrm.textContent = crmNew.toLocaleString();
+  const nleads = document.getElementById("n-leads"); if (nleads) nleads.textContent = crmTotal.toLocaleString();
   document.getElementById("n-gw").textContent = (D.chat_log||[]).length;
   document.getElementById("n-loop").textContent = D.stats.turns;
   document.getElementById("n-graph").textContent =
@@ -92,7 +106,7 @@ function tickLive(){
   if (!D) return;
   const ago = Math.round((Date.now()-lastFetch)/1000);
   document.getElementById("sub").innerHTML =
-    `<span class="live"><span class="dot"></span>live</span> · updated ${ago}s ago · ${esc(D.home)}`;
+    `<span class="live"><span class="dot"></span>live</span> · updated ${ago}s ago`;
 }
 let dockRestored = false;
 async function restoreDock(){
@@ -234,5 +248,9 @@ function wireMic(){ const b = document.getElementById("mic"); if (b) b.onclick =
 window.addEventListener("hashchange", render);
 window.__hold = (v)=>{ animating = v; };   // test hook: freeze the diagram
 wireDock(); wireChrome(); wireMic();
-refresh(); setInterval(refresh, 5000); setInterval(tickLive, 1000);
+refresh();
+if (!location.hash.startsWith("#crm") && !location.hash.startsWith("#connections")) {
+  setInterval(refresh, 5000);
+}
+setInterval(tickLive, 1000);
 pollEvents(); setInterval(pollEvents, 450);   // live harness animation

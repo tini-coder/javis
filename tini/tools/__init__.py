@@ -7,7 +7,7 @@ from __future__ import annotations
 import sqlite3
 
 from tini.config import Settings
-from tini.tools import calendar, leads, memory_admin, messages, notes, search, user_management
+from tini.tools import calendar, gmail, leads, memory_admin, messages, notes, search, user_management
 from tini.tools.registry import ToolRegistry
 
 
@@ -33,6 +33,7 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None, cl
     registry.register(calendar.make_list_tool(conn, settings.home))
     registry.register(notes.make_tool(conn))
     registry.register(messages.make_tool(settings.home))
+    registry.register(gmail.make_tool(settings.home))
     # Web search — pairs with create_event for the multi-tool loop demo
     # ("find the World Cup games left and add them to my calendar").
     registry.register(search.make_tool())

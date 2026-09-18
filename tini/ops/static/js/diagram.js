@@ -138,6 +138,7 @@ function playNext(){
   setTimeout(playNext, 620);   // stagger so stages light up in sequence
 }
 async function pollEvents(){
+  if (!AUTH || !AUTH.user) return;
   try{
     const r = await (await fetch("/api/events" + (evCursor==null?"":"?cursor="+evCursor))).json();
     if (evCursor != null && r.events.length){

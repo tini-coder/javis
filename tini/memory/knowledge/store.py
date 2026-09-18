@@ -86,6 +86,12 @@ class KnowledgeStore:
         group_id: str | None = None,
         created_by: int | None = None,
         expires_at: str | None = None,
+        source_provider: str = "upload",
+        external_id: str | None = None,
+        external_url: str | None = None,
+        external_mime_type: str | None = None,
+        external_modified_at: str | None = None,
+        external_revision_id: str | None = None,
     ) -> dict[str, Any]:
         clean = validate_source_input({
             "title": title,
@@ -101,10 +107,14 @@ class KnowledgeStore:
         self.conn.execute(
             """INSERT INTO knowledge_sources
                (id, title, source_type, origin, group_id, status, current_version_id,
-            pending_version_id, expires_at, created_at, updated_at, last_error, created_by)
-               VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, '', ?)""",
+            pending_version_id, expires_at, source_provider, external_id, external_url,
+            external_mime_type, external_modified_at, external_revision_id,
+            created_at, updated_at, last_synced_at, last_error, created_by)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (source_id, clean["title"], clean["source_type"], clean["origin"], group_id,
-             SourceStatus.PENDING.value, version_id, expiry, now, now, created_by),
+             SourceStatus.PENDING.value, version_id, None, expiry, source_provider,
+             external_id, external_url, external_mime_type, external_modified_at,
+             external_revision_id, now, now, None, "", created_by),
         )
         self.conn.execute(
             """INSERT INTO knowledge_source_versions
@@ -114,6 +124,20 @@ class KnowledgeStore:
         )
         self.conn.commit()
         return self.get_source(source_id)
+
+    def update_external_metadata(self, source_id: str, metadata: dict[str, Any]) -> None:
+        self.conn.execute(
+            """UPDATE knowledge_sources SET source_provider=?, external_id=?, external_url=?,
+               external_mime_type=?, external_modified_at=?, external_revision_id=?,
+               last_synced_at=?, sync_error='', updated_at=? WHERE id=?""",
+            (
+                metadata.get("source_provider", "google_drive"), metadata.get("external_id"),
+                metadata.get("external_url"), metadata.get("external_mime_type"),
+                metadata.get("external_modified_at"), metadata.get("external_revision_id"),
+                metadata.get("last_synced_at", _now()), _now(), source_id,
+            ),
+        )
+        self.conn.commit()
 
     def get_source(self, source_id: str, visible_group_ids: set[str] | None = None) -> dict[str, Any] | None:
         row = self.conn.execute(

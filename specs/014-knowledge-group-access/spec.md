@@ -54,6 +54,22 @@ As an operator, I want upload, table/map views, status actions, and citations to
 2. **Given** a user cannot view a source's group, **When** they request its detail or action endpoint, **Then** the request is denied without revealing content.
 3. **Given** a previously recorded citation points to a source later hidden from a role, **When** an authorized historical record is displayed, **Then** its provenance remains readable without making the source newly searchable.
 
+### User Story 4 - Sync Google Drive Sources (Priority: P1)
+
+As an operator, I want to sync documents from Google Drive into the knowledge base so that Tini and Gemini Notebook can use the same Drive source without manually re-uploading files.
+
+**Why this priority**: Google Drive is the durable external source of truth for documents that need ongoing updates.
+
+**Independent Test**: Connect Drive with an authorized credential JSON, sync a file by ID, modify the Drive file, sync again, and verify that Tini creates and promotes a new version while preserving its group and expiry settings.
+
+**Acceptance Scenarios**
+
+1. **Given** a valid authorized-user or service-account JSON is supplied, **When** the operator connects Google Drive, **Then** Tini stores the credential locally without exposing it in dashboard responses.
+2. **Given** a Drive file is accessible, **When** the operator syncs its file ID, **Then** Tini imports its content and metadata into the existing pending/prepared/current lifecycle.
+3. **Given** a Drive file revision has not changed, **When** the operator syncs it again, **Then** Tini does not create a duplicate version.
+4. **Given** a Drive file revision has changed, **When** sync preparation succeeds, **Then** the new version becomes current and the previous version remains available for citations.
+5. **Given** sync preparation fails, **When** the operator checks the source, **Then** the previous current version remains the version used for new retrieval.
+
 ## Edge Cases
 
 - A source with no group remains visible to users with the existing knowledge permission unless an administrator explicitly changes the default policy.
@@ -62,6 +78,8 @@ As an operator, I want upload, table/map views, status actions, and citations to
 - A group renamed after a citation is recorded must retain a stable identity while showing its current name.
 - A role with no explicit group grants must not accidentally receive every group's content after migration.
 - A user must not infer denied group names or source metadata from search result counts or error messages.
+- A Drive OAuth client JSON without an authorized refresh token must not be treated as an access token.
+- A service-account credential can only read Drive files explicitly shared with its service-account email.
 
 ## Requirements
 
@@ -87,6 +105,11 @@ As an operator, I want upload, table/map views, status actions, and citations to
 - **FR-015**: The source detail popup MUST allow authorized users to edit source metadata/content and remove the source through the existing lifecycle rules.
 - **FR-016**: The Knowledge source list MUST open in Map mode by default, while still allowing the user to switch to Table mode.
 - **FR-017**: The source detail popup MUST allow authorized users to change the source group and expiration date without changing content.
+- **FR-018**: The app MUST support Google Drive as an external source provider without making NotebookLM's private UI or session state an integration dependency.
+- **FR-019**: The app MUST store external Drive file identity, URL, MIME type, modified time, revision identity, and last sync time for Drive-backed sources.
+- **FR-020**: The app MUST accept an authorized-user token JSON or service-account JSON for Drive connection and MUST reject client-only OAuth configuration as if it were an access token.
+- **FR-021**: The app MUST expose an authenticated sync operation by Drive file ID, applying the existing group, role, expiry, version, preparation, and citation rules.
+- **FR-022**: A repeated sync of an unchanged Drive revision MUST be idempotent and MUST NOT create a duplicate local version.
 
 ## Key Entities
 
@@ -95,6 +118,7 @@ As an operator, I want upload, table/map views, status actions, and citations to
 - **Knowledge Source**: An existing source optionally assigned to one group; its lifecycle and versions remain independent of access grants.
 - **Historical Citation**: An existing provenance record that remains immutable even when current group visibility changes.
 - **Source Validity**: The optional date boundary that determines whether the active source version may be used for new retrieval.
+- **External Source Identity**: Provider-specific metadata linking a local source to its Drive file and revision.
 
 ## Success Criteria
 
@@ -107,6 +131,8 @@ As an operator, I want upload, table/map views, status actions, and citations to
 - **SC-005**: A grant change is effective on the next API request without restarting the dashboard process.
 - **SC-006**: 100% of expired sources are excluded from new search and retrieval results while remaining inspectable in administration.
 - **SC-007**: A failed new version preparation leaves the last successfully prepared version available for new retrieval.
+- **SC-008**: Syncing an unchanged Drive revision creates zero additional local versions.
+- **SC-009**: A changed Drive revision becomes searchable only after successful preparation and promotion.
 
 ## Assumptions
 
@@ -116,6 +142,7 @@ As an operator, I want upload, table/map views, status actions, and citations to
 - Group access is view-oriented; write access continues to require `memory.write` plus visibility of the target group.
 - Historical citations retain source provenance according to the existing citation model and are not used to broaden future retrieval.
 - Expiration is stored at the source level and applies to the active version; changing the expiration date does not create a new content version.
+- Google Drive is the external source of truth; Tini stores a local indexed copy for retrieval, permissions, expiry, and citations.
 
 ## Out of Scope
 
@@ -123,3 +150,4 @@ As an operator, I want upload, table/map views, status actions, and citations to
 - Per-user overrides that bypass the user's role.
 - Changing the existing table/map presentation beyond filtering it by visibility.
 - New external identity providers or organization/tenant boundaries.
+- Automatic scheduled Drive sync and an in-dashboard Drive file picker are deferred until the connector API is stable.

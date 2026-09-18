@@ -37,6 +37,7 @@ POST_ROUTES = {
     "/api/compare/delete_run",
     "/api/subagents",
     "/api/feedback",
+    "/api/youtube/comments/export/drive",
 }
 
 # Paths served on GET, either exactly or as a prefix.
