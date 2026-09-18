@@ -152,14 +152,56 @@ const historicalCard = m => `<div class="card">
   ${feedbackRow()}
 </div>`;
 
+function renderAlertBanner(){
+  if (!D || !Array.isArray(D.alerts)) return "";
+  const alerts = D.alerts.filter((alert, index, arr) => {
+    const key = JSON.stringify({
+      source: alert?.source,
+      event_type: alert?.event_type,
+      priority: alert?.priority,
+      summary: alert?.summary || alert?.payload?.subject || alert?.payload?.message,
+      occurred_at: alert?.occurred_at || alert?.payload?.timestamp || alert?.payload?.time,
+    });
+    return arr.findIndex(item => JSON.stringify({
+      source: item?.source,
+      event_type: item?.event_type,
+      priority: item?.priority,
+      summary: item?.summary || item?.payload?.subject || item?.payload?.message,
+      occurred_at: item?.occurred_at || item?.payload?.timestamp || item?.payload?.time,
+    }) === key) === index;
+  });
+  if (!alerts.length) return "";
+  return alerts.map(alert => {
+    const summary = alert.summary || alert.payload?.subject || alert.payload?.message || alert.event_type || "New alert";
+    const source = alert.source || "source";
+    const priority = (alert.priority || "normal").toUpperCase();
+    const isHigh = alert.priority === "high" || alert.priority === "urgent" || alert.priority === "critical";
+    const tone = isHigh ? "#fff1f2" : "#f3f4f6";
+    const border = isHigh ? "#fca5a5" : "#d1d5db";
+    const tagColor = isHigh ? "#b91c1c" : "#374151";
+    return `<div class="card alert-banner" style="border-color:${border};background:${tone};margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:${tagColor};font-weight:700">${esc(source)} · ${esc(priority)}</div>
+        <button class="btn-fb" onclick="this.parentElement.parentElement.remove()" style="cursor:pointer;background:none;border:1px solid ${border};border-radius:6px;padding:2px 7px;font-size:11px;color:${tagColor};">Dismiss</button>
+      </div>
+      <div style="font-size:13px;font-weight:650;color:#111827;margin-top:8px;">${esc(summary)}</div>
+      <div style="font-size:11px;color:#4b5563;margin-top:6px;">
+        ${esc(alert.route && alert.route.severity ? `severity: ${alert.route.severity}` : "new event")}
+      </div>
+    </div>`;
+  }).join("");
+}
+
 function renderChatLog(){
-  if (!CHAT.length)
+  const alertBanner = renderAlertBanner();
+  if (!CHAT.length && !alertBanner)
     return `<div class="empty" style="padding:6px 2px">Message Tini here from any tab. Open Overview to watch it flow through the harness, or the Gateway tab to see every channel's messages together.</div>`;
-  return CHAT.map(m => m.role==="user"
+  const body = CHAT.length ? CHAT.map(m => m.role==="user"
       ? `<div class="bubble">${esc(m.text)}</div>`
       : m.pending ? streamingCard(m)
       : m.historical ? historicalCard(m)
-      : chatTurnCard(m)).join("");
+      : chatTurnCard(m)).join("") : "";
+  return `${body}${alertBanner}`;
 }
 
 function syncChatLogs(){

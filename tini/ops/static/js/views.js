@@ -845,6 +845,7 @@ let crmChannelFilter = "all";
 let crmActivePopover = null;
 let crmDynamicSegments = [];
 let crmActiveDynamicSegment = "";
+let crmActionMenuOpenId = null;
 
 function loadCrmDynamicSegments() {
   if (crmDynamicSegments.length) return;
@@ -941,6 +942,20 @@ function selectCrmFilter(name, val) {
   if (container) container.innerHTML = renderCrmLeadsHTML();
 }
 
+function toggleLeadActionMenu(leadId, event) {
+  if (event) event.stopPropagation();
+  crmActionMenuOpenId = crmActionMenuOpenId === leadId ? null : leadId;
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
+function closeLeadActionMenu() {
+  if (!crmActionMenuOpenId) return;
+  crmActionMenuOpenId = null;
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
 if (typeof window !== "undefined" && !window._crmPopoverListenerAttached) {
   window._crmPopoverListenerAttached = true;
   document.addEventListener("click", (e) => {
@@ -948,6 +963,9 @@ if (typeof window !== "undefined" && !window._crmPopoverListenerAttached) {
       crmActivePopover = null;
       const container = document.getElementById("crm-leads-container");
       if (container) container.innerHTML = renderCrmLeadsHTML();
+    }
+    if (crmActionMenuOpenId && !e.target.closest(".crm-action-menu-wrap")) {
+      closeLeadActionMenu();
     }
   });
 }
@@ -1374,15 +1392,17 @@ function renderCrmLeadsHTML() {
       </select>
     `;
 
+    const actionMenuOpen = crmActionMenuOpenId === l.id;
+
     return `
       <tr>
         <td style="color:var(--ink3);font-size:12px">${idx + 1}</td>
         <td>
           <b style="font-size:13.5px;color:var(--ink);display:block">${esc(l.author_name)}</b>
-          
+
         </td>
         <td>
-         
+
         <a href="${postUrl}" target="_blank" rel="noopener" class="post-link-btn" style="margin-top:3px;font-size:11px;"><span class=" ${l.channel_id}">${chIcon}</span></a>
         </td>
         <td style="max-width:320px;white-space:normal;font-size:12.5px;color:var(--ink2)">
@@ -1390,21 +1410,28 @@ function renderCrmLeadsHTML() {
         </td>
         <td>
           <div style="display:flex;align-items:center;gap:6px; flex-wrap:wrap">
-            
+
             ${l.email ? `<span style="color:var(--accent);font-weight:500">${icon("mail")} ${esc(l.email)}</span>` : ""}
             <button title="Gửi tin nhắn" onclick="alert('Gửi tin nhắn Zalo/SMS cho ${esc(l.author_name)}')" style="background:none;border:none;cursor:pointer;opacity:.6">${icon("message-circle")}</button><br>
             ${l.phone_number ? `<span style="color:var(--ink);font-weight:600">${icon("phone")} ${esc(l.phone_number)}</span>` : ""}
             <button title="Copy contact" onclick="navigator.clipboard.writeText('${esc(l.phone_number||l.email)}')" style="background:none;border:none;cursor:pointer;opacity:.6">${icon("copy")}</button>
-            
+
           </div>
         </td>
         <td>${statusSelect}</td>
         <td><span class="intent-badge intent-${String(l.intent_level || 'MEDIUM').toLowerCase()}" title="Intent score">${esc(l.intent_level || 'MEDIUM')} · ${esc(String(l.intent_score ?? 0))}/100</span></td>
         <td>
-          <div style="display:flex;gap:6px;align-items:center">
-            <button class="btn-detail-view" onclick="openLeadDetailModal(${l.id})" title="Xem chi tiết lead">${icon("eye")}</button>
-            <button title="Sửa" onclick="alert('Chỉnh sửa lead #${l.id}')" style="background:none;border:none;cursor:pointer;color:var(--accent)">${icon("pencil")}</button>
-            <button title="Xoá" onclick="openDeleteLeadModal(${l.id})" style="background:none;border:none;cursor:pointer;color:var(--bad)">${icon("trash-2")}</button>
+          <div class="crm-action-col">
+            <div class="crm-action-menu-wrap ${actionMenuOpen ? 'open' : ''}">
+              <button class="crm-action-trigger" type="button" onclick="toggleLeadActionMenu(${l.id}, event)" aria-label="More actions" aria-expanded="${actionMenuOpen ? 'true' : 'false'}" title="Thao tác">
+                ${icon("more-horizontal")}
+              </button>
+              <div class="crm-action-menu" role="menu" aria-label="Lead actions">
+                <button class="crm-action-item" type="button" onclick="openLeadDetailModal(${l.id}); closeLeadActionMenu();" role="menuitem">${icon("eye")} Xem</button>
+                <button class="crm-action-item" type="button" onclick="alert('Chỉnh sửa lead #${l.id}'); closeLeadActionMenu();" role="menuitem">${icon("pencil")} Sửa</button>
+                <button class="crm-action-item danger" type="button" onclick="openDeleteLeadModal(${l.id}); closeLeadActionMenu();" role="menuitem">${icon("trash-2")} Xoá</button>
+              </div>
+            </div>
           </div>
         </td>
       </tr>
@@ -2059,6 +2086,12 @@ function loadSequenceState() {
 function saveSequenceState() {
   sequenceState.updatedAt = new Date().toISOString();
   localStorage.setItem("tini-sequence-builder", JSON.stringify(sequenceState));
+  const activeWorkflow = workflowManagerState.workflows.find(item => item.id === workflowManagerState.selectedWorkflowId);
+  if (activeWorkflow) {
+    activeWorkflow.name = sequenceState.name || activeWorkflow.name;
+    activeWorkflow.sequenceState = JSON.parse(JSON.stringify(sequenceState));
+    localStorage.setItem("tini-workflows-v1", JSON.stringify(workflowManagerState));
+  }
 }
 function sequenceAddNode(type, x = 80, y = 80) {
   const info = SEQUENCE_NODE_TYPES[type];
@@ -2159,7 +2192,11 @@ function sequenceEdgesHTML() {
   return sequenceState.edges.map(edge => {
     const from = byId[edge.from], to = byId[edge.to];
     if (!from || !to) return "";
-    return `<line class="sequence-edge" x1="${from.x + 92}" y1="${from.y + 44}" x2="${to.x}" y2="${to.y + 44}" marker-end="url(#sequence-arrow)" onclick="sequenceDeleteEdge('${edge.from}','${edge.to}',event)" title="Click to remove connection"/>`;
+    const startX = from.x + 184;
+    const startY = from.y + 44;
+    const endX = to.x;
+    const endY = to.y + 44;
+    return `<line class="sequence-edge" x1="${startX}" y1="${startY}" x2="${endX}" y2="${endY}" marker-end="url(#sequence-arrow)" onclick="sequenceDeleteEdge('${edge.from}','${edge.to}',event)" title="Click to remove connection"/>`;
   }).join("");
 }
 function sequenceConfigHTML(node) {
@@ -2177,7 +2214,7 @@ function renderSequenceBuilder() {
   setTimeout(enhanceSequenceConnections, 0);
   const state = loadSequenceState(), selected = state.nodes.find(node => node.id === sequenceSelectedNode);
   const errors = sequenceValidate();
-  root.innerHTML = `<div class="sequence-builder-head"><div><div class="meta">Knowledge / Automation</div><input class="sequence-name" value="${esc(state.name)}" onchange="sequenceState.name=this.value;saveSequenceState()"><div class="meta">${state.active ? "Active" : "Draft"} · updated ${esc(new Date(state.updatedAt).toLocaleString())}</div></div><div class="sequence-builder-actions"><button class="save ghost" onclick="sequenceToggleConnect()">${sequenceConnectMode ? "Click target node" : "Connect nodes"}</button><button class="save ghost" onclick="alert(sequenceValidate().join('\\n') || 'Sequence is valid and ready to activate.')">Validate</button><button class="save" onclick="saveSequenceState();document.getElementById('sequence-validation').textContent='Draft saved'">Save draft</button></div></div><div class="sequence-builder-layout"><aside class="sequence-palette"><h3>Blocks</h3>${Object.entries(SEQUENCE_NODE_TYPES).map(([type, info]) => `<button class="sequence-palette-item ${info.color}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${type}')"><b>${info.icon} ${info.label}</b><span>${info.help}</span></button>`).join("")}<div class="sequence-safeguards"><b>Safeguards</b><label class="conn-check"><input type="checkbox" ${state.stopOnReply ? "checked" : ""} onchange="sequenceState.stopOnReply=this.checked;saveSequenceState()"> Stop on reply</label><label class="conn-check"><input type="checkbox" ${state.stopOnConversion ? "checked" : ""} onchange="sequenceState.stopOnConversion=this.checked;saveSequenceState()"> Stop on conversion</label></div></aside><section id="sequence-canvas" class="sequence-canvas" ondragover="event.preventDefault()" ondrop="sequenceAddNode(event.dataTransfer.getData('text/plain'),event.offsetX,event.offsetY)"><svg class="sequence-edges" aria-hidden="true"><defs><marker id="sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z"/></marker></defs>${sequenceEdgesHTML()}</svg>${state.nodes.map(node => { const info = SEQUENCE_NODE_TYPES[node.type]; return `<article class="sequence-node ${info.color} ${node.id === sequenceSelectedNode ? "selected" : ""}" data-sequence-node="${node.id}" style="left:${node.x}px;top:${node.y}px" onclick="sequenceSelectNode('${node.id}')" onmousedown="startSequenceNodeDrag(event,'${node.id}')"><div class="sequence-node-port in"></div><div class="sequence-node-title"><b>${info.icon} ${info.label}</b><button type="button" onclick="event.stopPropagation();sequenceDeleteNode('${node.id}')" aria-label="Delete node">×</button></div><div class="sequence-node-summary">${esc(node.type === "action" ? node.config.channel : node.type === "delay" ? `Wait ${node.config.amount} ${node.config.unit}` : node.type === "condition" ? `If ${node.config.event}` : info.help)}</div><div class="sequence-node-port out"></div></article>`; }).join("")}<div class="sequence-canvas-hint">Drag blocks here · drag nodes to arrange · select Connect nodes, then click two nodes</div></section><aside class="sequence-inspector"><div class="meta">Selected block</div><h3>${selected ? esc(SEQUENCE_NODE_TYPES[selected.type].label) : "No block selected"}</h3>${sequenceConfigHTML(selected)}${selected ? `<button class="save ghost sequence-delete" onclick="sequenceDeleteNode('${selected.id}')">Delete block</button>` : ""}</aside></div><div id="sequence-validation" class="meta sequence-validation">${errors.length ? `${errors.length} validation issue${errors.length === 1 ? "" : "s"}` : "Ready to validate"}</div>`;
+  root.innerHTML = `<div class="sequence-builder-head"><div><input class="sequence-name" value="${esc(state.name)}" onchange="sequenceState.name=this.value;saveSequenceState()"><div class="meta">${state.active ? "Active" : "Draft"} · updated ${esc(new Date(state.updatedAt).toLocaleString())}</div></div><div class="sequence-builder-actions"><button class="save ghost" onclick="sequenceToggleConnect()">${sequenceConnectMode ? "Click target node" : "Connect nodes"}</button><button class="save ghost" onclick="alert(sequenceValidate().join('\\n') || 'Sequence is valid and ready to activate.')">Validate</button><button class="save" onclick="const saved = persistWorkflowDraftFromSequence(); if (saved) { if (location.hash.endsWith('/new')) location.hash = '#crm/workflows/' + saved.id; document.getElementById('sequence-validation').textContent = 'Workflow saved'; } else { saveSequenceState(); }">Save draft</button></div></div><div class="sequence-builder-layout"><aside class="sequence-palette"><h3>Blocks</h3>${Object.entries(SEQUENCE_NODE_TYPES).map(([type, info]) => `<button class="sequence-palette-item ${info.color}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${type}')"><b>${info.icon} ${info.label}</b><span>${info.help}</span></button>`).join("")}<div class="sequence-safeguards"><b>Safeguards</b><label class="conn-check"><input type="checkbox" ${state.stopOnReply ? "checked" : ""} onchange="sequenceState.stopOnReply=this.checked;saveSequenceState()"> Stop on reply</label><label class="conn-check"><input type="checkbox" ${state.stopOnConversion ? "checked" : ""} onchange="sequenceState.stopOnConversion=this.checked;saveSequenceState()"> Stop on conversion</label></div></aside><section id="sequence-canvas" class="sequence-canvas" ondragover="event.preventDefault()" ondrop="sequenceAddNode(event.dataTransfer.getData('text/plain'),event.offsetX,event.offsetY)"><svg class="sequence-edges" aria-hidden="true"><defs><marker id="sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z"/></marker></defs>${sequenceEdgesHTML()}</svg>${state.nodes.map(node => { const info = SEQUENCE_NODE_TYPES[node.type]; return `<article class="sequence-node ${info.color} ${node.id === sequenceSelectedNode ? "selected" : ""}" data-sequence-node="${node.id}" style="left:${node.x}px;top:${node.y}px" onclick="sequenceSelectNode('${node.id}')" onmousedown="startSequenceNodeDrag(event,'${node.id}')"><div class="sequence-node-port in"></div><div class="sequence-node-title"><span class="node-icon">${info.icon}</span><div class="sequence-node-text"><b>${info.label}</b><span class="sequence-node-summary">${esc(node.type === "action" ? node.config.channel : node.type === "delay" ? `Wait ${node.config.amount} ${node.config.unit}` : node.type === "condition" ? `If ${node.config.event}` : info.help)}</span></div><button type="button" onclick="event.stopPropagation();sequenceDeleteNode('${node.id}')" aria-label="Delete node">×</button></div><div class="sequence-node-port out"></div></article>`; }).join("")}<div class="sequence-canvas-hint">Drag blocks here · drag nodes to arrange · select Connect nodes, then click two nodes</div></section><aside class="sequence-inspector"><div class="meta">Selected block</div><h3>${selected ? esc(SEQUENCE_NODE_TYPES[selected.type].label) : "No block selected"}</h3>${sequenceConfigHTML(selected)}${selected ? `<button class="save ghost sequence-delete" onclick="sequenceDeleteNode('${selected.id}')">Delete block</button>` : ""}</aside></div><div id="sequence-validation" class="meta sequence-validation">${errors.length ? `${errors.length} validation issue${errors.length === 1 ? "" : "s"}` : "Ready to validate"}</div>`;
 }
 
 let gmailInboxState = {
@@ -2698,12 +2735,330 @@ function renderCrmOverviewHTML() {
   `;
 }
 
+const workflowManagerState = {
+  workflows: [
+    {
+      id: "wf-reengage",
+      name: "Re-engagement",
+      description: "Nurture new leads by sending a first action, waiting, then stopping if they reply or convert.",
+      trigger: "new lead",
+      steps: [
+        {type: "action", label: "Send first action", status: "ready"},
+        {type: "delay", label: "Schedule 1 day delay", status: "pending"},
+        {type: "safeguard", label: "Stop on safeguard", status: "watch"}
+      ]
+    },
+    {
+      id: "wf-vip",
+      name: "VIP follow-up",
+      description: "High intent leads get a stronger message, then stop if the user replies.",
+      trigger: "high intent",
+      steps: [
+        {type: "action", label: "Send first action", status: "done"},
+        {type: "delay", label: "Schedule 2 day delay", status: "scheduled"},
+        {type: "safeguard", label: "Stop on safeguard", status: "watch"}
+      ]
+    }
+  ],
+  runs: [
+    {id: "run-101", workflowId: "wf-reengage", leadName: "Northstar Finance", status: "running", currentStep: 0, lastEvent: "First action sent"},
+    {id: "run-102", workflowId: "wf-vip", leadName: "Mina Studio", status: "scheduled", currentStep: 1, lastEvent: "Delay armed for 2 days"}
+  ],
+  selectedWorkflowId: "wf-reengage",
+  selectedLeadId: null,
+  menuOpenId: null
+};
+
+function saveWorkflowManagerState() {
+  localStorage.setItem("tini-workflows-v1", JSON.stringify(workflowManagerState));
+}
+
+function restoreWorkflowManagerState() {
+  try {
+    const raw = localStorage.getItem("tini-workflows-v1");
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.workflows)) return;
+    workflowManagerState.workflows = parsed.workflows;
+    workflowManagerState.runs = Array.isArray(parsed.runs) ? parsed.runs : [];
+    workflowManagerState.selectedWorkflowId = parsed.selectedWorkflowId || workflowManagerState.selectedWorkflowId;
+    workflowManagerState.selectedLeadId = parsed.selectedLeadId || null;
+  } catch (error) {
+    console.warn("workflow storage restore failed", error);
+  }
+}
+
+function ensureWorkflowManagerState() {
+  restoreWorkflowManagerState();
+  if (!workflowManagerState.workflows || !workflowManagerState.workflows.length) {
+    workflowManagerState.workflows = [
+      { id: "wf-reengage", name: "Re-engagement", description: "Follow up on a fresh lead.", trigger: "new lead", steps: [
+        {type: "action", label: "Send first action", status: "ready"},
+        {type: "delay", label: "Schedule 1 day delay", status: "pending"},
+        {type: "safeguard", label: "Stop on safeguard", status: "watch"}
+      ], sequenceState: sequenceDefaultState() }
+    ];
+    workflowManagerState.selectedWorkflowId = workflowManagerState.workflows[0].id;
+    saveWorkflowManagerState();
+  }
+  if (!workflowManagerState.runs) workflowManagerState.runs = [];
+  return workflowManagerState;
+}
+
+function persistWorkflowDraftFromSequence() {
+  const state = ensureWorkflowManagerState();
+  const workflowId = workflowManagerState.selectedWorkflowId === "new" ? null : workflowManagerState.selectedWorkflowId;
+  const sourceState = sequenceState || loadSequenceState();
+  if (!sourceState) return null;
+  sourceState.name = sourceState.name || "New workflow";
+  let workflow = workflowId ? state.workflows.find(item => item.id === workflowId) : null;
+  if (!workflow) {
+    const id = workflowId || `wf-${Date.now()}`;
+    workflow = {id, name: sourceState.name, description: "Workflow draft", trigger: "manual", steps: [], sequenceState: sourceState};
+    state.workflows.unshift(workflow);
+  }
+  workflow.name = sourceState.name;
+  workflow.description = workflow.description || "Workflow draft";
+  workflow.trigger = workflow.trigger || "manual";
+  workflow.sequenceState = JSON.parse(JSON.stringify(sourceState));
+  workflow.steps = sourceState.nodes.map((node, index) => ({
+    type: node.type,
+    label: `${SEQUENCE_NODE_TYPES[node.type]?.label || "Step"} ${index + 1}`,
+    status: index === 0 ? "ready" : "pending"
+  }));
+  workflowManagerState.selectedWorkflowId = workflow.id;
+  saveWorkflowManagerState();
+  return workflow;
+}
+
+function openWorkflowStarterForLead(leadId) {
+  workflowManagerState.selectedLeadId = leadId;
+  location.hash = "#crm/workflows";
+  render();
+}
+
+function createWorkflowDraft() {
+  const state = ensureWorkflowManagerState();
+  const id = `wf-${Date.now()}`;
+  const name = `Workflow ${state.workflows.length + 1}`;
+  const sequence = sequenceDefaultState();
+  sequence.name = name;
+  state.workflows.push({id, name, description: "New workflow", trigger: "manual", steps: [
+    {type: "action", label: "Send first action", status: "ready"},
+    {type: "delay", label: "Schedule delay", status: "pending"},
+    {type: "safeguard", label: "Stop on safeguard", status: "watch"}
+  ], sequenceState: sequence});
+  state.selectedWorkflowId = id;
+  saveWorkflowManagerState();
+  location.hash = `#crm/workflows/${id}`;
+  render();
+}
+
+function openWorkflowEditor(workflowId) {
+  ensureWorkflowManagerState();
+  if (workflowId) {
+    workflowManagerState.selectedWorkflowId = workflowId;
+    location.hash = `#crm/workflows/${workflowId}`;
+  } else {
+    workflowManagerState.selectedWorkflowId = "new";
+    location.hash = "#crm/workflows/new";
+  }
+  saveWorkflowManagerState();
+  render();
+}
+
+function selectWorkflowForManager(id) {
+  workflowManagerState.selectedWorkflowId = id;
+  workflowManagerState.menuOpenId = null;
+  saveWorkflowManagerState();
+  render();
+}
+
+function toggleWorkflowMenu(id, event) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  workflowManagerState.menuOpenId = workflowManagerState.menuOpenId === id ? null : id;
+  render();
+}
+
+function startWorkflowForLead() {
+  const state = ensureWorkflowManagerState();
+  const workflow = state.workflows.find(item => item.id === state.selectedWorkflowId);
+  const lead = crmLeadsList.find(item => item.id === Number(state.selectedLeadId || 0));
+  if (!workflow) return;
+  const runId = `run-${Date.now()}`;
+  state.runs.unshift({
+    id: runId,
+    workflowId: workflow.id,
+    leadName: lead ? (lead.author_name || "Lead") : "Selected lead",
+    status: "queued",
+    currentStep: 0,
+    lastEvent: "Workflow started"
+  });
+  state.selectedLeadId = lead ? lead.id : null;
+  render();
+}
+
+function runWorkflowAction() {
+  const state = ensureWorkflowManagerState();
+  const run = state.runs[0];
+  if (!run) return;
+  run.status = "running";
+  run.currentStep = 0;
+  run.lastEvent = "First action is running";
+  render();
+}
+
+function scheduleWorkflowDelay() {
+  const state = ensureWorkflowManagerState();
+  const run = state.runs[0];
+  if (!run) return;
+  run.status = "scheduled";
+  run.currentStep = 1;
+  run.lastEvent = "Delay scheduled for 1 day";
+  render();
+}
+
+function stopWorkflowSafeguard() {
+  const state = ensureWorkflowManagerState();
+  const run = state.runs[0];
+  if (!run) return;
+  run.status = "stopped";
+  run.currentStep = 2;
+  run.lastEvent = "Stopped on safeguard";
+  render();
+}
+
+function renderWorkflowManagerHTML() {
+  const state = ensureWorkflowManagerState();
+  const selectedWorkflow = state.workflows.find(item => item.id === state.selectedWorkflowId) || state.workflows[0];
+  const leadOptions = crmLeadsList.slice(0, 6).map(lead => `<option value="${lead.id}" ${String(state.selectedLeadId || "") === String(lead.id) ? "selected" : ""}>${esc(lead.author_name || "Lead")}</option>`).join("") || `<option value="">No lead available</option>`;
+
+  return `
+    <div class="workflow-manager">
+      <div class="workflow-grid">
+        <aside class="workflow-list-panel">
+          <div class="workflow-list-header">
+            <div class="section-title">Workflow list</div>
+            <button class="workflow-list-add" type="button" onclick="createWorkflowDraft()" aria-label="Create workflow">+</button>
+          </div>
+          ${state.workflows.map(workflow => `
+            <div class="workflow-card ${workflow.id === selectedWorkflow.id ? 'active' : ''}" onclick="selectWorkflowForManager('${workflow.id}')">
+              <div class="workflow-card-head">
+                <span>${esc(workflow.name)}</span>
+                <div class="workflow-card-actions">
+                  <button class="workflow-card-menu-btn" type="button" aria-label="Workflow actions" onclick="toggleWorkflowMenu('${workflow.id}', event)">⋯</button>
+                  ${workflowManagerState.menuOpenId === workflow.id ? `
+                    <div class="workflow-card-menu" onclick="event.stopPropagation()">
+                      <button type="button" onclick="selectWorkflowForManager('${workflow.id}'); toggleWorkflowMenu('${workflow.id}', event)">Open</button>
+                      <button type="button" onclick="openWorkflowEditor('${workflow.id}'); toggleWorkflowMenu('${workflow.id}', event)">Edit</button>
+                    </div>
+                  ` : ""}
+                </div>
+              </div>
+              <div class="workflow-card-copy">${esc(workflow.description)}</div>
+              <div class="workflow-card-tagline"><span class="workflow-badge">${esc(workflow.trigger)}</span></div>
+            </div>
+          `).join("")}
+        </aside>
+
+        <section class="workflow-detail-panel">
+          <div class="workflow-detail-head">
+            <div>
+              <div class="meta">Selected workflow</div>
+              <h3>${esc(selectedWorkflow.name)}</h3>
+            </div>
+            <span class="workflow-badge muted">${esc(selectedWorkflow.trigger)}</span>
+          </div>
+
+          <div class="workflow-step-list">
+            ${selectedWorkflow.steps.map((step, index) => `
+              <div class="workflow-step ${step.status === 'done' || step.status === 'running' || step.status === 'scheduled' ? 'done' : ''}">
+                <div class="workflow-step-index">${index + 1}</div>
+                <div class="workflow-step-copy">
+                  <strong>${esc(step.label)}</strong>
+                  <span>${step.status === 'done' ? 'Completed' : step.status === 'running' ? 'Running now' : step.status === 'scheduled' ? 'Scheduled' : step.status === 'watch' ? 'Watching safeguard' : 'Ready'}</span>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+
+          <div class="workflow-run-controls">
+            <label class="fld">Start on lead
+              <select onchange="workflowManagerState.selectedLeadId = this.value; render();">
+                <option value="">Choose a lead</option>
+                ${leadOptions}
+              </select>
+            </label>
+            <div class="workflow-run-actions">
+              <button class="save" type="button" onclick="startWorkflowForLead()">Start workflow on lead</button>
+              <button class="save ghost" type="button" onclick="runWorkflowAction()">Run first action</button>
+              <button class="save ghost" type="button" onclick="scheduleWorkflowDelay()">Schedule delay</button>
+              <button class="save ghost danger" type="button" onclick="stopWorkflowSafeguard()">Stop on safeguard</button>
+            </div>
+          </div>
+
+          <div class="workflow-run-panel">
+            <div class="section-title">Recent runs</div>
+            ${state.runs.length ? state.runs.map(run => `
+              <div class="workflow-run-item">
+                <div class="workflow-run-head">
+                  <strong>${esc(run.leadName)}</strong>
+                  <span class="workflow-status ${run.status}">${esc(run.status)}</span>
+                </div>
+                <div class="meta">${esc(run.lastEvent)}</div>
+              </div>
+            `).join("") : `<div class="card empty">No runs yet. Start a workflow to create the first run.</div>`}
+          </div>
+        </section>
+      </div>
+    </div>
+  `;
+}
+
+function renderWorkflowEditorHTML(mode, workflowId) {
+  const state = ensureWorkflowManagerState();
+  const isNew = mode === "new" || !workflowId || workflowId === "new";
+  const workflow = isNew ? {
+    id: "new",
+    name: "New workflow",
+    description: "Create a workflow from the builder",
+    trigger: "manual",
+    steps: [],
+    sequenceState: sequenceDefaultState()
+  } : state.workflows.find(item => item.id === workflowId) || state.workflows[0];
+
+  if (!workflow) return `<div class="card empty">No workflow selected.</div>`;
+
+  const nextSequenceState = workflow.sequenceState || sequenceDefaultState();
+  nextSequenceState.name = workflow.name || nextSequenceState.name || "New workflow";
+  workflow.sequenceState = nextSequenceState;
+  sequenceState = nextSequenceState;
+  workflowManagerState.selectedWorkflowId = workflow.id;
+  saveWorkflowManagerState();
+  setTimeout(renderSequenceBuilder, 0);
+
+  return `<div id="sequence-builder-container"></div>`;
+}
+
 const VIEWS = {
   crm(d, sub){
     const activeSub = sub || "overview";
     if (activeSub === "overview") {
       setTimeout(loadCrmLeadsData, 50);
       return `<div id="crm-overview-container">${renderCrmOverviewHTML()}</div>`;
+    }
+    if (activeSub === "workflows") {
+      return renderWorkflowManagerHTML();
+    }
+    if (activeSub === "workflows/new") {
+      return renderWorkflowEditorHTML("new", "new");
+    }
+    if (activeSub.startsWith("workflows/")) {
+      const workflowId = activeSub.replace(/^workflows\//, "");
+      if (workflowId && workflowId !== "new") return renderWorkflowEditorHTML("edit", workflowId);
     }
     if (activeSub === "knowledge/sequence") {
       setTimeout(renderSequenceBuilder, 0);

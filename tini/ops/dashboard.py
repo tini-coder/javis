@@ -45,6 +45,7 @@ from tini.integrations import (
     test_integration,
 )
 from tini.ops import auth, browser_agent, commands, compare_history
+from tini.ops.alerts import demo_alerts, handle_webhook_event, list_alerts, register_alert_listener, verify_webhook_auth
 from tini.ops.arena import (
     compare_clear,
     compare_delete_run,
@@ -575,6 +576,7 @@ def collect(permissions: set[str] | None = None) -> dict:
         "soul": (home / "SOUL.md").read_text(encoding="utf-8") if (home / "SOUL.md").exists() else "",
         "chat_pending": conn.execute("SELECT COUNT(*) FROM chat_log WHERE consolidated=0").fetchone()[0],
         "chat_log": rows("SELECT role, content, consolidated, source, session_id, created_at FROM chat_log ORDER BY id DESC LIMIT 80")[::-1],
+        "alerts": list_alerts(),
         "sessions": session_list(conn),
         "current_session": (live.session.session_id if live is not None else dash_session()),
         "consolidate_every": settings.consolidate_every,
@@ -1167,6 +1169,32 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/api/alerts/stream":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache, no-transform")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+
+            def emit(event):
+                try:
+                    payload = json.dumps({"type": "alert", "event": event}, default=str)
+                    self.wfile.write(f"data: {payload}\n\n".encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            listener = register_alert_listener(emit)
+            try:
+                while True:
+                    time.sleep(30)
+                    if self.connection is None:
+                        break
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                listener()
+            return
         if self.path == "/api/auth":
             conn, user = self._db_user()
             self._send_json({"setup_required": auth.user_count(conn) == 0,
@@ -1174,6 +1202,10 @@ class Handler(BaseHTTPRequestHandler):
                              "permissions": auth.PERMISSIONS})
             conn.close()
             return
+        if self.path.startswith("/api/webhooks/") or self.path == "/api/webhook":
+            if not verify_webhook_auth(dict(self.headers)):
+                self._send_json({"error": "unauthorized"}, 401)
+                return
         user = self._guard() if self.path.startswith("/api/") else None
         if self.path.startswith("/api/") and user is None:
             return
@@ -1338,6 +1370,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"labels": gmail_ops.list_labels(load_settings().home)})
             except Exception as exc:
                 self._send_json({"error": str(exc)}, 400)
+        elif self.path.startswith("/api/webhooks/") or self.path == "/api/webhook":
+            try:
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                body = self.rfile.read(length) if length else b""
+                payload = json.loads(body.decode("utf-8")) if body else {}
+                result = handle_webhook_event(payload)
+                self._send_json({"ok": True, **result})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
         elif self.path.startswith("/api/connections/youtube/status"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1428,6 +1469,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
+        if self.path.startswith("/api/webhooks/") or self.path == "/api/webhook":
+            if not verify_webhook_auth(dict(self.headers)):
+                self._send_json({"error": "unauthorized"}, 401)
+                return
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                result = handle_webhook_event(payload)
+                self._send_json({"ok": True, **result})
+                return
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+                return
         if self.path == "/api/auth":
             payload = json.loads(self.rfile.read(length) or "{}")
             conn, user = self._db_user()

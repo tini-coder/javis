@@ -13,6 +13,8 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 "crm/overview":"CRM — Overview",
                 "crm/scan":"CRM — Scan Social Leads",
                 "crm/leads":"CRM — Quản lý tệp Lead",
+                "crm/workflows":"CRM — Workflows",
+                "crm/workflows/new":"CRM — New workflow",
                 "crm/knowledge":"Memory — Knowledge sources",
                 "crm/knowledge/sequence":"Sequence Builder",
                 "crm/facebook":"SOCIAL — Facebook Group",
@@ -102,6 +104,7 @@ function render(){
 }
 let lastFetch = Date.now();
 let lastCompareLoad = 0;   // throttle the Compare scoreboard self-heal to ~5s
+let lastSubagentsFetch = 0;
 function tickLive(){
   if (!D) return;
   const ago = Math.round((Date.now()-lastFetch)/1000);
@@ -114,21 +117,28 @@ async function restoreDock(){
   // — restore them so a refresh never looks like it lost the chat.
   dockRestored = true;
   const sid = D && D.current_session;
-  if (!sid || CHAT.length) return;
-  await loadThreadInto(sid, {setSession: true});
+  if (!sid) return;
+  if (!liveView) liveView = sid;
+  if (!SESSION || SESSION === "default") SESSION = sid;
+  if (!CHAT.length) await loadThreadInto(sid, {setSession: true});
 }
 async function refresh(){
   if (!AUTH){ await authState(); }
   if (!AUTH || !AUTH.user) return;
   try {
     D = await (await fetch("/api/data")).json();
-    D.subagents = await (await fetch("/api/subagents")).json();
+    const needsSubagents = (!D.subagents || Date.now() - lastSubagentsFetch > 10000);
+    if (needsSubagents) {
+      D.subagents = await (await fetch("/api/subagents")).json();
+      lastSubagentsFetch = Date.now();
+    }
     lastFetch = Date.now();
     render(); tickLive();
     syncModelChip();  // keep the dock's model pill in sync with the active brain
     applyTele();      // reflect the stats on/off choice (default on)
     if (canUseChat()) {
-      syncLiveView();   // live-update an opened conversation (e.g. new phone messages)
+      if (!liveView && D && D.current_session) liveView = D.current_session;
+      syncLiveView();   // live-update the active conversation (e.g. new phone messages)
       if (!dockRestored) restoreDock();
     } else if (!dockRestored) {
       dockRestored = true;
@@ -246,11 +256,74 @@ function encodeWAV(chunks, rate){
 function wireMic(){ const b = document.getElementById("mic"); if (b) b.onclick = toggleMic; }
 
 window.addEventListener("hashchange", render);
+window.addEventListener("focus", () => refresh());
 window.__hold = (v)=>{ animating = v; };   // test hook: freeze the diagram
+let alertStream = null;
+let dockNewEventCount = 0;
+function dedupeAlerts(list){
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  return list.filter(alert => {
+    const key = JSON.stringify({
+      source: alert?.source,
+      event_type: alert?.event_type,
+      priority: alert?.priority,
+      summary: alert?.summary || alert?.payload?.subject || alert?.payload?.message,
+      occurred_at: alert?.occurred_at || alert?.payload?.timestamp || alert?.payload?.time,
+    });
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function updateDockReopenBadge(){
+  const btn = document.getElementById("dock-reopen");
+  if (!btn) return;
+  const badge = btn.querySelector(".dock-reopen-badge");
+  if (!badge) return;
+  const isClosed = document.body.classList.contains("dock-closed");
+  const hasCount = isClosed && dockNewEventCount > 0;
+  badge.hidden = !hasCount;
+  badge.textContent = hasCount ? (dockNewEventCount > 99 ? "99+" : String(dockNewEventCount)) : "";
+  btn.classList.toggle("has-badge", hasCount);
+}
+function clearDockReopenBadge(){
+  dockNewEventCount = 0;
+  updateDockReopenBadge();
+}
+function bindAlertStream(){
+  if (!("EventSource" in window)) return;
+  if (alertStream) alertStream.close();
+  alertStream = new EventSource("/api/alerts/stream");
+  alertStream.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (!msg || msg.type !== "alert" || !msg.event) return;
+      D = D || { alerts: [] };
+      const next = [msg.event, ...(Array.isArray(D.alerts) ? D.alerts : [])];
+      D.alerts = dedupeAlerts(next);
+      if (document.body.classList.contains("dock-closed")) {
+        dockNewEventCount += 1;
+        updateDockReopenBadge();
+      }
+      if (typeof syncChatLogs === "function") syncChatLogs();
+      if (typeof render === "function") render();
+    } catch (e) {
+      console.warn("alert stream parse failed", e);
+    }
+  };
+  alertStream.onerror = () => {
+    if (alertStream) {
+      alertStream.close();
+      setTimeout(bindAlertStream, 2000);
+    }
+  };
+}
 wireDock(); wireChrome(); wireMic();
+bindAlertStream();
 refresh();
-if (!location.hash.startsWith("#crm") && !location.hash.startsWith("#connections")) {
-  setInterval(refresh, 5000);
+if (!location.hash.startsWith("#connections")) {
+  setInterval(refresh, 5000);   // slow dashboard poll: overview data only, no busy loop
 }
 setInterval(tickLive, 1000);
-pollEvents(); setInterval(pollEvents, 450);   // live harness animation
+pollEvents(); setInterval(pollEvents, 5000);   // keep API events polling at the legacy 5s cadence

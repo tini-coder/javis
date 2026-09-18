@@ -15,7 +15,7 @@ metadata:
 Record the active feature's tasks completion into `.spec-context.json` so the
 SpecKit Companion GUI re-renders with the correct step and status. This command
 runs as the `after_tasks` lifecycle hook — **state-writing only**; the tasks
-document is created by the core `/speckit.tasks` workflow.
+document is created by the core `speckit.tasks` workflow.
 
 ## Prerequisites
 
@@ -38,7 +38,7 @@ The script resolves the active feature directory on its own, in this order:
 `--feature-dir` → `SPECIFY_FEATURE_DIRECTORY` env → `SPECIFY_FEATURE` env →
 `.specify/feature.json` → current git branch prefix.
 
-If you already know the feature directory (e.g. the one `/speckit.tasks` just
+If you already know the feature directory (e.g. the one `speckit.tasks` just
 wrote into), pass it explicitly so resolution is unambiguous:
 
 ```bash
