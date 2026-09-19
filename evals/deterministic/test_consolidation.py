@@ -84,10 +84,10 @@ class CountingClient(ScriptedClient):
         return super()._create(**kw)
 
 
-def run(memory, script, every_n=3):
+def run(memory, script, every_n=3, batch_rows=24):
     memory.client = CountingClient(script)
     return consolidate_if_due(memory.conn, memory.client, "small-model",
-                              every_n, memory.facts, memory.episodes)
+                              every_n, memory.facts, memory.episodes, batch_rows)
 
 
 def unconsolidated(conn) -> int:
@@ -105,7 +105,7 @@ def test_below_the_threshold_the_model_is_never_called(memory, exchanges):
     error path also returns 0, so a broken threshold that calls the model and
     fails would look identical from the return value alone."""
     add_exchanges(memory.conn, exchanges)
-    assert run(memory, script=[], every_n=3) == 0
+    assert run(memory, script=[], every_n=3).status == "not_due"
     assert memory.client.calls == 0, "the summarizer must not run below the threshold"
     assert unconsolidated(memory.conn) == exchanges * 2, "and nothing may be marked done"
 
@@ -117,13 +117,13 @@ def test_the_threshold_counts_exchanges_not_messages(memory):
     memory.conn.execute("INSERT INTO chat_log (role, content) VALUES ('user', 'lone')")
     memory.conn.commit()
     assert memory.conn.execute("SELECT COUNT(*) FROM chat_log").fetchone()[0] == 5
-    assert run(memory, script=[], every_n=3) == 0
+    assert run(memory, script=[], every_n=3).status == "not_due"
     assert memory.client.calls == 0, "five rows is under three exchanges"
 
 
 def test_exactly_at_the_threshold_it_fires(memory):
     add_exchanges(memory.conn, 3)
-    assert run(memory, [response([text_block(DISTILLED)])], every_n=3) == 2
+    assert run(memory, [response([text_block(DISTILLED)])], every_n=3).facts_written == 2
     assert memory.client.calls == 1, "one summarizer call per consolidation, not one per exchange"
 
 
@@ -132,7 +132,7 @@ def test_exactly_at_the_threshold_it_fires(memory):
 
 def test_facts_and_the_episode_both_land(memory):
     add_exchanges(memory.conn, 3)
-    assert run(memory, [response([text_block(DISTILLED)])]) == 2
+    assert run(memory, [response([text_block(DISTILLED)])]).facts_written == 2
 
     rows = memory.conn.execute("SELECT subject, content, source FROM facts ORDER BY id").fetchall()
     assert [r["subject"] for r in rows] == ["alex", "acme demo"], "subjects are normalised lowercase"
@@ -162,7 +162,7 @@ def test_a_conversation_worth_no_facts_still_marks_the_log_done(memory):
     'try again next time' — otherwise the same chit-chat gets re-summarised
     forever, paying for a model call each round."""
     add_exchanges(memory.conn, 3)
-    assert run(memory, [response([text_block('{"facts": [], "episode": ""}')])]) == 0
+    assert run(memory, [response([text_block('{"facts": [], "episode": ""}')])]).status == "completed"
     assert unconsolidated(memory.conn) == 0
 
 
@@ -177,7 +177,7 @@ def test_consolidated_rows_are_never_read_twice(memory):
     assert unconsolidated(memory.conn) == 0
 
     # a second run must not even ASK the model — there is nothing unconsolidated
-    assert run(memory, script=[]) == 0
+    assert run(memory, script=[]).status == "not_due"
     assert memory.client.calls == 0
     assert memory.conn.execute("SELECT COUNT(*) FROM facts").fetchone()[0] == 2
 
@@ -219,15 +219,17 @@ def test_a_summarizer_error_leaves_the_log_untouched(memory):
         def _create(self, **_kw):
             raise RuntimeError("rate limited")
 
-    assert consolidate_if_due(memory.conn, Boom(), "small-model", 3,
-                              memory.facts, memory.episodes) == 0
+    outcome = consolidate_if_due(memory.conn, Boom(), "small-model", 3,
+                                 memory.facts, memory.episodes)
+    assert outcome.status == "failed"
+    assert "provider" in outcome.error
     assert unconsolidated(memory.conn) == 6, "every row must still be waiting"
     assert memory.conn.execute("SELECT COUNT(*) FROM facts").fetchone()[0] == 0
 
 
 def test_unparseable_output_leaves_the_log_untouched(memory):
     add_exchanges(memory.conn, 3)
-    assert run(memory, [response([text_block("I'm not sure what to extract here.")])]) == 0
+    assert run(memory, [response([text_block("I'm not sure what to extract here.")])]).status == "failed"
     assert unconsolidated(memory.conn) == 6
 
 
@@ -244,9 +246,33 @@ def test_a_reasoning_model_that_never_reaches_text_leaves_the_log_untouched(memo
         [SimpleNamespace(type="thinking", thinking="reasoning about facts..." * 50)],
         stop_reason="max_tokens",
     )
-    assert run(memory, [thinking_only]) == 0
+    assert run(memory, [thinking_only]).status == "failed"
     assert unconsolidated(memory.conn) == 6, "a thinking-only reply must not be mistaken for done"
     assert memory.conn.execute("SELECT COUNT(*) FROM facts").fetchone()[0] == 0
+
+
+def test_consolidation_limits_a_backlog_to_oldest_complete_batch(memory):
+    add_exchanges(memory.conn, 5)
+
+    outcome = run(memory, [response([text_block(DISTILLED)])], every_n=2, batch_rows=6)
+
+    assert outcome.status == "completed"
+    assert outcome.selected_rows == 6
+    assert outcome.pending_rows == 4
+    assert unconsolidated(memory.conn) == 4
+    remaining = memory.conn.execute("SELECT content FROM chat_log WHERE consolidated=0 ORDER BY id").fetchall()
+    assert [row["content"] for row in remaining] == ["msg 3", "reply 3", "msg 4", "reply 4"]
+
+
+def test_invalid_json_is_an_observable_safe_retry(memory):
+    add_exchanges(memory.conn, 3)
+
+    outcome = run(memory, [response([text_block('{"facts":')])])
+
+    assert outcome.status == "failed"
+    assert outcome.selected_rows == 6
+    assert "invalid JSON" in outcome.error
+    assert unconsolidated(memory.conn) == 6
 
 
 def test_the_summarizer_asks_for_a_budget_a_reasoning_model_can_finish_in(memory):

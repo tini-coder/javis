@@ -145,7 +145,7 @@ def test_collect_returns_the_keys_the_page_reads():
     frontend indexes into; dropping one blanks a tab with no error."""
     expected = {
         "settings", "tools", "facts", "episodes", "soul", "chat_log", "sessions",
-        "turns", "stats", "db", "skills", "trace_file", "chat_pending", "graph", "performance",
+        "turns", "stats", "db", "skills", "trace_file", "chat_pending", "consolidation", "graph", "performance",
         "harness_version",
     }
     src = inspect.getsource(dashboard.collect)

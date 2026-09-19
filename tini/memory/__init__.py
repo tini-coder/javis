@@ -55,6 +55,7 @@ class Memory:
         self.episodes = episode_store if episode_store is not None else self._make_episode_store(conn, settings)
         self.skills = SkillLoader([*bundled_skill_dirs(), settings.home / "skills"])
         self.last_knowledge_results: list[dict] = []
+        self.last_consolidation = consolidation.ConsolidationOutcome("not_due", 0, 0, 0)
 
     @staticmethod
     def _make_fact_store(conn, settings):
@@ -228,13 +229,19 @@ class Memory:
         (self.settings.home / "MEMORY.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def maybe_consolidate(self, notify=None) -> None:
-        new_facts = consolidation.consolidate_if_due(
+        self.last_consolidation = consolidation.consolidate_if_due(
             self.conn,
             self.client,
             self.settings.small_model,
             self.settings.consolidate_every,
             self.facts,
             self.episodes,
+            self.settings.consolidate_batch_rows,
         )
-        if new_facts and notify:
-            notify("consolidation", {"new_facts": new_facts})
+        if notify and self.last_consolidation.status != "not_due":
+            notify("consolidation", {
+                "status": self.last_consolidation.status,
+                "new_facts": self.last_consolidation.facts_written,
+                "selected_rows": self.last_consolidation.selected_rows,
+                "error": self.last_consolidation.error,
+            })

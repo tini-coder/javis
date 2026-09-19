@@ -81,6 +81,11 @@ class Settings:
     # --- Memory
     # Consolidate (distill chats into durable facts) only after N new exchanges.
     consolidate_every: int = field(default_factory=lambda: int(os.getenv("TINI_CONSOLIDATE_EVERY", "6")))
+    # Keep one summarizer request bounded when a provider outage leaves a long
+    # backlog. Rounded down to complete user/assistant exchanges at use time.
+    consolidate_batch_rows: int = field(
+        default_factory=lambda: int(os.getenv("TINI_CONSOLIDATE_BATCH_ROWS", "24"))
+    )
     retrieval_top_k: int = field(default_factory=lambda: int(os.getenv("TINI_RETRIEVAL_TOP_K", "4")))
     # 'sqlite' (default, zero setup) or 'supabase' (pgvector upgrade path — see launch-rag).
     semantic_store: str = field(default_factory=lambda: os.getenv("TINI_SEMANTIC_STORE", "sqlite"))

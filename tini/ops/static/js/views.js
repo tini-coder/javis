@@ -247,6 +247,7 @@ function memSoul(d){
 }
 function memConsolidation(d){
   const distilled = d.facts.filter(f => f.source==="consolidation");
+  const outcome = d.consolidation || {status:"not_run", selected_rows:0, facts_written:0, error:""};
   let h = `<div class="card"><b>How it works.</b> <span class="r">Every ${d.consolidate_every} exchanges,
     a cheap model reads the unconsolidated ${"<code>chat_log</code>"} and distills it into durable
     <b>facts</b> (semantic) plus one <b>episode</b> (episodic). Batching keeps it cheap and gives the
@@ -256,6 +257,13 @@ function memConsolidation(d){
     <div class="tile"><b>${d.consolidate_every*2}</b><span>trigger threshold</span></div>
     <div class="tile"><b>${distilled.length}</b><span>facts from consolidation</span></div>
     <div class="tile"><b>${d.episodes.length}</b><span>episodes total</span></div></div>`;
+  const statusCopy = {
+    not_run: "No consolidation has run since this dashboard started.",
+    not_due: "Waiting for enough new exchanges before the next batch.",
+    completed: `Completed ${outcome.selected_rows} messages and wrote ${outcome.facts_written} facts.`,
+    failed: outcome.error || "Consolidation failed; the batch remains queued for retry."
+  }[outcome.status] || "Consolidation status is unavailable.";
+  h += `<div class="card ${outcome.status === "failed" ? "empty" : ""}" style="margin-top:12px"><b>Status: ${esc(outcome.status)}</b><div class="r">${esc(statusCopy)}</div><div class="meta">batch limit: ${d.consolidate_batch_rows} messages</div></div>`;
   h += `<h2>Facts it distilled</h2>`;
   h += table(["subject","fact","when"], distilled.map(f =>
     `<tr><td><code>${esc(f.subject)}</code></td><td>${esc(f.content)}</td><td class="meta">${esc((f.created_at||"").slice(0,10))}</td></tr>`));

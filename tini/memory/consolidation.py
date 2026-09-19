@@ -12,6 +12,7 @@ A cheap model reads the unconsolidated chat log and produces:
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import date
 
 import anthropic
@@ -34,6 +35,31 @@ Exchanges:
 {log}"""
 
 
+@dataclass(frozen=True)
+class ConsolidationOutcome:
+    """Safe operational result for one attempted memory consolidation."""
+
+    status: str
+    selected_rows: int
+    facts_written: int
+    pending_rows: int
+    error: str = ""
+
+
+def _pending_rows(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM chat_log WHERE consolidated = 0").fetchone()[0]
+
+
+def _batch_rows(conn, batch_rows: int):
+    """Return an oldest-first whole-exchange batch, never splitting a pair."""
+    cap = max(2, batch_rows - (batch_rows % 2))
+    rows = conn.execute(
+        "SELECT id, role, content FROM chat_log WHERE consolidated = 0 ORDER BY id LIMIT ?",
+        (cap,),
+    ).fetchall()
+    return rows[:-1] if len(rows) % 2 else rows
+
+
 def consolidate_if_due(
     conn,
     client: anthropic.Anthropic,
@@ -41,13 +67,16 @@ def consolidate_if_due(
     every_n: int,
     facts: SqliteFactStore,
     episodes: SqliteEpisodeStore,
-) -> int:
-    """Returns how many new facts were written (0 = not due or nothing worth keeping)."""
-    rows = conn.execute(
-        "SELECT id, role, content FROM chat_log WHERE consolidated = 0 ORDER BY id"
-    ).fetchall()
-    if len(rows) < every_n * 2:  # each exchange = 2 rows (user + assistant)
-        return 0
+    batch_rows: int = 24,
+) -> ConsolidationOutcome:
+    """Consolidate one bounded batch without ever losing a failed conversation."""
+    pending = _pending_rows(conn)
+    if pending < every_n * 2:  # each exchange = 2 rows (user + assistant)
+        return ConsolidationOutcome("not_due", 0, 0, pending)
+
+    rows = _batch_rows(conn, batch_rows)
+    if not rows:
+        return ConsolidationOutcome("not_due", 0, 0, pending)
 
     log = "\n".join(f"{r['role']}: {r['content']}" for r in rows)
     try:
@@ -61,22 +90,41 @@ def consolidate_if_due(
             max_tokens=4096,
             messages=[{"role": "user", "content": SUMMARIZER_PROMPT.format(log=log)}],
         )
-        text = "".join(b.text for b in response.content if b.type == "text")
-        if "{" not in text:  # a reasoning-only / truncated reply, not a parse error
-            return 0
-        distilled = json.loads(text[text.index("{") : text.rindex("}") + 1])
     except Exception:
-        return 0  # never lose the log — it stays unconsolidated for next time
+        return ConsolidationOutcome(
+            "failed", len(rows), 0, _pending_rows(conn),
+            "The memory model request failed. Check the provider, model, and quota; the batch is queued for retry.",
+        )
+    text = "".join(b.text for b in response.content if b.type == "text")
+    try:
+        if "{" not in text or "}" not in text:
+            raise ValueError("missing JSON object")
+        distilled = json.loads(text[text.index("{") : text.rindex("}") + 1])
+        if not isinstance(distilled, dict):
+            raise TypeError("JSON object required")
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return ConsolidationOutcome(
+            "failed", len(rows), 0, _pending_rows(conn),
+            "The memory model returned invalid JSON. The batch is still queued for retry.",
+        )
 
-    for fact in distilled.get("facts", []):
-        if fact.get("subject") and fact.get("content"):
-            facts.add(fact["subject"], fact["content"], source="consolidation")
-    if distilled.get("episode"):
-        episodes.add(distilled["episode"], happened_at=date.today().isoformat())
+    try:
+        facts_written = 0
+        for fact in distilled.get("facts", []):
+            if fact.get("subject") and fact.get("content"):
+                facts.add(fact["subject"], fact["content"], source="consolidation")
+                facts_written += 1
+        if distilled.get("episode"):
+            episodes.add(distilled["episode"], happened_at=date.today().isoformat())
 
-    conn.execute(
-        f"UPDATE chat_log SET consolidated = 1 WHERE id IN ({','.join('?' * len(rows))})",
-        [r["id"] for r in rows],
-    )
-    conn.commit()
-    return len(distilled.get("facts", []))
+        conn.execute(
+            f"UPDATE chat_log SET consolidated = 1 WHERE id IN ({','.join('?' * len(rows))})",
+            [r["id"] for r in rows],
+        )
+        conn.commit()
+    except Exception:
+        return ConsolidationOutcome(
+            "failed", len(rows), 0, _pending_rows(conn),
+            "The memory store could not save this batch. The chat remains queued for retry.",
+        )
+    return ConsolidationOutcome("completed", len(rows), facts_written, _pending_rows(conn))
