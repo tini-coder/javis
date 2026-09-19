@@ -5,9 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.fixtures.linkedin import LINKEDIN_POST_HTML
 from tests.fixtures.facebook_group import FACEBOOK_GROUP_COMMENT
-from tests.fixtures.tiktok import TIKTOK_RESEARCH_RESPONSE, TIKTOK_VIDEO_HTML
+from tests.fixtures.linkedin import LINKEDIN_POST_HTML
 from tini.db import connect
 from tini.ops.social_leads import (
     get_channel_leads,
@@ -15,8 +14,11 @@ from tini.ops.social_leads import (
     trigger_scan_job,
 )
 from tini.services.lead_scoring import extract_contact_info, score_lead_intent
-from tini.services.scanners.facebook import FacebookScanner
-from tini.services.scanners.facebook import normalize_facebook_comment
+from tini.services.scanners.facebook import (
+    FacebookScanner,
+    normalize_facebook_comment,
+    normalize_facebook_post,
+)
 from tini.services.scanners.linkedin import LinkedInScanner
 from tini.services.scanners.threads import ThreadsScanner
 from tini.services.scanners.tiktok import TikTokScanner
@@ -70,9 +72,8 @@ def test_scanners():
     assert len(th_leads) > 0
     assert th_leads[0].channel_id == "threads"
 
-    tt_scanner = TikTokScanner()
-    with pytest.raises(RuntimeError, match="access token"):
-        tt_scanner.scan_channel(keywords=["gia dụng"], source_urls=[])
+    tt_scanner = TikTokScanner(searcher=lambda keywords, limit: [])
+    assert tt_scanner.scan_channel(keywords=["gia dụng"], source_urls=[]) == []
 
 
 def test_facebook_comment_normalization_requires_real_source_evidence():
@@ -91,6 +92,48 @@ def test_facebook_comment_normalization_requires_real_source_evidence():
     assert normalize_facebook_comment(
         {**FACEBOOK_GROUP_COMMENT, "comment_id": ""}, ["CRM"], FACEBOOK_GROUP_COMMENT["group_url"]
     ) is None
+
+
+def test_facebook_group_post_normalization_requires_a_stable_post_source():
+    record = {
+        "post_id": "post_123456789",
+        "author_id": "user_456",
+        "author_name": "Nguyen Buyer",
+        "content": "Cần tư vấn phần mềm CRM cho đội sales, xin báo giá.",
+        "post_url": "https://www.facebook.com/groups/demo/posts/post_123456789",
+    }
+
+    lead = normalize_facebook_post(record, ["CRM"], "https://www.facebook.com/groups/demo")
+
+    assert lead is not None
+    assert lead.external_post_id == "fb_post_post_123456789"
+    assert lead.source_type == "POST"
+    assert lead.raw_metadata["source_verified"] is True
+    assert normalize_facebook_post({**record, "post_id": ""}, ["CRM"], "https://www.facebook.com/groups/demo") is None
+
+
+def test_worker_marks_empty_scans_with_source_errors_as_partial(temp_db: sqlite3.Connection, monkeypatch):
+    from tini.services.scanners import worker
+
+    class EmptyFacebookScanner:
+        def __init__(self):
+            self.last_errors = ["Facebook Group không tải được bài viết công khai"]
+            self.last_scan_diagnostics = ["Facebook Group: observed posts=0, comments=0"]
+
+        def scan_channel(self, keywords, source_urls, limit):
+            return []
+
+    monkeypatch.setitem(worker.SCANNER_REGISTRY, "facebook", EmptyFacebookScanner)
+
+    job_id = temp_db.execute(
+        "INSERT INTO scan_jobs (channel_id, trigger_type, status) VALUES ('facebook', 'MANUAL', 'PENDING')"
+    ).lastrowid
+    temp_db.commit()
+
+    assert worker.process_scan_job(temp_db, job_id=job_id, channel_id="facebook") == 0
+    job = temp_db.execute("SELECT status, error_message FROM scan_jobs WHERE id = ?", (job_id,)).fetchone()
+    assert job["status"] == "PARTIAL"
+    assert "observed posts=0" in job["error_message"]
 
 
 def test_facebook_social_page_navigation_contract_is_present():
@@ -115,162 +158,109 @@ def test_social_card_uses_relative_update_time():
     assert "Cập nhật: ${esc(relativeTime(ch.last_scanned_at))}" in source
 
 
-def test_tiktok_research_provider_normalizes_only_verified_videos():
-    class FixtureProvider:
-        def query_videos(self, keywords, limit):
-            return TIKTOK_RESEARCH_RESPONSE["data"]["videos"]
-
-    scanner = TikTokScanner(provider=FixtureProvider())
+def test_tiktok_playwright_normalizes_only_verified_videos():
+    scanner = TikTokScanner(searcher=lambda keywords, limit: [{
+        "url": "https://www.tiktok.com/@company/video/1234567890",
+        "description": "CRM cho doanh nghiệp",
+        "author": "@company",
+    }])
     leads = scanner.scan_channel(keywords=["CRM"], source_urls=[], limit=5)
 
     assert len(leads) == 1
     assert leads[0].external_post_id == "tiktok_1234567890"
     assert leads[0].post_url.endswith("/video/1234567890")
-    assert leads[0].raw_metadata["provider"] == "tiktok_research_api"
+    assert leads[0].raw_metadata["provider"] == "tiktok_playwright"
     assert leads[0].raw_metadata["source_verified"] is True
 
 
-def test_tiktok_research_provider_error_does_not_fabricate():
-    class BrokenProvider:
-        def query_videos(self, keywords, limit):
-            raise RuntimeError("scope_not_authorized")
+def test_tiktok_playwright_block_error_does_not_fabricate():
+    def blocked_searcher(keywords, limit):
+        raise RuntimeError("TikTok yêu cầu đăng nhập hoặc CAPTCHA")
 
-    with pytest.raises(RuntimeError, match="scope_not_authorized"):
-        TikTokScanner(provider=BrokenProvider()).scan_channel(["CRM"], [], 5)
-
-
-def test_tiktok_research_provider_paginates_with_cursor_and_search_id():
-    from tini.services.scanners.tiktok_api import TikTokResearchAPI
-
-    requests = []
-
-    def fake_post(url, headers, body):
-        requests.append(body)
-        if len(requests) == 1:
-            return {"data": {"cursor": 1, "search_id": "s1", "has_more": True, "videos": [{"id": "1"}]}}
-        return {"data": {"cursor": 2, "search_id": "s1", "has_more": False, "videos": [{"id": "2"}]}}
-
-    videos = TikTokResearchAPI("token", http_post=fake_post).query_videos(["CRM"], 2)
-
-    assert [video["id"] for video in videos] == ["1", "2"]
-    assert requests[1]["cursor"] == 1
-    assert requests[1]["search_id"] == "s1"
+    with pytest.raises(RuntimeError, match="CAPTCHA"):
+        TikTokScanner(searcher=blocked_searcher).scan_channel(["CRM"], [], 5)
 
 
-def test_tiktok_keyword_ui_hides_source_field_and_mentions_freshness():
+def test_tiktok_playwright_deduplicates_and_respects_limit():
+    result = {
+        "url": "https://www.tiktok.com/@company/video/1234567890",
+        "description": "CRM cho doanh nghiệp",
+        "author": "@company",
+    }
+    scanner = TikTokScanner(searcher=lambda keywords, limit: [result, result])
+
+    assert len(scanner.scan_channel(["CRM"], [], 1)) == 1
+
+
+def test_tiktok_keyword_ui_hides_source_field_and_mentions_playwright_limits():
     views = Path(__file__).parents[1] / "tini" / "ops" / "static" / "js" / "views.js"
     source = views.read_text(encoding="utf-8")
     assert "const isKeywordSearch = isLinkedIn || isTikTok" in source
-    assert "TikTok Research API sẽ tìm video theo từ khoá" in source
-    assert "dữ liệu có thể trễ" in source
+    assert "Playwright sẽ quét kết quả TikTok công khai theo từ khoá" in source
+    assert "CAPTCHA" in source
 
 
-def test_tiktok_parser_filters_and_normalizes_fixture():
-    scanner = TikTokScanner(fetcher=lambda url: TIKTOK_VIDEO_HTML)
+def test_tiktok_playwright_filters_and_normalizes_result():
+    scanner = TikTokScanner(searcher=lambda keywords, limit: [{
+        "url": "https://www.tiktok.com/@company/video/1234567890",
+        "description": "CRM cho doanh nghiệp",
+        "author": "@company",
+    }])
 
     leads = scanner.scan_channel(
         keywords=["CRM"],
-        source_urls=["https://www.tiktok.com/@company/video/1234567890"],
+        source_urls=[],
         limit=1,
     )
 
     assert len(leads) == 1
     assert leads[0].channel_id == "tiktok"
     assert leads[0].external_post_id == "tiktok_1234567890"
-    assert leads[0].author_name == "Company Buyer"
+    assert leads[0].author_name == "@company"
     assert leads[0].post_url == "https://www.tiktok.com/@company/video/1234567890"
     assert "CRM" in leads[0].content_snippet
     assert leads[0].raw_metadata["matched_keyword"] == "CRM"
 
 
-def test_tiktok_parser_returns_no_fabricated_leads_for_nonmatching_fixture():
-    scanner = TikTokScanner(fetcher=lambda url: TIKTOK_VIDEO_HTML)
+def test_tiktok_playwright_returns_no_lead_for_nonmatching_result():
+    scanner = TikTokScanner(searcher=lambda keywords, limit: [{
+        "url": "https://www.tiktok.com/@company/video/1234567890",
+        "description": "CRM cho doanh nghiệp",
+        "author": "@company",
+    }])
 
     assert scanner.scan_channel(
         keywords=["unrelated"],
-        source_urls=["https://www.tiktok.com/@company/video/1234567890"],
+        source_urls=[],
     ) == []
 
 
-def test_tiktok_scanner_rejects_non_public_sources():
-    scanner = TikTokScanner(fetcher=lambda url: TIKTOK_VIDEO_HTML)
+def test_tiktok_playwright_keeps_search_result_when_caption_paraphrases_query():
+    scanner = TikTokScanner(searcher=lambda keywords, limit: [{
+        "url": "https://www.tiktok.com/@company/video/1234567890",
+        "description": "Build automated workflows for a small business",
+        "author": "@company",
+        "matched_keyword": "AI Automation",
+    }])
 
-    with pytest.raises(RuntimeError, match="public TikTok URL"):
-        scanner.scan_channel(keywords=["CRM"], source_urls=["https://example.com/video"])
-
-
-def test_tiktok_scanner_rejects_profile_urls_instead_of_fabricating_a_post():
-    scanner = TikTokScanner(fetcher=lambda url: TIKTOK_VIDEO_HTML)
-
-    with pytest.raises(RuntimeError, match="not a profile or search URL"):
-        scanner.scan_channel(keywords=["CRM"], source_urls=["https://www.tiktok.com/@company"])
-
-
-def test_tiktok_scanner_rejects_mismatched_canonical_link():
-    html = TIKTOK_VIDEO_HTML.replace("1234567890", "9999999999")
-    scanner = TikTokScanner(fetcher=lambda url: html)
-
-    with pytest.raises(RuntimeError, match="canonical URL does not match"):
-        scanner.scan_channel(
-            keywords=["CRM"],
-            source_urls=["https://www.tiktok.com/@company/video/1234567890"],
-        )
-
-
-def test_tiktok_scanner_respects_result_limit():
-    urls = [
-        "https://www.tiktok.com/@company/video/1234567890",
-        "https://www.tiktok.com/@company/video/9876543210",
-    ]
-    scanner = TikTokScanner(fetcher=lambda url: TIKTOK_VIDEO_HTML.replace("1234567890", url.rsplit("/", 1)[-1]))
-
-    leads = scanner.scan_channel(keywords=["CRM"], source_urls=urls, limit=1)
+    leads = scanner.scan_channel(keywords=["AI Automation"], source_urls=[], limit=1)
 
     assert len(leads) == 1
+    assert leads[0].raw_metadata["matched_keyword"] == "AI Automation"
 
 
-def test_tiktok_worker_persists_fixture_lead(temp_db: sqlite3.Connection, monkeypatch):
+def test_tiktok_worker_persists_playwright_provenance(temp_db: sqlite3.Connection, monkeypatch):
     from tini.services.scanners import worker
 
     class FixtureTikTokScanner(TikTokScanner):
         def __init__(self):
-            super().__init__(fetcher=lambda url: TIKTOK_VIDEO_HTML)
+            super().__init__(searcher=lambda keywords, limit: [{
+                "url": "https://www.tiktok.com/@company/video/1234567890",
+                "description": "Tư vấn phần mềm CRM cho doanh nghiệp",
+                "author": "@company",
+            }])
 
     monkeypatch.setitem(worker.SCANNER_REGISTRY, "tiktok", FixtureTikTokScanner)
-    temp_db.execute(
-        "UPDATE social_channels SET target_keywords=?, target_sources=? WHERE id='tiktok'",
-        ('["CRM"]', '["https://www.tiktok.com/@company/video/1234567890"]'),
-    )
-    temp_db.commit()
-
-    from tini.services.scanners.worker import process_scan_job
-
-    assert process_scan_job(temp_db, job_id=993, channel_id="tiktok", limit=5) == 1
-    lead = temp_db.execute(
-        "SELECT channel_id, content_snippet FROM social_leads WHERE channel_id='tiktok'"
-    ).fetchone()
-    assert lead["channel_id"] == "tiktok"
-    assert "CRM" in lead["content_snippet"]
-
-
-def test_tiktok_worker_persists_keyword_provider_provenance(temp_db: sqlite3.Connection, monkeypatch):
-    from tini.services.scanners import worker
-
-    class FixtureProvider:
-        def query_videos(self, keywords, limit):
-            return [{
-                "id": "1234567890",
-                "share_url": "https://www.tiktok.com/@company/video/1234567890",
-                "video_description": "Tư vấn phần mềm CRM cho doanh nghiệp",
-                "username": "company",
-                "create_time": 1760000000,
-            }]
-
-    class FixtureKeywordTikTokScanner(TikTokScanner):
-        def __init__(self):
-            super().__init__(provider=FixtureProvider())
-
-    monkeypatch.setitem(worker.SCANNER_REGISTRY, "tiktok", FixtureKeywordTikTokScanner)
     temp_db.execute(
         "UPDATE social_channels SET target_keywords=?, target_sources=? WHERE id='tiktok'",
         ('["CRM"]', "[]"),
@@ -284,7 +274,7 @@ def test_tiktok_worker_persists_keyword_provider_provenance(temp_db: sqlite3.Con
     ).fetchone()
     assert lead["post_url"].endswith("/video/1234567890")
     assert lead["source_verified"] == 1
-    assert '"provider": "tiktok_research_api"' in lead["source_metadata"]
+    assert '"provider": "tiktok_playwright"' in lead["source_metadata"]
     assert lead["is_demo"] == 0
 
 
@@ -455,4 +445,3 @@ def test_worker_deduplication(temp_db: sqlite3.Connection):
     total_after_second = temp_db.execute("SELECT COUNT(*) FROM social_leads WHERE channel_id = 'facebook'").fetchone()[0]
 
     assert c2 == 0 or total_after_second == total_after_first
-

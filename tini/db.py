@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS facts (
     subject TEXT NOT NULL,         -- who/what the fact is about, e.g. 'alex'
     content TEXT NOT NULL,         -- the fact itself
     source TEXT DEFAULT 'user',    -- 'user' (told directly) or 'consolidation'
+    source_id TEXT DEFAULT NULL,   -- knowledge source that generated this fact
+    source_version_id TEXT DEFAULT NULL, -- exact knowledge version provenance
     created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(
@@ -336,6 +338,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE knowledge_sources ADD COLUMN pending_version_id TEXT")
     if "expires_at" not in source_cols:
         conn.execute("ALTER TABLE knowledge_sources ADD COLUMN expires_at TEXT")
+    fact_cols = {r[1] for r in conn.execute("PRAGMA table_info(facts)").fetchall()}
+    if "source_id" not in fact_cols:
+        conn.execute("ALTER TABLE facts ADD COLUMN source_id TEXT DEFAULT NULL")
+    if "source_version_id" not in fact_cols:
+        conn.execute("ALTER TABLE facts ADD COLUMN source_version_id TEXT DEFAULT NULL")
     source_columns = {
         "source_provider": "TEXT NOT NULL DEFAULT 'upload'",
         "external_id": "TEXT",

@@ -155,14 +155,15 @@ def process_scan_job(
             )
 
         source_errors = getattr(scanner, "last_errors", [])
-        job_status = "PARTIAL" if source_errors and inserted_count else "COMPLETED"
+        source_diagnostics = getattr(scanner, "last_scan_diagnostics", [])
+        job_status = "PARTIAL" if source_errors else "COMPLETED"
 
         # Complete job
         conn.execute(
             """UPDATE scan_jobs 
                SET status = ?, leads_found_count = ?, error_message = ?, completed_at = datetime('now')
                WHERE id = ?""",
-            (job_status, inserted_count, " | ".join(source_errors[:3]), job_id),
+            (job_status, inserted_count, " | ".join((source_errors + source_diagnostics)[:3]), job_id),
         )
         conn.commit()
         logger.info(f"ScanJob #{job_id} completed successfully. {inserted_count} new leads added.")

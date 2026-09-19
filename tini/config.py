@@ -119,14 +119,8 @@ class Settings:
             "GOOGLE_GMAIL_CREDENTIALS_FILE", ".tini/credentials.json"
         )
     )
-    tiktok_research_access_token: str = field(
-        default_factory=lambda: os.getenv("TIKTOK_RESEARCH_ACCESS_TOKEN", "")
-    )
-    tiktok_research_api_url: str = field(
-        default_factory=lambda: os.getenv(
-            "TIKTOK_RESEARCH_API_URL",
-            "https://open.tiktokapis.com/v2/research/video/query/",
-        )
+    tiktok_user_data_dir: str = field(
+        default_factory=lambda: os.getenv("TINI_TIKTOK_USER_DATA_DIR", ".tini/tiktok-profile")
     )
     # Give the agent read/write access to Apple Calendar, Mail, Reminders, Notes
     # (macOS; first use triggers the system Automation permission prompts).

@@ -204,6 +204,48 @@ def test_dashboard_knowledge_views_keep_table_and_map_renderers():
     assert 'id="knowledge-edit-expires"' in source
 
 
+def test_ingestion_service_creates_source_and_distills_facts(knowledge_db: sqlite3.Connection):
+    from tini.memory.ingestion import IngestionService
+
+    service = IngestionService(knowledge_db)
+    result = service.ingest_text(
+        title="Launch brief",
+        content="The launch window is Friday. The team prefers morning reviews.",
+        origin="internal",
+    )
+
+    assert result["source"]["title"] == "Launch brief"
+    assert result["source"]["status"] == "READY"
+    assert result["facts"]
+    assert knowledge_db.execute("SELECT COUNT(*) FROM knowledge_sources").fetchone()[0] == 1
+
+    remembered = knowledge_db.execute(
+        "SELECT subject, content FROM facts ORDER BY id"
+    ).fetchall()
+    assert any("launch window" in row[1].lower() for row in remembered)
+    assert any("prefers" in row[1].lower() for row in remembered)
+
+
+def test_ingestion_service_tracks_source_provenance_and_ingests_files(knowledge_db: sqlite3.Connection, tmp_path: Path):
+    from tini.memory.ingestion import IngestionService
+
+    service = IngestionService(knowledge_db)
+    source_file = tmp_path / "brief.txt"
+    source_file.write_text("The launch is next week. The sales team prefers Monday follow-ups.", encoding="utf-8")
+
+    result = service.ingest_file(source_file, origin="internal")
+
+    assert result["source"]["title"] == "brief.txt"
+    assert result["fact_rows"][0]["source_id"] == result["source"]["id"]
+    assert result["fact_rows"][0]["source_version_id"] == result["source"]["current_version_id"]
+
+    provenance = knowledge_db.execute(
+        "SELECT source_id, source_version_id, COUNT(*) FROM facts GROUP BY source_id, source_version_id"
+    ).fetchall()
+    assert provenance
+    assert all(row[0] == result["source"]["id"] for row in provenance)
+
+
 def test_sequence_builder_is_nested_under_knowledge_without_crm_tabs():
     root = Path(__file__).parents[2] / "tini" / "ops" / "static"
     views = (root / "js" / "views.js").read_text(encoding="utf-8")

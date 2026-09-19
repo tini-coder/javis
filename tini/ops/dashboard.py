@@ -1732,10 +1732,18 @@ class Handler(BaseHTTPRequestHandler):
                     group_id = payload.get("group_id") or None
                     if visible_groups is not None and group_id is not None and group_id not in visible_groups:
                         raise PermissionError("permission_denied")
-                    out = {"source": sync_file(
+                    source = sync_file(
                         conn, load_settings().home, file_id,
                         group_id=group_id, expires_at=payload.get("expires_at"),
-                    )}
+                    )
+                    from tini.memory.ingestion import IngestionService
+                    facts = IngestionService(conn).distill_existing_source(
+                        source["id"],
+                        title=source["title"],
+                        content=source.get("content") or "",
+                        source_version_id=source.get("current_version_id"),
+                    )
+                    out = {"source": source, "facts": facts}
                     status = 200
                 elif self.path == "/api/knowledge/sources":
                     group_id = payload.get("group_id") or None
@@ -1750,7 +1758,15 @@ class Handler(BaseHTTPRequestHandler):
                         created_by=user["id"],
                         expires_at=payload.get("expires_at"),
                     )
-                    out, status = {"source": source}, 201
+                    from tini.memory.ingestion import IngestionService
+                    prepared = prepare_source(conn, source["id"])
+                    facts = IngestionService(conn).distill_existing_source(
+                        source["id"],
+                        title=source["title"],
+                        content=payload.get("content", ""),
+                        source_version_id=prepared.get("current_version_id") or source["current_version_id"],
+                    )
+                    out, status = {"source": source, "facts": facts}, 201
                 elif self.path == "/api/knowledge/groups":
                     action = payload.get("action", "create")
                     if action == "create":

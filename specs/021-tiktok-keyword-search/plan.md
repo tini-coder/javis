@@ -6,16 +6,15 @@
 
 ## Summary
 
-Add a TikTok Search API provider behind the existing scanner contract, migrate TikTok configuration to keyword-only, and preserve source evidence for every accepted video. The provider will use approved TikTok Research API credentials, bounded pagination, and explicit error states. When credentials or approval are absent, the scan fails closed and never falls back to HTML scraping or synthetic results.
+Add a TikTok Playwright scanner behind the existing scanner contract, keep TikTok configuration keyword-only, and preserve source evidence for every accepted video. It uses a dedicated browser profile, bounded search requests, and explicit error states. When public access is unavailable, the scan fails closed and never bypasses login/CAPTCHA or fabricates results.
 
 ## Technical Context
 
 - Existing `BaseSocialScanner`, `RawLead`, worker registry, SQLite CRM storage, and scan-job dashboard.
-- Official TikTok Research API video query uses bearer access tokens, keyword query conditions, cursors/search IDs, and a maximum of 100 videos per request.
-- TikTok Research API data is archived and may lag current public data; UI must communicate freshness.
-- Research API access requires TikTok approval and is not guaranteed for commercial use cases.
-- No credentials or tokens may be stored in source control, test fixtures, logs, or browser-visible HTML.
-- Deterministic tests inject an HTTP client/provider response and never call TikTok.
+- Crawlee's Playwright crawler opens bounded public TikTok search pages using a dedicated persistent profile.
+- TikTok markup and public accessibility can change; UI must communicate login/CAPTCHA and browser failures.
+- No credentials, cookies, or profile contents may be stored in source control, test fixtures, logs, or browser-visible HTML.
+- Deterministic tests inject observed search records and never call TikTok.
 
 ## Project Structure
 
@@ -29,8 +28,7 @@ specs/021-tiktok-keyword-search/
   tasks.md
 
 tini/config.py
- t ini/services/scanners/tiktok.py
- tini/services/scanners/tiktok_api.py
+ tini/services/scanners/tiktok.py
  tini/services/scanners/worker.py
  tini/ops/social_leads.py
  tini/ops/dashboard.py
@@ -39,7 +37,7 @@ tini/config.py
  tests/fixtures/tiktok.py
 ```
 
-**Structure Decision**: Keep provider transport separate from normalization so the scanner remains readable and can be tested against a fake provider without network access.
+**Structure Decision**: Keep browser collection separate from normalization so the scanner remains readable and can be tested against a fake searcher without network access.
 
 ## Constitution Check
 

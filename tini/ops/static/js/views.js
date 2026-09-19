@@ -1124,7 +1124,7 @@ function openChannelConfigModal(channelId) {
           </div>`}
 
           <div style="background:var(--accent-soft);color:var(--accent);padding:12px;border-radius:10px;font-size:12.5px;line-height:1.45">
-            ${icon("zap")} Khi bấm <b>"Lưu & Quét ngay"</b>, ${isLinkedIn ? "connector LinkedIn sẽ tìm hồ sơ theo từ khoá và chỉ lưu kết quả có URL LinkedIn thật." : isTikTok ? "TikTok Research API sẽ tìm video theo từ khoá; dữ liệu có thể trễ vì là dữ liệu lưu trữ." : "worker sẽ chạy Playwright quét các nguồn trên theo danh sách từ khoá bạn đã thiết lập và tự động phân loại <b>Software Leads</b> vào database."}
+            ${icon("zap")} Khi bấm <b>"Lưu & Quét ngay"</b>, ${isLinkedIn ? "connector LinkedIn sẽ tìm hồ sơ theo từ khoá và chỉ lưu kết quả có URL LinkedIn thật." : isTikTok ? "Playwright sẽ quét kết quả TikTok công khai theo từ khoá. Nếu TikTok yêu cầu đăng nhập hoặc CAPTCHA, hệ thống sẽ dừng để bạn xử lý thủ công." : "worker sẽ chạy Playwright quét các nguồn trên theo danh sách từ khoá bạn đã thiết lập và tự động phân loại <b>Software Leads</b> vào database."}
           </div>
         </div>
 
@@ -1383,6 +1383,16 @@ function renderCrmLeadsHTML() {
 
   const tableRows = filtered.map((l, idx) => {
     const chIcon = socialChannelIcon(l.channel_id);
+    const email = String(l.email || "").trim();
+    const phoneNumber = String(l.phone_number || "").trim();
+    const contactHtml = email || phoneNumber ? `
+      <div style="display:flex;align-items:center;gap:6px; flex-wrap:wrap">
+        ${email ? `<span style="color:var(--accent);font-weight:500">${icon("mail")} ${esc(email)}</span>` : ""}
+        <button title="Gửi tin nhắn" onclick="alert('Gửi tin nhắn Zalo/SMS cho ${esc(l.author_name)}')" style="background:none;border:none;cursor:pointer;opacity:.6">${icon("message-circle")}</button><br>
+        ${phoneNumber ? `<span style="color:var(--ink);font-weight:600">${icon("phone")} ${esc(phoneNumber)}</span>` : ""}
+        <button title="Copy contact" onclick="navigator.clipboard.writeText('${esc(phoneNumber || email)}')" style="background:none;border:none;cursor:pointer;opacity:.6">${icon("copy")}</button>
+      </div>
+    ` : `<span style="color:var(--ink3)">-</span>`;
 
     const statusOptions = [
       ["NEW", "Vừa quét"],
@@ -1416,16 +1426,7 @@ function renderCrmLeadsHTML() {
         <td style="max-width:320px;white-space:normal;font-size:12.5px;color:var(--ink2)">
           ${esc(l.ai_reason || '✨ ' + l.content_snippet)}
         </td>
-        <td>
-          <div style="display:flex;align-items:center;gap:6px; flex-wrap:wrap">
-
-            ${l.email ? `<span style="color:var(--accent);font-weight:500">${icon("mail")} ${esc(l.email)}</span>` : ""}
-            <button title="Gửi tin nhắn" onclick="alert('Gửi tin nhắn Zalo/SMS cho ${esc(l.author_name)}')" style="background:none;border:none;cursor:pointer;opacity:.6">${icon("message-circle")}</button><br>
-            ${l.phone_number ? `<span style="color:var(--ink);font-weight:600">${icon("phone")} ${esc(l.phone_number)}</span>` : ""}
-            <button title="Copy contact" onclick="navigator.clipboard.writeText('${esc(l.phone_number||l.email)}')" style="background:none;border:none;cursor:pointer;opacity:.6">${icon("copy")}</button>
-
-          </div>
-        </td>
+        <td>${contactHtml}</td>
         <td>${statusSelect}</td>
         <td><span class="intent-badge intent-${String(l.intent_level || 'MEDIUM').toLowerCase()}" title="Intent score">${esc(l.intent_level || 'MEDIUM')} · ${esc(String(l.intent_score ?? 0))}/100</span></td>
         <td>

@@ -2,14 +2,14 @@
 
 **Feature Branch**: `feature/tiktok-keyword-search`
 **Created**: 2026-09-17
-**Status**: Draft
+**Status**: Implemented
 **Input**: "Bỏ field URL nguồn TikTok, nhập keyword và quét kết quả TikTok thật"
 
 ## Overview
 
 Allow the TikTok scanner to search by keyword without requiring users to enter video URLs. Results must come from an authorized TikTok search provider and retain source evidence. If the provider is unavailable, unapproved, expired, rate-limited, or returns data outside the contract, the scan must fail clearly and create no fabricated leads.
 
-The preferred provider is TikTok Research API video query. It requires an approved Research Tools project, client credentials, access-token handling, and compliance with TikTok eligibility and data-use rules. The feature must not silently replace it with HTML scraping, generated examples, or an unverified third-party result source.
+The scanner uses Crawlee + Playwright to observe public TikTok keyword search results. It stops for login walls, CAPTCHA, or unavailable public content; it must not bypass controls, generate examples, or use unverified third-party data.
 
 ## User Scenarios & Testing
 
@@ -47,7 +47,7 @@ As a CRM user, I want every TikTok lead to show where it came from so that I can
 
 As an operator, I want setup, eligibility, token, quota, and provider failures to be explicit so that an empty CRM never looks like a successful scan when access was unavailable.
 
-**Why this priority**: TikTok Research API access is approval-gated and its data may be delayed; hiding those constraints would make the feature misleading.
+**Why this priority**: Public browser access can be blocked or the page markup can change; hiding those constraints would make the feature misleading.
 
 **Independent Test**: Run fixtures for missing credentials, unapproved scope, expired token, rate limit, provider outage, delayed/empty response, and valid response; verify each outcome and persistence behavior.
 
@@ -74,15 +74,15 @@ As an operator, I want setup, eligibility, token, quota, and provider failures t
 ### Functional Requirements
 
 - **FR-001**: The TikTok configuration MUST support keyword-only scans without requiring video source URLs.
-- **FR-002**: The scanner MUST use an authorized, explicitly configured TikTok search provider for keyword scans.
-- **FR-003**: The scanner MUST NOT fall back to HTML scraping, generated sample data, random identifiers, or another platform when the provider is unavailable.
+- **FR-002**: The scanner MUST use a dedicated Playwright browser profile to observe public TikTok search results.
+- **FR-003**: The scanner MUST NOT bypass login walls/CAPTCHA or fall back to generated sample data, random identifiers, or another platform when public search is unavailable.
 - **FR-004**: Each persisted keyword-search lead MUST retain the source video ID, canonical/share URL when provided, source description, author/username when provided, source create time when provided, query keyword, provider name, and retrieval time.
 - **FR-005**: A result missing the stable source identity or enough source content to verify it MUST be skipped and reported, not persisted as a lead.
 - **FR-006**: The worker MUST enforce a bounded result count, pagination limit, timeout, and retry policy.
 - **FR-007**: The worker MUST deduplicate keyword-search results by TikTok video ID and channel, including matches returned for multiple keywords.
-- **FR-008**: Provider authentication, approval/scope, quota, outage, malformed-response, and partial-result states MUST be exposed in scan-job status and error details.
+- **FR-008**: Login wall, CAPTCHA, browser outage, unexpected DOM, and partial-result states MUST be exposed in scan-job status and error details.
 - **FR-009**: AI scoring/contact extraction MAY enrich verified results but MUST NOT overwrite or impersonate source-observed values.
-- **FR-010**: The UI MUST remove the TikTok video URL source field and explain that results may be delayed according to the provider's data model.
+- **FR-010**: The UI MUST remove the TikTok video URL source field and explain that public search may require manual login/CAPTCHA handling.
 - **FR-011**: The feature MUST not perform TikTok posting, messaging, liking, following, CAPTCHA bypass, private-content access, or access-control circumvention.
 - **FR-012**: Automated tests MUST cover valid normalization, empty results, duplicate IDs, missing identity, token/scope/quota errors, pagination bounds, and no-fallback behavior without network access.
 

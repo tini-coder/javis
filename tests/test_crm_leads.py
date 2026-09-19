@@ -110,3 +110,14 @@ def test_crm_lead_delete_contract_is_present():
     assert 'fetch("/api/crm/leads/delete"' in views_source
     assert "OK, xoá vĩnh viễn" in views_source
     assert "openDeleteLeadModal(${l.id})" in views_source
+
+
+def test_crm_contact_cell_falls_back_to_dash_when_no_contact_details():
+    views = Path(__file__).parents[1] / "tini" / "ops" / "static" / "js" / "views.js"
+    source = views.read_text(encoding="utf-8")
+
+    assert 'const email = String(l.email || "").trim();' in source
+    assert 'const phoneNumber = String(l.phone_number || "").trim();' in source
+    assert 'const contactHtml = email || phoneNumber' in source
+    assert '`<span style="color:var(--ink3)">-</span>`' in source
+    assert '<td>${contactHtml}</td>' in source
