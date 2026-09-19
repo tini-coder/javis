@@ -9,10 +9,27 @@ import urllib.request
 from collections.abc import Callable
 from datetime import datetime
 from html.parser import HTMLParser
-from urllib.parse import urlparse
 from typing import Any
+from urllib.parse import urlparse
 
 from tini.services.scanners.base import BaseSocialScanner, RawLead
+
+_CONNECTOR_OFFLINE_MARKERS = (
+    "linkedin-scraper appears offline",
+    "econnrefused",
+    "failed to connect",
+)
+_CONNECTOR_SETUP_HINT = (
+    "LinkedIn connector đang offline: không thể kết nối tới MCP endpoint đã cấu hình. "
+    "Hãy khởi động service linkedin-scraper hoặc cập nhật config/mcporter.json."
+)
+
+
+def _connector_error_message(raw_error: str) -> str:
+    """Turn an unavailable local MCP endpoint into an actionable operator error."""
+    if any(marker in raw_error.casefold() for marker in _CONNECTOR_OFFLINE_MARKERS):
+        return _CONNECTOR_SETUP_HINT
+    return raw_error
 
 
 class _LinkedInMetadataParser(HTMLParser):
@@ -62,7 +79,7 @@ def _search_people(keyword: str, limit: int) -> list[dict[str, Any]]:
             detail = ""
         if not detail:
             detail = raw_error.splitlines()[-1] if raw_error else "LinkedIn connector không trả kết quả"
-        raise RuntimeError(str(detail))
+        raise RuntimeError(_connector_error_message(str(detail)))
     try:
         payload = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
