@@ -35,6 +35,8 @@ POST_ROUTES = {
     "/api/compare/clear",
     "/api/compare/regrade",
     "/api/compare/delete_run",
+    "/api/jev-arena/clear",
+    "/api/jev-arena/delete-run",
     "/api/subagents",
     "/api/feedback",
     "/api/youtube/comments/export/drive",
@@ -47,6 +49,8 @@ GET_PATHS = {
     "/api/events",
     "/api/reveal",
     "/api/compare/history",
+    "/api/jev-arena/suites",
+    "/api/jev-arena/history",
     "/api/feedback",
     "/api/harness-version",
     "/static/",
@@ -54,7 +58,7 @@ GET_PATHS = {
 
 # Streaming endpoints. These are what the dashboard actually uses for chat and
 # racing; the browser reads them as SSE, so they are handled before the router.
-STREAM_ROUTES = {"/api/chat/stream", "/api/compare/stream", "/api/voice",
+STREAM_ROUTES = {"/api/chat/stream", "/api/compare/stream", "/api/jev-arena/stream", "/api/voice",
                  "/api/graph/stream"}
 
 

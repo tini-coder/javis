@@ -558,7 +558,10 @@
   .cmp-sortbtn{cursor:pointer;font-size:12px;color:var(--ink2);background:var(--bg);
        border:1px solid var(--line2);border-radius:99px;padding:3px 12px}
   .cmp-sortbtn:hover{border-color:var(--accent);color:var(--accent)}
-  .cmp-sortbtn.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600}
+.cmp-sortbtn.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600}
+
+/* JEV arena — a paired evaluator, so its two cards always share one task. */
+.jev-controls{display:flex;flex-direction:column;gap:10px}.jev-fields{display:flex;flex-wrap:wrap;gap:10px}.jev-fields label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink3)}.jev-fields select{min-width:230px}.jev-task{margin-top:12px}.jev-task-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:8px}.jev-task details{font-size:12px;color:var(--ink2)}.jev-task pre{white-space:pre-wrap;max-height:120px;overflow:auto;font:12px var(--mono)}.jev-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}.jev-answers{display:flex;flex-direction:column;gap:5px}.jev-answer{display:grid;grid-template-columns:minmax(80px,1fr) auto auto;gap:8px;align-items:center;font-size:12px;border-bottom:1px solid var(--line);padding-bottom:4px}.jev-answer small{color:var(--ink3)}.jev-history{margin-top:14px}.jev-history h2{display:flex;align-items:center;gap:8px}.jev-history .reveal{margin-left:auto}@media(max-width:700px){.jev-grid{grid-template-columns:1fr}.jev-fields label,.jev-fields select{width:100%}}
 
 /* Sub-agent receipt (Arena cards): pi working inside a card. Live = small
    terminal window; finished = one quiet row, expandable. */
@@ -2157,6 +2160,5 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
     width: 100%;
   }
 }
-
 
 

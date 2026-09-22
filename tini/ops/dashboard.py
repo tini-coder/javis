@@ -56,6 +56,7 @@ from tini.ops.arena import (
 from tini.ops.browser_agent import agent_lock, dash_session, get_agent, maybe_rotate_session
 from tini.ops.catalog import list_models
 from tini.ops.harness_version import current_harness_version
+from tini.ops import jev_arena
 from tini.ops.pricing import price_for, usage_summary
 from tini.ops.settings_api import apply_settings, pin_action, settings_info
 from tini.ops.tracing import TraceEncodingError, iter_trace_lines
@@ -1224,6 +1225,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         get_permissions = {
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
+            "/api/jev-arena/suites": "settings.read", "/api/jev-arena/history": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
             "/api/roles": "admin.roles", "/api/users": "admin.roles",
             "/api/subagents": "settings.read", "/api/harness-version": "settings.read",
@@ -1243,6 +1245,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/compare/history":
             runs = compare_history.load_runs(load_settings().home)
             self._send(json.dumps(history_response(runs)).encode(), "application/json")
+        elif self.path == "/api/jev-arena/suites":
+            self._send_json({"suites": jev_arena.suites()})
+        elif self.path == "/api/jev-arena/history":
+            self._send_json(jev_arena.history_response(load_settings().home))
         elif self.path.startswith("/api/memory-arena/stores"):
             # What each configured store holds right now. On demand only —
             # every hosted backend here is a live round trip, and a dashboard
@@ -1576,6 +1582,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/youtube/overview": "settings.read", "/api/youtube/comments": "settings.read",
             "/api/youtube/comments/sync": "settings.read", "/api/youtube/comments/export/drive": "settings.read",
             "/api/pin": "settings.write", "/api/compare/stream": "settings.read",
+            "/api/jev-arena/stream": "settings.read",
+            "/api/jev-arena/clear": "settings.read", "/api/jev-arena/delete-run": "settings.read",
             "/api/graph/stream": "chat.use",
             "/api/subagents": "chat.use",
             "/api/feedback": "chat.use",
@@ -2029,6 +2037,27 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 emit("done", {"error": f"{type(exc).__name__}: {exc}"})
             return
+        if self.path == "/api/jev-arena/stream":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+
+            def emit(kind, ev):
+                try:
+                    self.wfile.write(f"data: {json.dumps({'kind': kind, **ev}, default=str)}\n\n".encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            try:
+                jev_arena.run_stream((payload.get("suite") or "").strip(),
+                                     (payload.get("baseline") or "").strip(),
+                                     payload.get("task"), emit)
+            except Exception as exc:
+                emit("done", {"error": f"{type(exc).__name__}: {exc}"})
+            return
         # /api/memory-arena/stream — same shape as the model race above, one dial
         # over: every contestant is the same agent on the same model, and only
         # the semantic store changes.
@@ -2107,7 +2136,9 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/connections": None, "/api/connections/test": None,
                   "/api/providers": None, "/api/connections/threads/connect": None,
                   "/api/compare/clear": compare_clear,
-                  "/api/compare/regrade": compare_regrade, "/api/compare/delete_run": compare_delete_run}
+                  "/api/compare/regrade": compare_regrade, "/api/compare/delete_run": compare_delete_run,
+                  "/api/jev-arena/clear": lambda _p: jev_arena.clear_history(load_settings().home),
+                  "/api/jev-arena/delete-run": lambda p: jev_arena.delete_run(load_settings().home, p.get("ts", ""))}
         if self.path not in routes:
             self.send_response(404)
             self.end_headers()
