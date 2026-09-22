@@ -35,7 +35,7 @@ from pathlib import Path
 from tini import db
 from tini.config import load_settings
 from tini.db import connect
-from tini.ops import social_leads
+from tini.ops import signal_intelligence, social_leads
 from tini.integrations import (
     apply_integration,
     apply_provider,
@@ -1220,6 +1220,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/knowledge") and not self._require(user, "memory.read"):
             return
+        if self.path.startswith("/api/signal-intelligence") and not self._require(user, "settings.read"):
+            return
         get_permissions = {
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
@@ -1346,6 +1348,40 @@ class Handler(BaseHTTPRequestHandler):
             stats = social_leads.get_crm_lead_stats(conn)
             conn.close()
             self._send_json(stats)
+        elif self.path == "/api/signal-intelligence/overview" or self.path.startswith("/api/signal-intelligence/overview?"):
+            from urllib.parse import parse_qs, urlparse
+
+            conn, _ = self._db_user()
+            run_id = parse_qs(urlparse(self.path).query).get("run_id", [None])[0]
+            payload = signal_intelligence.get_overview(conn, run_id)
+            conn.close()
+            run = payload.get("run") or {}
+            if str(run.get("status", "")).upper() in {"QUEUED", "RUNNING"}:
+                signal_intelligence.start_research_run(run["id"])
+            self._send_json(payload)
+        elif self.path.startswith("/api/signal-intelligence/runs/"):
+            run_id = self.path.split("/api/signal-intelligence/runs/", 1)[1].split("?", 1)[0]
+            conn, _ = self._db_user()
+            run = signal_intelligence.get_run(conn, run_id)
+            if run is None:
+                conn.close()
+                self._send_json({"error": "research_run_not_found"}, 404)
+            else:
+                self._send_json({"run": run, **signal_intelligence.get_overview(conn, run_id)})
+                conn.close()
+        elif self.path.startswith("/api/signal-intelligence/clusters/"):
+            cluster_id = self.path.split("/api/signal-intelligence/clusters/", 1)[1].split("?", 1)[0]
+            conn, _ = self._db_user()
+            cluster = signal_intelligence.get_cluster(conn, cluster_id)
+            conn.close()
+            if cluster is None:
+                self._send_json({"error": "cluster_not_found"}, 404)
+            else:
+                self._send_json({"cluster": cluster})
+        elif self.path == "/api/signal-intelligence/runs":
+            conn, _ = self._db_user()
+            self._send_json({"run": signal_intelligence.get_latest_run(conn)})
+            conn.close()
         elif self.path == "/api/crm/gmail/status":
             from tini.ops import gmail as gmail_ops
             self._send_json(gmail_ops.get_status(load_settings().home))
@@ -1404,6 +1440,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not result.ok:
                     status = {"status": "error", "error": result.error or "YouTube connection failed"}
             self._send_json(status)
+        elif self.path.startswith("/api/connections/threads/status"):
+            from tini.services.scanners.threads import threads_connection_status
+
+            self._send_json(threads_connection_status())
         elif self.path == "/api/youtube/overview":
             from tini.tools.youtube import channel_overview
 
@@ -1523,6 +1563,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/knowledge") and not self._require(user, "memory.write"):
             return
+        if self.path.startswith("/api/signal-intelligence") and not self._require(user, "settings.write"):
+            return
         required = {
             "/api/chat": "chat.use", "/api/chat/stream": "chat.use", "/api/voice": "chat.use",
             "/api/session": "chat.use", "/api/memory": "memory.write", "/api/query": "settings.read",
@@ -1530,6 +1572,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/connections/test": "settings.write", "/api/providers": "settings.write",
             "/api/connections/youtube/connect": "settings.write",
             "/api/connections/youtube/disconnect": "settings.write",
+            "/api/connections/threads/connect": "settings.write",
             "/api/youtube/overview": "settings.read", "/api/youtube/comments": "settings.read",
             "/api/youtube/comments/sync": "settings.read", "/api/youtube/comments/export/drive": "settings.read",
             "/api/pin": "settings.write", "/api/compare/stream": "settings.read",
@@ -1546,6 +1589,8 @@ class Handler(BaseHTTPRequestHandler):
         }
         permission = required.get(self.path)
         if permission is None and self.path.startswith("/api/connections/youtube/status"):
+            permission = "settings.write"
+        if permission is None and self.path.startswith("/api/connections/threads/status"):
             permission = "settings.write"
         if permission and not self._require(user, permission):
             return
@@ -1571,6 +1616,57 @@ class Handler(BaseHTTPRequestHandler):
                     pass
             conn.close()
             self._send_json({"ok": True, "id": fid})
+            return
+        if self.path == "/api/signal-intelligence/runs":
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                sources = payload.get("sources") or []
+                if not isinstance(sources, list):
+                    raise ValueError("sources must be a list")
+                conn, _ = self._db_user()
+                query = payload.get("query", "")
+                requested_mode = payload.get("mode")
+                mode = requested_mode or ("discover" if not str(query).strip() else "research")
+                if str(mode).strip().lower() == "discover":
+                    query = ""
+                run, created = signal_intelligence.create_research_run(
+                    conn,
+                    query,
+                    sources,
+                    mode=mode,
+                    region="vietnam",
+                    category=payload.get("category", "all"),
+                    recency_window=payload.get("recency_window", "30d"),
+                )
+                conn.close()
+                if created:
+                    signal_intelligence.start_research_run(run["id"])
+                self._send_json({"ok": True, "created": created, "run": run}, 201 if created else 200)
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path.startswith("/api/signal-intelligence/clusters/") and self.path.endswith("/content"):
+            try:
+                cluster_id = self.path.split("/api/signal-intelligence/clusters/", 1)[1].rsplit("/content", 1)[0]
+                payload = json.loads(self.rfile.read(length) or "{}")
+                conn, _ = self._db_user()
+                content_id = signal_intelligence.save_content_opportunity(
+                    conn, cluster_id, str(payload.get("opportunity_id") or ""), payload.get("suggested_angle", ""), payload.get("notes", "")
+                )
+                conn.close()
+                self._send_json({"ok": True, "content_id": content_id}, 201)
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path.startswith("/api/signal-intelligence/opportunities/") and self.path.endswith("/handoff"):
+            try:
+                opportunity_id = self.path.split("/api/signal-intelligence/opportunities/", 1)[1].rsplit("/handoff", 1)[0]
+                conn, _ = self._db_user()
+                result = signal_intelligence.handoff_to_crm(conn, opportunity_id)
+                conn.close()
+                self._send_json({"ok": True, **result}, 201 if result.get("created") else 200)
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, 409)
             return
         if self.path == "/api/social-leads/scan-now":
             payload = json.loads(self.rfile.read(length) or "{}")
@@ -2009,7 +2105,7 @@ class Handler(BaseHTTPRequestHandler):
               "/api/query": run_query, "/api/session": session_action, "/api/pin": pin_action,
               "/api/subagents": subagent_action,
                   "/api/connections": None, "/api/connections/test": None,
-                  "/api/providers": None,
+                  "/api/providers": None, "/api/connections/threads/connect": None,
                   "/api/compare/clear": compare_clear,
                   "/api/compare/regrade": compare_regrade, "/api/compare/delete_run": compare_delete_run}
         if self.path not in routes:
@@ -2029,6 +2125,10 @@ class Handler(BaseHTTPRequestHandler):
                 out = asdict(result)
             elif self.path == "/api/connections/test":
                 out = asdict(test_integration(payload.get("key", "")))
+            elif self.path == "/api/connections/threads/connect":
+                from tini.services.scanners.threads import start_threads_connection
+
+                out = {"ok": True, **start_threads_connection()}
             elif self.path == "/api/providers":
                 # A payload that only toggles availability goes to the enable/
                 # disable path; everything else is the existing provider apply.

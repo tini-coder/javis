@@ -7,6 +7,7 @@ import pytest
 
 from tests.fixtures.facebook_group import FACEBOOK_GROUP_COMMENT
 from tests.fixtures.linkedin import LINKEDIN_POST_HTML
+from tests.fixtures.threads import THREADS_POST_HTML
 from tini.db import connect
 from tini.ops.social_leads import (
     get_channel_leads,
@@ -67,10 +68,8 @@ def test_scanners():
     assert fb_leads[0].channel_id == "facebook"
     assert fb_leads[0].source_type in ["POST", "COMMENT"]
 
-    th_scanner = ThreadsScanner()
-    th_leads = th_scanner.scan_channel(keywords=["marketing"], source_urls=[])
-    assert len(th_leads) > 0
-    assert th_leads[0].channel_id == "threads"
+    with pytest.raises(RuntimeError, match="không tạo lead"):
+        ThreadsScanner().scan_channel(keywords=["marketing"], source_urls=[])
 
     tt_scanner = TikTokScanner(searcher=lambda keywords, limit: [])
     assert tt_scanner.scan_channel(keywords=["gia dụng"], source_urls=[]) == []
@@ -401,6 +400,34 @@ def test_linkedin_worker_persists_verified_provenance_and_deduplicates(
     assert '"source_verified": true' in lead["source_metadata"]
     assert lead["is_demo"] == 0
     assert lead["posted_at"].startswith("2026-09-16T10:30:00")
+
+
+def test_threads_worker_persists_verified_provenance_and_deduplicates(
+    temp_db: sqlite3.Connection, monkeypatch
+):
+    from tini.services.scanners import worker
+
+    class FixtureThreadsScanner(ThreadsScanner):
+        def __init__(self):
+            super().__init__(fetcher=lambda url: THREADS_POST_HTML)
+
+    monkeypatch.setitem(worker.SCANNER_REGISTRY, "threads", FixtureThreadsScanner)
+    temp_db.execute(
+        "UPDATE social_channels SET target_keywords=?, target_sources=? WHERE id='threads'",
+        ('["marketing"]', '["https://www.threads.net/@acme/post/post-123"]'),
+    )
+    temp_db.commit()
+
+    assert worker.process_scan_job(temp_db, job_id=992, channel_id="threads", limit=5) == 1
+    assert worker.process_scan_job(temp_db, job_id=993, channel_id="threads", limit=5) == 0
+    lead = temp_db.execute(
+        "SELECT channel_id, external_post_id, source_verified, source_metadata, is_demo "
+        "FROM social_leads WHERE external_post_id='threads_post-123'"
+    ).fetchone()
+    assert lead["channel_id"] == "threads"
+    assert lead["source_verified"] == 1
+    assert '"provider": "threads_public_source"' in lead["source_metadata"]
+    assert lead["is_demo"] == 0
 
 
 def test_worker_does_not_fallback_unknown_channel_to_facebook(temp_db: sqlite3.Connection):

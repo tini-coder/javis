@@ -292,6 +292,128 @@ CREATE TABLE IF NOT EXISTS scan_jobs (
     started_at TEXT DEFAULT (datetime('now')),
     completed_at TEXT
 );
+
+-- Signal Intelligence: normalized research runs and explainable opportunity records.
+CREATE TABLE IF NOT EXISTS signal_research_runs (
+    id TEXT PRIMARY KEY,
+    query TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'research',
+    region TEXT NOT NULL DEFAULT 'global',
+    category TEXT NOT NULL DEFAULT 'all',
+    recency_window TEXT NOT NULL DEFAULT '30d',
+    status TEXT NOT NULL DEFAULT 'QUEUED',
+    requested_sources TEXT NOT NULL DEFAULT '[]',
+    source_results TEXT NOT NULL DEFAULT '{}',
+    error_message TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    started_at TEXT,
+    completed_at TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS signal_raw_signals (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES signal_research_runs(id),
+    source TEXT NOT NULL,
+    source_id TEXT DEFAULT '',
+    canonical_url TEXT DEFAULT '',
+    title TEXT DEFAULT '',
+    content_excerpt TEXT DEFAULT '',
+    published_at TEXT,
+    collected_at TEXT NOT NULL,
+    access_state TEXT NOT NULL DEFAULT 'available',
+    fingerprint TEXT NOT NULL,
+    UNIQUE(run_id, fingerprint)
+);
+
+CREATE TABLE IF NOT EXISTS signal_clusters (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES signal_research_runs(id),
+    topic TEXT NOT NULL,
+    audience TEXT DEFAULT '',
+    category TEXT DEFAULT '',
+    what_summary TEXT DEFAULT '',
+    why_summary TEXT DEFAULT '',
+    intent_breakdown TEXT NOT NULL DEFAULT '{}',
+    trend_state TEXT DEFAULT 'STABLE',
+    trend_window TEXT DEFAULT '',
+    trend_change REAL DEFAULT 0,
+    evidence_count INTEGER DEFAULT 0,
+    first_seen_at TEXT,
+    last_seen_at TEXT,
+    confidence REAL DEFAULT 0,
+    confidence_rationale TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'ACTIVE'
+);
+
+CREATE TABLE IF NOT EXISTS signal_opportunities (
+    id TEXT PRIMARY KEY,
+    cluster_id TEXT NOT NULL REFERENCES signal_clusters(id),
+    demand_score REAL DEFAULT 0,
+    intent_score REAL DEFAULT 0,
+    trend_score REAL DEFAULT 0,
+    competition_score REAL DEFAULT 0,
+    monetization_score REAL DEFAULT 0,
+    opportunity_score REAL DEFAULT 0,
+    confidence REAL DEFAULT 0,
+    recommended_action TEXT DEFAULT '',
+    action_rationale TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS signal_evidence (
+    id TEXT PRIMARY KEY,
+    cluster_id TEXT NOT NULL REFERENCES signal_clusters(id),
+    signal_id TEXT NOT NULL REFERENCES signal_raw_signals(id),
+    source TEXT NOT NULL,
+    source_reference TEXT DEFAULT '',
+    excerpt TEXT DEFAULT '',
+    published_at TEXT,
+    collected_at TEXT NOT NULL,
+    relationship TEXT DEFAULT '',
+    access_state TEXT NOT NULL DEFAULT 'available'
+);
+
+CREATE INDEX IF NOT EXISTS idx_signal_runs_updated ON signal_research_runs(updated_at);
+CREATE INDEX IF NOT EXISTS idx_signal_signals_run ON signal_raw_signals(run_id, collected_at);
+CREATE INDEX IF NOT EXISTS idx_signal_clusters_run ON signal_clusters(run_id);
+CREATE INDEX IF NOT EXISTS idx_signal_opportunities_cluster ON signal_opportunities(cluster_id);
+CREATE INDEX IF NOT EXISTS idx_signal_evidence_cluster ON signal_evidence(cluster_id);
+
+CREATE TABLE IF NOT EXISTS signal_product_matches (
+    id TEXT PRIMARY KEY,
+    opportunity_id TEXT NOT NULL REFERENCES signal_opportunities(id),
+    product_name TEXT NOT NULL,
+    category TEXT DEFAULT '',
+    match_rationale TEXT DEFAULT '',
+    program_reference TEXT DEFAULT '',
+    verification_state TEXT NOT NULL DEFAULT 'unverified',
+    checked_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS signal_content_opportunities (
+    id TEXT PRIMARY KEY,
+    opportunity_id TEXT NOT NULL REFERENCES signal_opportunities(id),
+    cluster_id TEXT NOT NULL REFERENCES signal_clusters(id),
+    audience TEXT DEFAULT '',
+    problem TEXT DEFAULT '',
+    suggested_angle TEXT NOT NULL,
+    evidence_summary TEXT DEFAULT '',
+    source_date TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS signal_crm_handoffs (
+    id TEXT PRIMARY KEY,
+    opportunity_id TEXT NOT NULL UNIQUE REFERENCES signal_opportunities(id),
+    cluster_id TEXT NOT NULL REFERENCES signal_clusters(id),
+    target_lead_id INTEGER REFERENCES social_leads(id),
+    eligibility_reason TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
@@ -312,6 +434,16 @@ def _migrate(conn: sqlite3.Connection) -> None:
         # each answer was produced, not just the plain text.
         conn.execute("ALTER TABLE chat_log ADD COLUMN meta TEXT")
         conn.commit()
+
+    signal_run_cols = {r[1] for r in conn.execute("PRAGMA table_info(signal_research_runs)").fetchall()}
+    for name, definition in {
+        "mode": "TEXT NOT NULL DEFAULT 'research'",
+        "region": "TEXT NOT NULL DEFAULT 'global'",
+        "category": "TEXT NOT NULL DEFAULT 'all'",
+        "recency_window": "TEXT NOT NULL DEFAULT '30d'",
+    }.items():
+        if name not in signal_run_cols:
+            conn.execute(f"ALTER TABLE signal_research_runs ADD COLUMN {name} {definition}")
 
     # Migration for social_leads table
     sl_cols = {r[1] for r in conn.execute("PRAGMA table_info(social_leads)").fetchall()}

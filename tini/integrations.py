@@ -180,12 +180,27 @@ def _youtube_probe(values: Mapping[str, str]) -> None:
     probe_youtube(values)
 
 
+def _threads_probe(values: Mapping[str, str]) -> None:
+    from tini.services.scanners.threads import probe_threads_profile
+
+    probe_threads_profile(values)
+
+
 INTEGRATIONS: tuple[Integration, ...] = (
     Integration("telegram", "Channels", "Telegram", "Lets Tini receive and send Telegram messages.",
                 (EnvField("TELEGRAM_BOT_TOKEN", "Bot token", required=True, secret=True),
                  EnvField("TELEGRAM_ALLOWED_USER", "Allowed user")), "telegram", "telegram",
                 "https://t.me/BotFather", ReloadMode.GATEWAY,
                 lambda env: bool(env.get("TELEGRAM_BOT_TOKEN")), None),
+    Integration("threads", "Channels", "Threads",
+                "Lets Tini search authorized public Threads posts for CRM leads.",
+                (EnvField("TINI_THREADS_USER_DATA_DIR", "Browser profile directory",
+                          default=".tini/threads-profile",
+                          help="Local Playwright profile. Login is completed manually in the opened browser."),),
+                "playwright", "playwright", "", ReloadMode.LIVE,
+                lambda env: bool(env.get("TINI_THREADS_USER_DATA_DIR")) and
+                os.path.exists(os.path.expanduser(env.get("TINI_THREADS_USER_DATA_DIR", ""))),
+                _threads_probe),
     Integration("discord", "Channels", "Discord", "Lets Tini answer in a Discord server.",
                 (EnvField("DISCORD_BOT_TOKEN", "Bot token", required=True, secret=True),
                  EnvField("DISCORD_ALLOWED_USER", "Allowed user"),
@@ -619,6 +634,8 @@ def _probed(integration: Integration) -> Integration:
         return Integration(**{**integration.__dict__, "probe": _google_calendar_probe})
     if integration.key == "youtube":
         return Integration(**{**integration.__dict__, "probe": _youtube_probe})
+    if integration.key == "threads":
+        return Integration(**{**integration.__dict__, "probe": _threads_probe})
     if integration.key == "notion":
         return Integration(**{**integration.__dict__, "probe": _notion_probe})
     if integration.key == "tavily":

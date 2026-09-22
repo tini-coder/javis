@@ -25,7 +25,7 @@ async function newChat(){
 //   mode 'history' -> action:history, read-only ('__all__' = full timeline)
 // Replaces CHAT + repaints, unless `guard` is set and the length is unchanged
 // (the live-poll case, to avoid a needless redraw). Returns the items or null.
-async function loadThreadInto(id, {mode = "history", setSession = false, guard = false} = {}){
+async function loadThreadInto(id, {mode = "history", setSession = false, guard = false, snapshot = null} = {}){
   if (!canUseChat()){ showChatPermissionMessage(); return null; }
   const r = await postJSON("/api/session", {action: mode, id});
   if (!r.ok){
@@ -33,6 +33,7 @@ async function loadThreadInto(id, {mode = "history", setSession = false, guard =
     return null;
   }
   const fresh = (r.history || []).map(histItem);
+  if (snapshot && (snapshot.length !== CHAT.length || snapshot.some((m, i) => CHAT[i] !== m))) return fresh;
   if (guard && fresh.length === CHAT.length) return fresh;   // unchanged -> skip repaint
   if (setSession) SESSION = r.session_id;
   CHAT.length = 0; fresh.forEach(m => CHAT.push(m)); syncChatLogs();
@@ -69,7 +70,7 @@ async function viewAllHistory(){
 // gateway (your phone) show up live — unless a turn is mid-stream in the dock.
 async function syncLiveView(){
   if (!liveView || CHAT.some(m => m.pending)) return;
-  await loadThreadInto(liveView, {guard: true});   // guard: repaint only if changed
+  await loadThreadInto(liveView, {guard: true, snapshot: CHAT.slice()});
 }
 function closeSessMenu(){ const m=document.getElementById("sessmenu"); if(m) m.remove(); }
 function toggleSessMenu(ev){

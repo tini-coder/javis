@@ -122,6 +122,9 @@ class Settings:
     tiktok_user_data_dir: str = field(
         default_factory=lambda: os.getenv("TINI_TIKTOK_USER_DATA_DIR", ".tini/tiktok-profile")
     )
+    threads_user_data_dir: str = field(
+        default_factory=lambda: os.getenv("TINI_THREADS_USER_DATA_DIR", ".tini/threads-profile")
+    )
     # Give the agent read/write access to Apple Calendar, Mail, Reminders, Notes
     # (macOS; first use triggers the system Automation permission prompts).
     apple_tools: bool = field(
