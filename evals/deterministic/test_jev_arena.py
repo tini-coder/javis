@@ -53,6 +53,17 @@ def test_score_only_claims_accuracy_when_ground_truth_exists():
     }
 
 
+def test_hard_suite_covers_every_jev_question_type_with_ground_truth():
+    suite = jev_arena.SUITES["hard-support-triage"]
+
+    assert len(suite["tasks"]) == 3
+    for task in suite["tasks"]:
+        assert {question["type"] for question in task["questions"].values()} == {
+            "noul", "choice", "score",
+        }
+        assert set(task["expected"]) == set(task["questions"])
+
+
 def test_run_history_stays_in_jev_arena_directory(monkeypatch, tmp_path):
     task = {"id": "one", "state": "need this today", "questions": {"urgent": {"type": "noul"}},
             "expected": {"urgent": 1}}

@@ -48,6 +48,47 @@ SUITES = {
             "expected": {"intent": "high", "urgent": 1},
         }],
     },
+    "hard-support-triage": {
+        "id": "hard-support-triage", "label": "Hard support triage", "version": 1,
+        "tasks": [
+            {
+                "id": "resolved-panic-not-urgent",
+                "state": ("Yesterday I was panicking because the OAuth callback kept failing. "
+                          "I found a workaround and sales are flowing again, so this is not urgent. "
+                          "Could engineering explain why it broke?"),
+                "questions": {
+                    "department": {"type": "choice", "instructions": "Which team should own the current request?", "criteria": {"billing": "Charge, invoice, refund, or subscription", "technical": "Bug, outage, or integration", "sales": "Pricing, upgrade, or account expansion"}},
+                    "is_urgent": {"type": "noul", "instructions": "The current message requires an urgent response."},
+                    "frustration": {"type": "score", "instructions": "How frustrated is the customer now?", "criteria": ["Calm or resolved", "Frustrated but civil", "Very angry or abusive"]},
+                },
+                "expected": {"department": "technical", "is_urgent": 0, "frustration": 0},
+            },
+            {
+                "id": "billing-duplicate-charge",
+                "state": ("Do not route this to sales: we are not asking for an upgrade. "
+                          "Our card was charged twice for the same annual renewal, and finance needs a refund. "
+                          "This is the third time support has bounced us around."),
+                "questions": {
+                    "department": {"type": "choice", "instructions": "Which team should own the current request?", "criteria": {"billing": "Charge, invoice, refund, or subscription", "technical": "Bug, outage, or integration", "sales": "Pricing, upgrade, or account expansion"}},
+                    "is_urgent": {"type": "noul", "instructions": "The message explicitly requires a response today or names an immediate deadline."},
+                    "frustration": {"type": "score", "instructions": "How frustrated is the customer now?", "criteria": ["Calm or resolved", "Frustrated but civil", "Very angry or abusive"]},
+                },
+                "expected": {"department": "billing", "is_urgent": 0, "frustration": 2},
+            },
+            {
+                "id": "sales-context-technical-blocker",
+                "state": ("We are ready to sign the enterprise pilot, but SSO provisioning has failed for every tester. "
+                          "If it is not fixed before the procurement call at 5pm today, the pilot is blocked. "
+                          "Please stop sending pricing links and get an engineer involved."),
+                "questions": {
+                    "department": {"type": "choice", "instructions": "Which team should own the blocking issue?", "criteria": {"billing": "Charge, invoice, refund, or subscription", "technical": "Bug, outage, or integration", "sales": "Pricing, upgrade, or account expansion"}},
+                    "is_urgent": {"type": "noul", "instructions": "The current message requires an urgent response."},
+                    "frustration": {"type": "score", "instructions": "How frustrated is the customer now?", "criteria": ["Calm or resolved", "Frustrated but civil", "Very angry or abusive"]},
+                },
+                "expected": {"department": "technical", "is_urgent": 1, "frustration": 1},
+            },
+        ],
+    },
 }
 
 
