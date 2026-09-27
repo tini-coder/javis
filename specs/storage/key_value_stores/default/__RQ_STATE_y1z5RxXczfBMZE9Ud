@@ -1,0 +1,14 @@
+{
+  "sequence_counter": 5,
+  "forefront_sequence_counter": 0,
+  "forefront_requests": {},
+  "regular_requests": {},
+  "in_progress_requests": [],
+  "handled_requests": [
+    "https://www.facebook.com/search/posts?q=ai",
+    "https://www.facebook.com/search/posts?q=website",
+    "https://www.facebook.com/search/posts?q=lead+scanner",
+    "https://www.facebook.com/search/posts?q=crm",
+    "https://www.facebook.com/search/posts?q=ph%e1%ba%a7n+m%e1%bb%81m"
+  ]
+}

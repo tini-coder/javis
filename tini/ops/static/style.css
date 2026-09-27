@@ -741,6 +741,24 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .knowledge-map-source-node .save{padding:5px 9px;font-size:11px}
 .knowledge-map-empty{margin:0}
 .knowledge-expired{color:var(--bad)}
+.vault-shell{display:flex;flex-direction:column;border:1px solid var(--line);background:var(--panel);border-radius:8px;overflow:hidden;position:relative}
+.vault-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--bg);flex-wrap:wrap}
+.vault-stats{font-size:12px;color:var(--fg)}
+.vault-controls{display:flex;gap:6px;align-items:center}
+.vault-graph-container{width:100%;height:540px;position:relative;background:var(--bg);overflow:hidden;cursor:grab;touch-action:none}
+.vault-graph-container.grabbing{cursor:grabbing}
+.vault-graph-container.dragging-node{cursor:move}
+.vault-svg{width:100%;height:100%;display:block;user-select:none}
+.vault-node-group:hover circle{stroke:var(--accent);stroke-width:2.5px}
+.vault-edge-flow{stroke-dasharray:4 44;stroke-linecap:round;animation:vaultFlowLight 0.8s linear infinite;pointer-events:none}
+@keyframes vaultFlowLight{from{stroke-dashoffset:48}to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.vault-edge-flow{animation:none}}
+.vault-inspector-drawer{position:absolute;top:0;right:0;bottom:0;width:340px;max-width:90%;background:var(--panel);border-left:1px solid var(--line);box-shadow:-4px 0 16px rgba(0,0,0,.15);z-index:10;overflow-y:auto;padding:16px}
+.vault-drawer-panel{display:flex;flex-direction:column;gap:12px}
+.vault-link-section{background:var(--bg);padding:10px;border-radius:6px;border:1px solid var(--line2)}
+.vault-link-item{cursor:pointer;padding:3px 0;color:var(--accent);font-size:11px;word-break:break-all}
+.vault-link-item:hover{text-decoration:underline}
+.vault-note-pre{background:var(--bg);padding:10px;border-radius:6px;border:1px solid var(--line2);font-family:monospace;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow-y:auto;margin:0}
 .youtube-channel-card{margin-bottom:14px}
 .youtube-channel-title{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
 .youtube-channel-title h2{margin:0 0 3px}

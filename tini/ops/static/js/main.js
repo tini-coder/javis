@@ -75,6 +75,10 @@ function render(){
     // Preserve the research form and filters while the dashboard refreshes data.
   } else if (view === "crm" && effSub === "leads" && !subChanged && document.getElementById("crm-leads-container")){
     // Preserve open lead filters and menus while the dashboard refreshes data.
+  } else if (view === "crm" && effSub === "knowledge" && !subChanged && typeof knowledgeViewMode !== "undefined" && knowledgeViewMode === "vault"){
+    // Preserve the interactive markdown vault graph and its animation loop
+  } else if (view === "crm" && effSub === "overview" && !subChanged && document.getElementById("crm-overview-container")){
+    // Preserve the overview and its embedded interactive vault graph on 5s poll
   } else {
     editing = false;
     // Rebuilding #view innerHTML resets the scroll. On a same-view refresh (the

@@ -1020,9 +1020,8 @@ async function loadCrmLeadsData() {
 
     const container = document.getElementById("crm-leads-container");
     if (container) container.innerHTML = renderCrmLeadsHTML();
-
-    const overview = document.getElementById("crm-overview-container");
-    if (overview) overview.innerHTML = renderCrmOverviewHTML();
+    
+    // Do not wipe crm-overview-container here, as it contains the live Vault Graph
   } catch(e) {
     console.error("Failed to load CRM leads data:", e);
   }
@@ -1984,6 +1983,9 @@ async function loadKnowledgeData() {
     knowledgeSources = sources.sources || [];
     knowledgeGroups = groups.groups || [];
     container.innerHTML = renderKnowledgeHTML();
+    if (knowledgeViewMode === "vault" && typeof renderVaultGraphCanvas === "function") {
+      setTimeout(() => renderVaultGraphCanvas(), 20);
+    }
   } catch (error) {
     container.innerHTML = `<div class="card empty">Unable to load knowledge sources.</div>`;
     console.error("Failed to load knowledge sources:", error);
@@ -2087,10 +2089,15 @@ function closeKnowledgeUploadModal() {
 }
 
 function setKnowledgeViewMode(mode) {
-  if (mode !== "table" && mode !== "map") return;
+  if (mode !== "table" && mode !== "map" && mode !== "vault") return;
   knowledgeViewMode = mode;
   const container = document.getElementById("knowledge-sources-container");
-  if (container) container.innerHTML = renderKnowledgeHTML();
+  if (container) {
+    container.innerHTML = renderKnowledgeHTML();
+    if (mode === "vault" && typeof renderVaultGraphCanvas === "function") {
+      setTimeout(() => renderVaultGraphCanvas(), 20);
+    }
+  }
 }
 
 function knowledgeModalKeydown(event) {
@@ -2375,7 +2382,9 @@ function renderKnowledgeHTML() {
   const query = knowledgeQuery.trim().toLowerCase();
   const filtered = knowledgeSources.filter(source => !query ||
     `${source.title} ${source.origin || ""}`.toLowerCase().includes(query));
-  const content = knowledgeViewMode === "map" ? renderKnowledgeMap(filtered) : renderKnowledgeTable(filtered);
+  const content = (typeof activeVaultGraph !== "undefined" && knowledgeViewMode === "vault" && typeof renderVaultViewHTML === "function")
+    ? renderVaultViewHTML()
+    : (knowledgeViewMode === "map" ? renderKnowledgeMap(filtered) : renderKnowledgeTable(filtered));
   return `
     <div class="card" style="margin-bottom:16px">
       <h2 style="margin:0 0 8px">Knowledge sources</h2>
@@ -2388,6 +2397,9 @@ function renderKnowledgeHTML() {
           <button type="button" class="knowledge-view-button ${knowledgeViewMode === "table" ? "active" : ""}" aria-pressed="${knowledgeViewMode === "table"}" onclick="setKnowledgeViewMode('table')">Table</button>
           <button type="button" class="knowledge-view-button ${knowledgeViewMode === "map" ? "active" : ""}" aria-pressed="${knowledgeViewMode === "map"}" onclick="setKnowledgeViewMode('map')">Map</button>
         </div>
+        <button class="save ghost ${knowledgeViewMode === "vault" ? "active" : ""}" type="button" style="white-space:nowrap" onclick="setKnowledgeViewMode('vault')">Vault Graph</button>
+        <button class="save ghost" type="button" style="white-space:nowrap" onclick="openLocalVaultFolder()">Open Folder</button>
+        <input type="file" id="vault-folder-input" webkitdirectory="" directory="" mozdirectory="" multiple style="display:none" onchange="handleVaultFolderInput(event)">
         ${renderKnowledgeGroups()}
         <button class="save" type="button" style="white-space:nowrap" onclick="openKnowledgeUploadModal()">Add source</button>
       </div>
@@ -2824,6 +2836,36 @@ function renderCrmOverviewHTML() {
   const openDeals = Math.max(contacted + responded, 0);
   const totalContacts = Math.max(contacted + responded, 0);
 
+  const next14DaysTasks = [
+    { title: "Review Tini dashboard mockups", type: "linear", id: "TIN-102", date: "Today" },
+    { title: "Client onboarding call - Alex", type: "email", id: "Action required", date: "Tomorrow" },
+    { title: "Update CRM pipeline stages", type: "linear", id: "TIN-105", date: "In 3 days" },
+    { title: "Draft Q3 marketing plan", type: "email", id: "Follow up", date: "In 7 days" },
+    { title: "Sync with design team", type: "linear", id: "TIN-112", date: "In 10 days" }
+  ];
+
+  const next14DaysHTML = `
+    <section style="background:transparent;border:none;padding:12px 0 24px;display:flex; flex-direction:column;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
+        <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Next 14 days</div>
+        <div style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:99px; background:#eef0fb; color:#5e6ad2;">${next14DaysTasks.length} tasks</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px; overflow-y:auto; flex:1;">
+        ${next14DaysTasks.map(task => `
+          <div style="display:flex; gap:16px; padding:8px 0; cursor:pointer; align-items:flex-start;">
+            <div style="width: 75px; font-size:13px; font-weight:600; color:#8b8a91; flex-shrink:0; margin-top:1px;">
+              ${task.date}
+            </div>
+            <div style="flex:1; font-size:14.5px; color:#111827; line-height:1.5; font-weight:500;">
+              ${task.title}
+              <span style="display:inline-block; font-size:9.5px; font-weight:700; letter-spacing:0.04em; padding:2px 6px; border-radius:4px; margin-left:6px; vertical-align:middle; background:${task.type === 'linear' ? '#eef0fb' : '#faeceb'}; color:${task.type === 'linear' ? '#5e6ad2' : '#e5655a'}; text-transform:uppercase;">${task.type}</span>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    </section>
+  `;
+
   const trendValues = (() => {
     const months = [];
     const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -2941,113 +2983,35 @@ function renderCrmOverviewHTML() {
   const pipelineTotal = funnelStages.reduce((sum, stage) => sum + stage.value, 0);
 
   return `
-    <div style="display:grid;gap:18px; padding:4px 0 0;">
-      <div style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(300px,0.7fr);gap:18px;align-items:stretch;">
-        <div style="margin: 20px 0"> 
-            <div>
-              <div style="font-size:12px;color:#6b7280;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Welcome back  <span style="font-size:16px;font-weight:700;color:#111827;margin-top:2px;">Alex!👋</span></div>
-            
-              <div style="font-size:12px;color:#4b5563;margin-top:2px;">Here's what's happening with your business today.</div>
-            </div>
+    <div style="display:grid;grid-template-columns:5fr 14fr 5fr;gap:24px; padding:4px 0 0;">
+      <div style="grid-column: 1; display:flex; flex-direction:column;">
+        <div style="margin: 12px 0 24px;"> 
+          <div style="font-size:12px;color:#6b7280;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Welcome back  <span style="font-size:16px;font-weight:700;color:#111827;margin-top:2px;">Alex!👋</span></div>
+          <div style="font-size:12px;color:#4b5563;margin-top:2px;">Here's what's happening with your business today.</div>
         </div>
 
-        <div style="display:flex; justify-content: flex-end">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Today</button>
-            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Last 7 days</button>
-            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Last 30 days</button>
-          </div>
-         
-        </div>
-      </div>
-
-      <div style="display:grid;grid-template-columns:repeat(4,minmax(180px,1fr));gap:16px;">
-        ${statCards.map((card) => `
-          <div style="background:#f7f7f5;border:1px solid #e7e5e4;border-radius:12px;padding:16px 18px 14px;box-shadow:0 8px 18px rgba(15,23,42,0.03);min-height:118px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;">
-              <div style="font-size:12px;color:#6b7280;font-weight:600;letter-spacing:0.02em;">${esc(card.label)}</div>
-              <div style="display:grid;place-items:center;width:30px;height:30px;border-radius:10px;background:${card.bg};color:${card.accent};font-size:16px;line-height:1;">${card.icon}</div>
-            </div>
-            <div style="margin-top:18px;font-size:31px;line-height:1.1;font-weight:700;color:#1f2937;letter-spacing:-0.04em;">${esc(card.value)}</div>
-            <div style="margin-top:12px;display:flex;align-items:center;gap:8px;font-size:12px;color:#1f7a4d;font-weight:600;">
-              <span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:rgba(31,122,77,0.12);font-size:11px;">↗</span>
-              ${esc(card.delta)}
-            </div>
-          </div>
-        `).join("")}
-      </div>
-
-      <div style="display:grid;grid-template-columns:1.75fr 1fr;gap:20px;align-items:stretch;">
-        <section style="background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:18px 18px 12px;box-shadow:0 8px 28px rgba(15,23,42,0.02);">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-            <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Sales Overview</div>
-            <div style="display:flex;align-items:center;gap:14px;font-size:12px;color:#6b7280;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#6366f1;"></span>
-                <span>Revenue</span>
+        ${next14DaysHTML}
+        
+        <section style="background:transparent;border:none;padding:12px 0;display:flex; flex-direction:column;">
+          <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:16px;">Summary</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            ${statCards.map((card) => `
+              <div style="background:#fff;border:1px solid #e7e5e4;border-radius:12px;padding:12px 12px 10px;box-shadow:0 8px 18px rgba(15,23,42,0.03);">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <div style="font-size:10.5px;color:#6b7280;font-weight:600;letter-spacing:0.02em;">${esc(card.label)}</div>
+                  <div style="display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:${card.bg};color:${card.accent};font-size:13px;line-height:1;flex-shrink:0;">${card.icon}</div>
+                </div>
+                <div style="margin-top:10px;font-size:22px;line-height:1.1;font-weight:700;color:#1f2937;letter-spacing:-0.04em;">${esc(card.value)}</div>
+                <div style="margin-top:6px;display:flex;align-items:center;gap:4px;font-size:10.5px;color:#1f7a4d;font-weight:600;">
+                  <span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border-radius:50%;background:rgba(31,122,77,0.12);font-size:8px;">↗</span>
+                  ${esc(card.delta)}
+                </div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#d9d9d8;"></span>
-                <span>Deals</span>
-              </div>
-              <span style="padding-left:8px;color:#374151;">May 1 – May 31, 2024</span>
-            </div>
-          </div>
-
-          <div style="height:210px;position:relative;border-radius:10px;background:linear-gradient(180deg, rgba(99,102,241,0.04), rgba(255,255,255,0) 38%);padding:8px 8px 0;">
-            <svg viewBox="0 0 440 170" width="100%" height="170" aria-label="Revenue and deals chart" xmlns="http://www.w3.org/2000/svg">
-              <g stroke="rgba(148,163,184,0.38)" stroke-width="1">
-                <line x1="14" y1="18" x2="420" y2="18" />
-                <line x1="14" y1="56" x2="420" y2="56" />
-                <line x1="14" y1="94" x2="420" y2="94" />
-                <line x1="14" y1="132" x2="420" y2="132" />
-                <line x1="14" y1="170" x2="420" y2="170" />
-              </g>
-              <path d="${revenueLine}" fill="none" stroke="#5b63d9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="${dealsLine}" fill="none" stroke="#d7d7d7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-              ${trendValues.map((entry, index) => {
-                const x = 14 + (index * ((420 - 28) / (trendValues.length - 1 || 1)));
-                const revenueY = 18 + 150 - ((revenueSeries[index] / maxChartValue) * 150);
-                const dealsY = 18 + 150 - ((dealsSeries[index] / maxChartValue) * 150) + 6;
-                return `
-                  <g>
-                    <circle cx="${x}" cy="${revenueY}" r="3.6" fill="#5b63d9" />
-                    <circle cx="${x}" cy="${dealsY}" r="3.6" fill="#d7d7d7" />
-                  </g>
-                `;
-              }).join("")}
-            </svg>
-            <div style="display:flex;justify-content:space-between;padding:0 8px 0 6px;margin-top:-2px;font-size:11px;color:#6b7280;">
-              ${trendValues.map(item => `<span>${esc(item.label)}</span>`).join("")}
-            </div>
-          </div>
-
-          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px;">
-            <div>
-              <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Total Revenue</div>
-              <div style="display:flex;align-items:baseline;gap:8px;">
-                <span style="font-size:17px;font-weight:700;color:#111827;">$78,500</span>
-                <span style="font-size:11px;color:#1f7a4d;font-weight:600;">↑ 20.4%</span>
-              </div>
-            </div>
-            <div>
-              <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Deals Closed</div>
-              <div style="display:flex;align-items:baseline;gap:8px;">
-                <span style="font-size:17px;font-weight:700;color:#111827;">42</span>
-                <span style="font-size:11px;color:#1f7a4d;font-weight:600;">↑ 16.7%</span>
-              </div>
-            </div>
-            <div>
-              <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Average Deal Size</div>
-              <div style="display:flex;align-items:baseline;gap:8px;">
-                <span style="font-size:17px;font-weight:700;color:#111827;">$1,869</span>
-                <span style="font-size:11px;color:#1f7a4d;font-weight:600;">↑ 10.3%</span>
-              </div>
-            </div>
+            `).join("")}
           </div>
         </section>
 
-        <section style="background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:18px 18px 14px;box-shadow:0 8px 28px rgba(15,23,42,0.02);">
+        <section style="background:transparent;border:none;padding:12px 0;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
             <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Deals Pipeline</div>
             <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;border:1px solid #e5e7eb;background:#f9fafb;color:#374151;font-size:12px;">
@@ -3055,14 +3019,140 @@ function renderCrmOverviewHTML() {
               <span>▾</span>
             </div>
           </div>
-
           <svg viewBox="0 0 420 220" width="100%" height="220" aria-label="Deals pipeline chart" xmlns="http://www.w3.org/2000/svg" style="display:block;margin-top:8px;">
             ${funnelSvg}
           </svg>
-
           <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:8px;border-top:1px solid #f0f0ee;padding-top:14px;">
             <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;">Total Pipeline Value</div>
             <div style="font-size:18px;font-weight:700;color:#111827;">$${Math.max((won + responded + contacted) * 250, 0).toLocaleString()}</div>
+          </div>
+        </section>
+      </div>
+      
+      <div style="grid-column: 2; display:flex; flex-direction:column; gap:18px;">
+        <div style="display:flex; justify-content: flex-end; margin-top: 12px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Today</button>
+            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Last 7 days</button>
+            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Last 30 days</button>
+          </div>
+        </div>
+        ${typeof renderVaultViewHTML === 'function' ? renderVaultViewHTML() : '<div class="card empty">Vault Graph not loaded</div>'}
+      </div>
+
+      <div style="grid-column: 3; display:flex; flex-direction:column; gap:20px; margin-top: 24px;">
+        <!-- NEEDS PAV -->
+        <section style="background:transparent;border:none;display:flex; flex-direction:column; margin-bottom:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+            <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;display:flex;align-items:center;gap:6px;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+              NEEDS PAV
+            </div>
+            <div style="font-size:10px;color:#9ca3af;font-weight:600;letter-spacing:0.05em;text-transform:lowercase;font-family:monospace;">
+              pipeline · overdue
+            </div>
+          </div>
+          <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:20px;">
+            <div style="font-size:42px;line-height:0.8;font-weight:800;color:#e53e3e;letter-spacing:-0.04em;">3</div>
+            <div style="font-size:10px;line-height:1.2;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;padding-top:4px;">
+              Overdue<br>Actions
+            </div>
+          </div>
+          
+          <div style="display:flex;flex-direction:column;gap:16px;margin-bottom:24px;">
+            <!-- Item 1 -->
+            <div style="display:flex;gap:12px;">
+              <div style="color:#ed8936;margin-top:2px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
+              </div>
+              <div style="flex:1;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+                  <div style="font-size:14px;color:#111827;font-weight:700;">
+                    Rob M. <span style="font-size:10px;font-weight:600;color:#a0aec0;font-family:monospace;margin-left:4px;">warm</span>
+                  </div>
+                  <div style="font-size:11px;color:#718096;font-weight:600;">2d</div>
+                </div>
+                <div style="font-size:13px;color:#4a5568;line-height:1.5;">
+                  Call rebooked for Tuesday 22.09; the one-page brief is still to send - a brief, not a re-pitch.
+                </div>
+              </div>
+            </div>
+            <!-- Item 2 -->
+            <div style="display:flex;gap:12px;">
+              <div style="color:#ed8936;margin-top:2px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
+              </div>
+              <div style="flex:1;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+                  <div style="font-size:14px;color:#111827;font-weight:700;">
+                    Kartick S. <span style="font-size:10px;font-weight:600;color:#a0aec0;font-family:monospace;margin-left:4px;">dm</span>
+                  </div>
+                  <div style="font-size:11px;color:#718096;font-weight:600;">1d</div>
+                </div>
+                <div style="font-size:13px;color:#4a5568;line-height:1.5;">
+                  Two-week check-in: CV / capability deck has been with them since 04.09, no update since.
+                </div>
+              </div>
+            </div>
+            <!-- Item 3 -->
+            <div style="display:flex;gap:12px;">
+              <div style="color:#ed8936;margin-top:2px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
+              </div>
+              <div style="flex:1;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+                  <div style="font-size:14px;color:#111827;font-weight:700;">
+                    Demo pipeline seed <span style="font-size:10px;font-weight:600;color:#a0aec0;font-family:monospace;margin-left:4px;">cold</span>
+                  </div>
+                  <div style="font-size:11px;color:#718096;font-weight:600;">1d</div>
+                </div>
+                <div style="font-size:13px;color:#4a5568;line-height:1.5;">
+                  Cold sequence rewrite: last batch's reply rate was flat - rework the hook before the next send.
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Progress bar -->
+          <div style="display:flex;height:4px;gap:4px;margin-bottom:8px;">
+            <div style="flex:1;background:#ed8936;border-radius:2px;"></div>
+            <div style="flex:1;background:#e2e8f0;border-radius:2px;"></div>
+            <div style="flex:1;background:#e2e8f0;border-radius:2px;"></div>
+          </div>
+          <div style="display:flex;gap:12px;font-size:10px;font-weight:700;color:#a0aec0;letter-spacing:0.08em;font-family:monospace;">
+            <span>1 WARM</span>
+            <span>1 DM</span>
+            <span>1 COLD</span>
+          </div>
+        </section>
+
+        <section style="background:transparent;border:none;padding:12px 0;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Sales Overview</div>
+            <div style="display:flex;align-items:center;gap:14px;font-size:12px;color:#6b7280;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#6366f1;"></span>
+                <span>Revenue</span>
+              </div>
+            </div>
+          </div>
+          <div style="height:170px;position:relative;border-radius:10px;background:linear-gradient(180deg, rgba(99,102,241,0.04), rgba(255,255,255,0) 38%);padding:8px 8px 0;">
+            <svg viewBox="0 0 440 170" width="100%" height="170" aria-label="Revenue and deals chart" xmlns="http://www.w3.org/2000/svg">
+              <path d="${revenueLine}" fill="none" stroke="#5b63d9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr;gap:14px;margin-top:18px;">
+            <div>
+              <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Total Revenue</div>
+              <div style="display:flex;align-items:baseline;gap:8px;">
+                <span style="font-size:17px;font-weight:700;color:#111827;">$78,500</span>
+                <span style="font-size:11px;color:#1f7a4d;font-weight:600;">↑ 20.4%</span>
+              </div>
+            </div>
+          </div>
+        </section>
+              </div>
+            </div>
           </div>
         </section>
       </div>
@@ -3382,7 +3472,10 @@ const VIEWS = {
   crm(d, sub){
     const activeSub = sub || "overview";
     if (activeSub === "overview") {
-      setTimeout(loadCrmLeadsData, 50);
+      setTimeout(() => {
+        loadCrmLeadsData();
+        if (typeof renderVaultGraphCanvas === "function") renderVaultGraphCanvas();
+      }, 50);
       return `<div id="crm-overview-container">${renderCrmOverviewHTML()}</div>`;
     }
     if (activeSub === "workflows") {

@@ -1,0 +1,16 @@
+{
+  "unique_key": "https://www.facebook.com/search/posts?q=ph%e1%ba%a7n+m%e1%bb%81m",
+  "url": "https://www.facebook.com/search/posts/?q=phần mềm",
+  "method": "GET",
+  "payload": null,
+  "headers": {},
+  "user_data": {
+    "__crawlee": {
+      "state": 6
+    }
+  },
+  "retry_count": 0,
+  "no_retry": false,
+  "loaded_url": "https://www.facebook.com/search/posts/?q=ph%E1%BA%A7n%20m%E1%BB%81m",
+  "handled_at": "2026-09-26 18:17:49.790797+00:00"
+}
