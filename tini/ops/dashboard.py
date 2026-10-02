@@ -167,7 +167,10 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None,
         agent.session.user = user
         start = datetime.now(UTC)
         try:
-            result = agent.respond(message, observer=observer, source="dashboard", stream=True)
+            # Consolidation is deferred until after 'done' (below): it is its
+            # own model call, and the reply should not wait on it.
+            result = agent.respond(message, observer=observer, source="dashboard",
+                                   stream=True, defer_consolidation=True)
             latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
         finally:
             agent.tools.permissions = previous_permissions
@@ -195,6 +198,8 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None,
         # which brain answered — shown per card; a quick graph turn was the small model
         "model": agent.settings.small_model if quick else agent.settings.model,
     })
+    with agent_lock:
+        agent.consolidate(notify=lambda kind, ev: emit(kind, ev))
 
 
 # A NAME -> runner table, never a dynamic import of whatever the browser sent.

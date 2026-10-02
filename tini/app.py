@@ -43,11 +43,15 @@ class Tini:
             manager.close()
 
     def respond(self, user_message: str, observer: Observer | None = None,
-                source: str = "cli", stream: bool = False) -> LoopResult:
+                source: str = "cli", stream: bool = False,
+                defer_consolidation: bool = False) -> LoopResult:
         """One full turn: assemble working memory → run the loop → persist.
         `source` tags which gateway the message arrived through (cli / voice /
         telegram / dashboard), so the unified chat can show its origin.
         `stream=True` streams the reply text token by token to the observer.
+        `defer_consolidation=True` skips the memory consolidation step so the
+        caller can deliver the reply first and then call consolidate() itself —
+        consolidation is a separate model call that can take tens of seconds.
         Everything that happens is both shown (observer) and recorded (tracer)."""
         # capture the gate + graph decisions as they flow by, so we can persist
         # them with the turn (the reopened-thread telemetry the dashboard shows)
@@ -118,12 +122,18 @@ class Tini:
             }
             self.session.add_exchange(user_message, result.reply, tool_calls=result.tool_calls,
                                       source=source, meta=meta)
-            if self.memory is not None:
-                self.memory.maybe_consolidate(notify=notify)
-                self.memory.export_markdown()   # keep MEMORY.md in sync
+            if not defer_consolidation:
+                self.consolidate(notify)
 
         self.tracer.end_turn(result.reply, result.iterations)
         return result
+
+    def consolidate(self, notify=None) -> None:
+        """Distill chat into durable facts when due (every N exchanges), then
+        keep MEMORY.md in sync. Runs at the end of respond() unless deferred."""
+        if self.memory is not None:
+            self.memory.maybe_consolidate(notify=notify)
+            self.memory.export_markdown()
 
     def _run_full_turn(self, user_message: str, notify, stream: bool) -> LoopResult:
         """The classic turn: assemble working memory, run THE loop. Extracted
