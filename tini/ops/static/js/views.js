@@ -2378,6 +2378,40 @@ async function openGmailMessage(messageId){
   if (container) container.innerHTML = renderGmailInboxHTML();
 }
 
+// "Next 14 days": real items from GET /api/crm/upcoming (tini/ops/upcoming.py) —
+// calendar events, workflow steps coming due, drafts waiting to be sent.
+let crmUpcoming = null;
+let crmUpcomingAt = 0;
+const UPCOMING_TAGS = {calendar: ["calendar", "#eef0fb", "#5e6ad2"], google: ["google", "#eef0fb", "#5e6ad2"],
+                       workflow: ["workflow", "#eaf6ee", "#2f8a52"], draft: ["to send", "#faeceb", "#e5655a"]};
+function upcomingDayLabel(iso){
+  const day = new Date(iso); if (isNaN(day)) return esc(iso);
+  const diff = Math.round((new Date(day.toDateString()) - new Date(new Date().toDateString())) / 86400000);
+  return diff <= 0 ? "Today" : diff === 1 ? "Tomorrow" : `In ${diff} days`;
+}
+function crmUpcomingRowsHTML(){
+  if (!crmUpcoming) return `<div style="font-size:13px;color:#8b8a91">Loading...</div>`;
+  if (!crmUpcoming.length) return `<div style="font-size:13px;color:#8b8a91">Nothing scheduled. Calendar events, workflow follow-ups and drafted messages show up here.</div>`;
+  return crmUpcoming.map(item => {
+    const [tag, bg, fg] = UPCOMING_TAGS[item.kind] || [item.kind, "#eef0fb", "#5e6ad2"];
+    const go = item.kind === "workflow" || item.kind === "draft" ? `location.hash='#crm/workflows'` : "";
+    return `<div style="display:flex; gap:16px; padding:8px 0; ${go ? "cursor:pointer;" : ""} align-items:flex-start;" ${go ? `onclick="${go}"` : ""} title="${esc(item.detail || "")}">
+      <div style="width: 75px; font-size:13px; font-weight:600; color:#8b8a91; flex-shrink:0; margin-top:1px;">${upcomingDayLabel(item.when)}</div>
+      <div style="flex:1; font-size:14.5px; color:#111827; line-height:1.5; font-weight:500;">${esc(item.title)}
+        <span style="display:inline-block; font-size:9.5px; font-weight:700; letter-spacing:0.04em; padding:2px 6px; border-radius:4px; margin-left:6px; vertical-align:middle; background:${bg}; color:${fg}; text-transform:uppercase;">${tag}</span></div>
+    </div>`;
+  }).join("");
+}
+async function loadCrmUpcoming(){
+  if (Date.now() - crmUpcomingAt < 60000) return;   // the overview re-renders often; fetch at most once a minute
+  crmUpcomingAt = Date.now();
+  try { crmUpcoming = (await (await fetch("/api/crm/upcoming")).json()).items || []; }
+  catch(e){ crmUpcoming = []; }
+  const list = document.getElementById("crm-upcoming"), count = document.getElementById("crm-upcoming-count");
+  if (list) list.innerHTML = crmUpcomingRowsHTML();
+  if (count) count.textContent = `${crmUpcoming.length} tasks`;
+}
+
 function renderCrmOverviewHTML() {
   const total = Number(crmLeadStatsData.total || 0);
   const newCount = Number(crmLeadStatsData.new || 0);
@@ -2387,35 +2421,16 @@ function renderCrmOverviewHTML() {
   const openDeals = Math.max(contacted + responded, 0);
   const totalContacts = Math.max(contacted + responded, 0);
 
-  const next14DaysTasks = [
-    { title: "Review Tini dashboard mockups", type: "linear", id: "TIN-102", date: "Today" },
-    { title: "Client onboarding call - Alex", type: "email", id: "Action required", date: "Tomorrow" },
-    { title: "Update CRM pipeline stages", type: "linear", id: "TIN-105", date: "In 3 days" },
-    { title: "Draft Q3 marketing plan", type: "email", id: "Follow up", date: "In 7 days" },
-    { title: "Sync with design team", type: "linear", id: "TIN-112", date: "In 10 days" }
-  ];
-
   const next14DaysHTML = `
     <section style="background:transparent;border:none;padding:12px 0 24px;display:flex; flex-direction:column;">
       <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
         <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Next 14 days</div>
-        <div style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:99px; background:#eef0fb; color:#5e6ad2;">${next14DaysTasks.length} tasks</div>
+        <div id="crm-upcoming-count" style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:99px; background:#eef0fb; color:#5e6ad2;">${crmUpcoming ? crmUpcoming.length : "..."} tasks</div>
       </div>
-      <div style="display:flex;flex-direction:column;gap:8px; overflow-y:auto; flex:1;">
-        ${next14DaysTasks.map(task => `
-          <div style="display:flex; gap:16px; padding:8px 0; cursor:pointer; align-items:flex-start;">
-            <div style="width: 75px; font-size:13px; font-weight:600; color:#8b8a91; flex-shrink:0; margin-top:1px;">
-              ${task.date}
-            </div>
-            <div style="flex:1; font-size:14.5px; color:#111827; line-height:1.5; font-weight:500;">
-              ${task.title}
-              <span style="display:inline-block; font-size:9.5px; font-weight:700; letter-spacing:0.04em; padding:2px 6px; border-radius:4px; margin-left:6px; vertical-align:middle; background:${task.type === 'linear' ? '#eef0fb' : '#faeceb'}; color:${task.type === 'linear' ? '#5e6ad2' : '#e5655a'}; text-transform:uppercase;">${task.type}</span>
-            </div>
-          </div>
-        `).join("")}
-      </div>
+      <div id="crm-upcoming" style="display:flex;flex-direction:column;gap:8px; overflow-y:auto; flex:1;">${crmUpcomingRowsHTML()}</div>
     </section>
   `;
+  loadCrmUpcoming();
 
   const trendValues = (() => {
     const months = [];
