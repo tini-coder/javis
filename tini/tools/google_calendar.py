@@ -48,9 +48,8 @@ _INSTALL_HINT = (
     "Google Calendar support is not installed — run: pip install -e '.[gcal]'"
 )
 _SETUP_HINT = (
-    "Google Calendar is not connected yet. Run `tini connect google` (or click "
-    "Connect in the dashboard's Connections tab) to sign in — it opens your "
-    "browser and takes about ten seconds."
+    "Google Calendar is not connected yet. Run `tini connect google-calendar` to "
+    "sign in — it opens your browser and takes about ten seconds."
 )
 
 
@@ -69,6 +68,10 @@ def _load_credentials(home: Path, scopes: list[str]):
         return None
 
     path = _token_path(home)
+    if not path.exists():
+        # `tini connect google-calendar` writes token.json with the read-write
+        # calendar.events scope, which covers reading too.
+        path = home / "token.json"
     if not path.exists():
         return None
     try:
@@ -184,4 +187,4 @@ def is_connected(home: Path) -> bool:
     """True when a usable token exists. Cheap and side-effect free: callers use
     this to decide whether to even mention Google, so it must never trigger a
     browser or a network call."""
-    return _token_path(home).exists()
+    return _token_path(home).exists() or (home / "token.json").exists()

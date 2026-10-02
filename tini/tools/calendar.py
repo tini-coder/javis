@@ -207,6 +207,26 @@ def _google_event_body(
     return body
 
 
+def connect_google_calendar(home: Path) -> str:
+    """Browser OAuth consent for the calendar.events scope; writes home/token.json,
+    the token probe_google_calendar and sync_to_google_calendar read. Uses the
+    Desktop OAuth client in home/credentials.json. `tini connect google-calendar`."""
+    try:
+        from google_auth_oauthlib.flow import InstalledAppFlow
+    except ImportError as exc:
+        raise RuntimeError("Google Calendar support is not installed; "
+                           "install with pip install -e '.[gcal]'") from exc
+    client = home / "credentials.json"
+    if not client.exists():
+        raise RuntimeError(f"No OAuth client at {client}: create a Desktop OAuth client in "
+                           "Google Cloud Console (Calendar API enabled) and save it there")
+    flow = InstalledAppFlow.from_client_secrets_file(str(client), scopes=[GOOGLE_CALENDAR_SCOPE])
+    creds = flow.run_local_server(port=0)   # redirect lands back on this machine
+    token = home / "token.json"
+    token.write_text(creds.to_json(), encoding="utf-8")
+    return str(token)
+
+
 def probe_google_calendar(home: Path, calendar_id: str = "primary") -> None:
     """Verify cached OAuth access to a calendar without reading event data."""
     try:
