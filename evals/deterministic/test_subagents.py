@@ -358,3 +358,16 @@ def test_specialist_configuration_updates_and_survives_reload(tmp_path):
     registry.save(path)
     restored = default_specialists(path)
     assert restored.get("researcher") == updated
+
+def test_personal_today_questions_stay_with_the_leader():
+    """Live bug: "hôm nay tôi có lịch gì không?" matched "hôm nay" and went to the
+    researcher — 7 model calls, 72s, and invented 2025 events — while the leader
+    answers it with one list_events call."""
+    for msg in ("hôm nay tôi có lịch gì không?", "what's on my calendar today",
+                "kiểm tra lịch ngày mai giúp tôi", "đọc email hôm nay"):
+        assert route_specialist(msg, default_specialists()) is None, msg
+
+
+def test_keywords_match_whole_words_only():
+    assert route_specialist("write a weekly report", default_specialists()) is None
+    assert route_specialist("latest AI news", default_specialists()).specialist == "researcher"
