@@ -1,0 +1,584 @@
+{
+  "workflow": "companion",
+  "specName": "Tích hợp JEV và đo tốc độ",
+  "branch": "subagent",
+  "currentStep": "implement",
+  "status": "implementing",
+  "history": [
+    {
+      "step": "specify",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-10-02T01:02:01.031Z"
+    },
+    {
+      "step": "specify",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-10-02T01:09:23.743Z"
+    },
+    {
+      "step": "plan",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-10-02T01:09:46.012Z"
+    },
+    {
+      "step": "plan",
+      "substep": "research",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T01:22:16.901Z"
+    },
+    {
+      "step": "plan",
+      "substep": "design",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T01:22:17.120Z"
+    },
+    {
+      "step": "plan",
+      "substep": null,
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T01:47:43.698Z"
+    },
+    {
+      "step": "tasks",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-10-02T01:48:13.701Z"
+    },
+    {
+      "step": "tasks",
+      "substep": "generate",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T01:51:46.277Z"
+    },
+    {
+      "step": "tasks",
+      "substep": null,
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T01:52:18.194Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-10-02T01:55:02.364Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T001",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T01:56:03.614Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T002",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T01:56:03.793Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T004",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T01:58:31.894Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T003",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T01:58:55.431Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T005",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:23:33.043Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T006",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:24:12.419Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T007",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:24:44.758Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T008",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:25:13.601Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T009",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:26:30.783Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T010",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:26:57.126Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T011",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:27:30.288Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T012",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:27:51.469Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T013",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:42:55.342Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T014",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:42:55.624Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T015",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:42:55.945Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T021",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T02:59:45.126Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T016",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T03:04:25.754Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T017",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T03:17:09.571Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T018",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T03:17:29.032Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T019",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-10-02T04:41:35.660Z"
+    }
+  ],
+  "telemetryInstanceId": "eab96574-e33a-42b4-9b42-63717c9b8cf7",
+  "last_action": "Materialized T001-T019; T020 remains pending because the release gate did not complete.",
+  "size": "oversized",
+  "classification": {
+    "projectedFiles": 18,
+    "projectedTasks": 24,
+    "scopeSignal": "none",
+    "verdict": "oversized"
+  },
+  "coverage": {
+    "FR-001": {
+      "title": "Dashboard MUST cung cấp tùy chọn bật hoặc tắt JEV trong `#settings`.",
+      "tasks": [
+        "T009",
+        "T010",
+        "T011"
+      ]
+    },
+    "FR-002": {
+      "title": "Tini MUST lưu trạng thái JEV và áp dụng thay đổi cho các lượt chat mới mà không yêu cầu khởi động lại ứng dụng.",
+      "tasks": [
+        "T002",
+        "T006",
+        "T009",
+        "T012"
+      ]
+    },
+    "FR-003": {
+      "title": "Khi JEV bật, Tini MUST dùng JEV cho bước phân loại đầu vào của triage, không thay thế việc tạo câu trả lời tự do hoặc quyết định gọi công cụ.",
+      "tasks": [
+        "T005",
+        "T008",
+        "T012"
+      ]
+    },
+    "FR-004": {
+      "title": "Khi JEV tắt, Tini MUST giữ nguyên hành vi phân loại hiện tại.",
+      "tasks": [
+        "T007",
+        "T012",
+        "T021"
+      ]
+    },
+    "FR-005": {
+      "title": "Khi JEV không khả dụng hoặc câu trả lời không hợp lệ, Tini MUST tiếp tục bằng classifier hiện tại và chỉ rõ phương án dự phòng trong trạng thái lượt chạy.",
+      "tasks": [
+        "T003",
+        "T005",
+        "T008"
+      ]
+    },
+    "FR-006": {
+      "title": "Dashboard MUST cho phép chạy benchmark trên cùng một bộ tình huống ở chế độ hiện tại và chế độ JEV.",
+      "tasks": [
+        "T013",
+        "T016",
+        "T017",
+        "T018"
+      ],
+      "tests": [
+        "evals/deterministic/test_jev_app_benchmark.py; evals/deterministic/test_dashboard_routes.py"
+      ]
+    },
+    "FR-007": {
+      "title": "Báo cáo benchmark MUST hiển thị số mẫu hợp lệ, p50/p95 của độ trễ classifier và toàn lượt quick, độ chính xác phân loại và phần trăm chênh lệch độ trễ cho mỗi chế độ.",
+      "tasks": [
+        "T013",
+        "T016",
+        "T017"
+      ],
+      "tests": [
+        "evals/deterministic/test_jev_app_benchmark.py::test_percentiles_interpolate_and_deltas_use_valid_pairs"
+      ]
+    },
+    "FR-008": {
+      "title": "Báo cáo benchmark MUST hiển thị lỗi và số mẫu không hợp lệ riêng, không gộp chúng vào kết quả thành công.",
+      "tasks": [
+        "T013",
+        "T016",
+        "T017",
+        "T018"
+      ],
+      "tests": [
+        "evals/deterministic/test_jev_app_benchmark.py::test_invalid_classifier_route_is_not_reported_as_service_or_schema_error; test_app_benchmark_reports_service_errors_without_leaking_keys; test_app_benchmark_reports_jev_schema_errors_separately"
+      ]
+    },
+    "FR-009": {
+      "title": "Dashboard MUST thông báo rõ khi benchmark không thể chạy do thiếu cấu hình hoặc dịch vụ không khả dụng.",
+      "tasks": [
+        "T013",
+        "T016",
+        "T018"
+      ],
+      "tests": [
+        "evals/deterministic/test_jev_app_benchmark.py::test_app_benchmark_surfaces_missing_jev_configuration; test_app_benchmark_reports_service_errors_without_leaking_keys"
+      ]
+    },
+    "FR-010": {
+      "title": "Benchmark MUST dùng dữ liệu thử nghiệm cố định, không gửi lịch sử chat hoặc dữ liệu cá nhân của người dùng tới dịch vụ benchmark.",
+      "tasks": [
+        "T013",
+        "T016",
+        "T019"
+      ],
+      "tests": [
+        "evals/deterministic/test_jev_app_benchmark.py::test_app_benchmark_runs_fixed_pairs_through_the_same_quick_graph; test_app_benchmark_reports_service_errors_without_leaking_keys"
+      ]
+    }
+  },
+  "expectations": [
+    "non-goal: replace free-form assistant response generation or tool execution with JEV",
+    "non-goal: send chat history or personal user data to benchmark calls",
+    "non-goal: promise that JEV is faster before paired application measurements"
+  ],
+  "context": [
+    "area: tini/ops settings and dashboard frontend",
+    "area: tini/graph/workflows triage and runtime route",
+    "area: evals/deterministic benchmark coverage",
+    "constraint: keep JEV scoped to structured triage decisions and retain the existing classifier fallback",
+    "source: TypeSafe JEV introduction and quick-start documentation"
+  ],
+  "intent": "Add an opt-in JEV classifier for triage and a paired app-level benchmark that measures speed and classification quality against the current path.",
+  "decisions": [
+    {
+      "decision": "Dùng JEV làm classifier cho triage graph; JEV bật sẽ kích hoạt graph, còn tắt giữ nguyên lựa chọn graph hiện có.",
+      "why": "JEV trả lời quyết định có cấu trúc và graph đã sở hữu luồng quick/full.",
+      "rejected": "Dùng JEV để tạo câu trả lời tự do hoặc yêu cầu bật một công tắc graph thứ hai."
+    },
+    {
+      "decision": "Gọi TypeSafe bằng HTTP chuẩn, không thêm SDK mặc định.",
+      "why": "Repository đã có mẫu urllib và request cần thiết có schema nhỏ, cố định.",
+      "rejected": "Thêm dependency typesafe-sdk vào core."
+    },
+    {
+      "decision": "Rebuild agent dashboard khi lưu setting JEV.",
+      "why": "Agent đang chạy giữ Settings cũ; rebuild hiện có giữ session và agent cũ nếu lỗi.",
+      "rejected": "Chỉ ghi biến môi trường và chờ dashboard restart."
+    },
+    {
+      "decision": "Đo hai classifier trên cùng đường quick bằng dữ liệu synthetic, ghi riêng thời gian classifier và toàn lượt.",
+      "why": "So API riêng không chứng minh tác động lên app; đường quick tránh tool side effects.",
+      "rejected": "Tái sử dụng nguyên benchmark state-only hoặc chạy dữ liệu chat thật."
+    },
+    {
+      "decision": "Tách route streaming app benchmark khỏi route so sánh model hiện có.",
+      "why": "Hai phép đo có ý nghĩa khác nhau và route cũ đã được kiểm thử như hợp đồng.",
+      "rejected": "Thay đổi ý nghĩa route hiện tại."
+    },
+    {
+      "decision": "Use fixed synthetic messages and force graph execution through the quick reply handler while separately recording the classifiers’ actual route decisions.",
+      "why": "Makes paired app-path latency comparable without allowing benchmark inputs to invoke tools or mutate user data.",
+      "rejected": "Replaying production chat or running the classifier-selected full path."
+    }
+  ],
+  "step_summaries": {
+    "specify": {
+      "summary": "Plan tích hợp JEV tùy chọn vào triage, cập nhật agent đang chạy, và đo paired quick-turn trên dữ liệu synthetic.",
+      "key_finding": "Tini đã có triage graph và JEV HTTP arena; cờ graph hiện tại tắt mặc định và agent dashboard chỉ đọc Settings khi được tạo."
+    },
+    "tasks": {
+      "summary": "20 tasks across Setup, Foundational, User Story 1, User Story 2, and Polish; wave joins sequence core integration before paired app benchmark."
+    },
+    "implement": {
+      "summary": "Implemented optional JEV triage controls and a fixed paired application-speed benchmark; targeted feature tests pass, while the repository gate remains blocked by unrelated existing failures."
+    }
+  },
+  "approach": "Thêm cờ JEV và dùng nó để chọn classifier trong triage graph, áp dụng setting qua agent rebuild an toàn, rồi thêm paired synthetic quick-turn benchmark và deterministic evals. Giữ kết nối HTTP chuẩn hiện có và hiển thị riêng latency classifier/end-to-end cùng lỗi.",
+  "currentTask": "T019",
+  "task_summaries": {
+    "T001": {
+      "status": "DONE",
+      "did": "Documented optional TypeSafe configuration in the env example.",
+      "files": [
+        ".env.example"
+      ]
+    },
+    "T002": {
+      "status": "DONE",
+      "did": "Added the default-off JEV setting.",
+      "files": [
+        "tini/config.py"
+      ]
+    },
+    "T004": {
+      "status": "DONE",
+      "did": "Added a shared TypeSafe HTTP client with bounded timeout, safe errors, and typed answer normalization.",
+      "files": [
+        "tini/jev.py"
+      ]
+    },
+    "T003": {
+      "status": "DONE",
+      "did": "Added offline request, normalization, error, and secret-redaction client tests; all pass.",
+      "files": [
+        "evals/deterministic/test_jev_client.py"
+      ]
+    },
+    "T005": {
+      "status": "DONE",
+      "did": "Added offline coverage for JEV quick/full classification, malformed answers, visible safe fallback, and disabled-mode compatibility.",
+      "files": [
+        "evals/deterministic/test_triage_workflow.py"
+      ]
+    },
+    "T006": {
+      "status": "DONE",
+      "did": "Added coverage for persisted JEV toggles, live rebuilds with session continuity, safe rollback on rebuild failure, and invalid input.",
+      "files": [
+        "evals/deterministic/test_jev_settings.py"
+      ]
+    },
+    "T007": {
+      "status": "DONE",
+      "did": "Pinned compatibility of the independent JEV and graph-workflow toggles, including JEV activation while graph workflows remain off.",
+      "files": [
+        "evals/deterministic/test_graph_flag.py"
+      ]
+    },
+    "T008": {
+      "status": "DONE",
+      "did": "Integrated typed JEV quick/full triage with safe classifier fallback and a visible, key-safe fallback reason.",
+      "files": [
+        "tini/graph/workflows/triage.py"
+      ]
+    },
+    "T009": {
+      "status": "DONE",
+      "did": "Persisted the JEV setting, safely rebuilds behavior-changing dashboard settings, preserves rollback semantics, and masks rebuild failure details.",
+      "files": [
+        "tini/ops/settings_api.py"
+      ]
+    },
+    "T010": {
+      "status": "DONE",
+      "did": "Added the persisted JEV triage control and visible saved enabled/disabled status in dashboard Settings.",
+      "files": [
+        "tini/ops/static/js/views.js"
+      ]
+    },
+    "T011": {
+      "status": "DONE",
+      "did": "Sends the JEV toggle on Settings save, updates persisted client state only after success, and displays API/network errors.",
+      "files": [
+        "tini/ops/static/js/models.js"
+      ]
+    },
+    "T012": {
+      "status": "DONE",
+      "did": "Wired JEV-enabled turns into the triage graph independently of graph_workflows, while retaining the existing graph/classic paths.",
+      "files": [
+        "tini/app.py"
+      ]
+    },
+    "T013": {
+      "status": "DONE",
+      "did": "Added offline tests for paired app metrics, safe graph path, percentiles, accuracy, service errors and key redaction.",
+      "files": [
+        "evals/deterministic/test_jev_app_benchmark.py"
+      ]
+    },
+    "T014": {
+      "status": "DONE",
+      "did": "Updated the model-arena test to pin shared TypeSafe helper usage and preserve normalized answers and usage.",
+      "files": [
+        "evals/deterministic/test_jev_arena.py"
+      ]
+    },
+    "T015": {
+      "status": "DONE",
+      "did": "Pinned the new SSE route and its dashboard read permission while retaining existing route assertions.",
+      "files": [
+        "evals/deterministic/test_dashboard_routes.py"
+      ]
+    },
+    "T021": {
+      "status": "DONE",
+      "did": "Pinned JEV off in the shared deterministic app factory unless a test opts in.",
+      "files": [
+        "evals/helpers.py"
+      ]
+    },
+    "T016": {
+      "status": "DONE",
+      "did": "Implemented paired fixed-synthetic runs on the shared quick graph, with percentile, accuracy, delta, and categorized error summaries; benchmark tests passed.",
+      "files": [
+        "tini/ops/jev_arena.py",
+        "evals/deterministic/test_jev_app_benchmark.py"
+      ]
+    },
+    "T017": {
+      "status": "DONE",
+      "did": "Added JEV-tab controls and live paired benchmark report for latency, accuracy, deltas, and invalid/error samples.",
+      "files": [
+        "tini/ops/static/js/jev.js"
+      ]
+    },
+    "T018": {
+      "status": "DONE",
+      "did": "Added a separate dashboard-authorized SSE endpoint for the fixed app benchmark and preserved existing JEV stream routes.",
+      "files": [
+        "tini/ops/dashboard.py",
+        "evals/deterministic/test_dashboard_routes.py"
+      ]
+    },
+    "T019": {
+      "status": "DONE",
+      "did": "Documented JEV setup, running the fixed app benchmark, interpreting its limits, and linked the guide from the docs index.",
+      "files": [
+        "docs/jev-benchmark.md",
+        "docs/README.md"
+      ]
+    }
+  },
+  "verified": [
+    {
+      "what": "JEV integration deterministic tests",
+      "command": ".venv/bin/python -m pytest -q evals/deterministic/test_jev_client.py evals/deterministic/test_jev_settings.py evals/deterministic/test_graph_flag.py evals/deterministic/test_triage_workflow.py evals/deterministic/test_jev_arena.py evals/deterministic/test_jev_app_benchmark.py evals/deterministic/test_dashboard_routes.py",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 4.0,
+      "result": ".....................................................                    [100%] · 53 passed in 2.49s"
+    },
+    {
+      "what": "JEV implementation Ruff checks",
+      "command": ".venv/bin/python -m ruff check tini/config.py tini/app.py tini/jev.py tini/graph/workflows/triage.py tini/ops/settings_api.py tini/ops/jev_arena.py evals/helpers.py evals/deterministic/test_jev_client.py evals/deterministic/test_jev_settings.py evals/deterministic/test_graph_flag.py evals/deterministic/test_triage_workflow.py evals/deterministic/test_jev_arena.py evals/deterministic/test_dashboard_routes.py evals/deterministic/test_jev_app_benchmark.py",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 0.1,
+      "result": "All checks passed!"
+    },
+    {
+      "what": "JEV browser script syntax and diff whitespace",
+      "command": "node --check tini/ops/static/js/jev.js && git diff --check -- tini/ops/jev_arena.py tini/ops/dashboard.py tini/ops/static/js/jev.js evals/deterministic/test_jev_app_benchmark.py evals/deterministic/test_jev_arena.py evals/deterministic/test_dashboard_routes.py evals/deterministic/test_jev_client.py docs/jev-benchmark.md docs/README.md",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 0.1,
+      "result": "no output"
+    }
+  ],
+  "concerns": [
+    {
+      "note": "The full deterministic suite reports 737 passed, 62 skipped, and 5 failures in existing integration, knowledge-source, and markdown-graph tests. Full make lint reports pre-existing violations in other files and in dashboard.py outside the new route. The release gate was attempted with provider keys blank to avoid paid judge calls but did not finish after more than 240 seconds and was stopped. T020 remains unchecked; no live TypeSafe latency measurement was run.",
+      "step": "implement"
+    }
+  ]
+}

@@ -2509,24 +2509,24 @@ function renderCrmOverviewHTML() {
     { name: "Won", value: won, fill: "#f1a4a4" }
   ];
 
-  const funnelWidths = [312, 252, 190, 126, 72];
+  const funnelWidths = [340, 280, 220, 160, 100];
+  
+  const funnelLegendSvg = funnelStages.map((stage) => {
+    return `<div style="display:flex;align-items:center;gap:6px;"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${stage.fill}"></span><span style="font-size:11px;color:#4b5563;font-weight:600;">${esc(stage.name)}</span></div>`;
+  }).join("");
+
   const funnelSvg = funnelStages.map((stage, index) => {
     const value = Math.max(stage.value || 0, 0);
-    const width = funnelWidths[index] || 70;
-    const xCenter = 220;
-    const topY = 18 + index * 36;
-    const blockH = 28;
+    const width = funnelWidths[index] || 80;
+    const xCenter = 210;
+    const topY = index * 46;
+    const blockH = 40;
     const left = xCenter - width / 2;
-    const right = xCenter + width / 2;
-    const lowerLeft = xCenter - (width * 0.46);
-    const lowerRight = xCenter + (width * 0.46);
-    const points = `${left},${topY} ${right},${topY} ${lowerRight},${topY + blockH} ${lowerLeft},${topY + blockH}`;
 
     return `
-      <g>
-        <polygon points="${points}" fill="${stage.fill}" opacity="0.96" />
-        <text x="${xCenter}" y="${topY + 18}" text-anchor="middle" fill="#fff" font-size="10.5" font-weight="700">${value.toLocaleString()}</text>
-        <text x="8" y="${topY + 18}" fill="#1f2937" font-size="11" font-weight="600">${esc(stage.name)}</text>
+      <g style="animation: funnelDropIn 0.5s ease-out backwards; animation-delay: ${index * 0.12}s;">
+        <rect x="${left}" y="${topY}" width="${width}" height="${blockH}" rx="6" fill="${stage.fill}" opacity="0.96" />
+        <text x="${xCenter}" y="${topY + 25}" text-anchor="middle" fill="#fff" font-size="15" font-weight="600" letter-spacing="0.05em">${value.toLocaleString()}</text>
       </g>
     `;
   }).join("");
@@ -2537,11 +2537,9 @@ function renderCrmOverviewHTML() {
     <div style="display:grid;grid-template-columns:5fr 14fr 5fr;gap:24px; padding:4px 0 0;">
       <div style="grid-column: 1; display:flex; flex-direction:column;">
         <div style="margin: 12px 0 24px;"> 
-          <div style="font-size:12px;color:#6b7280;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Welcome back  <span style="font-size:16px;font-weight:700;color:#111827;margin-top:2px;">Alex!👋</span></div>
+          <div style="font-size:12px;color:#6b7280;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Welcome back  <span style="font-size:16px;font-weight:700;color:#111827;margin-top:2px;">Kane!👋</span></div>
           <div style="font-size:12px;color:#4b5563;margin-top:2px;">Here's what's happening with your business today.</div>
         </div>
-
-        ${next14DaysHTML}
         
         <section style="background:transparent;border:none;padding:12px 0;display:flex; flex-direction:column;">
           <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:16px;">Summary</div>
@@ -2570,7 +2568,16 @@ function renderCrmOverviewHTML() {
               <span>▾</span>
             </div>
           </div>
-          <svg viewBox="0 0 420 220" width="100%" height="220" aria-label="Deals pipeline chart" xmlns="http://www.w3.org/2000/svg" style="display:block;margin-top:8px;">
+          <div style="display:flex; justify-content:center; gap:12px; margin-bottom: 12px; flex-wrap:wrap; padding: 0 20px">
+            ${funnelLegendSvg}
+          </div>
+          <style>
+            @keyframes funnelDropIn {
+              0% { opacity: 0; transform: translateY(-10px); }
+              100% { opacity: 1; transform: translateY(0); }
+            }
+          </style>
+          <svg viewBox="0 0 420 230" width="100%" height="230" preserveAspectRatio="xMidYMin meet" aria-label="Deals pipeline chart" xmlns="http://www.w3.org/2000/svg" style="display:block;">
             ${funnelSvg}
           </svg>
           <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:8px;border-top:1px solid #f0f0ee;padding-top:14px;">
@@ -2582,22 +2589,23 @@ function renderCrmOverviewHTML() {
       
       <div style="grid-column: 2; display:flex; flex-direction:column; gap:18px;">
         <div style="display:flex; justify-content: flex-end; margin-top: 12px;">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Today</button>
-            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Last 7 days</button>
-            <button type="button" style="border:1px solid #dfe3ea;background:#fff;color:#111827;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">Last 30 days</button>
+          <div style="display:flex;align-items:center;background:#f3f4f6;border-radius:8px;padding:4px;gap:4px;">
+            <button type="button" onclick="setVaultGraphMode('galaxy')" id="btn-graph-mode-galaxy" style="border:none;background:#fff;color:#111827;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,0.05);transition:all 0.2s;">Galaxy</button>
+            <button type="button" onclick="setVaultGraphMode('cosmos')" id="btn-graph-mode-cosmos" style="border:none;background:transparent;color:#6b7280;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Cosmos</button>
+            <button type="button" onclick="setVaultGraphMode('grid')" id="btn-graph-mode-grid" style="border:none;background:transparent;color:#6b7280;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Grid</button>
+            <button type="button" onclick="setVaultGraphMode('orbit')" id="btn-graph-mode-orbit" style="border:none;background:transparent;color:#6b7280;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Orbit</button>
           </div>
         </div>
         ${typeof renderVaultViewHTML === 'function' ? renderVaultViewHTML() : '<div class="card empty">Vault Graph not loaded</div>'}
       </div>
 
-      <div style="grid-column: 3; display:flex; flex-direction:column; gap:20px; margin-top: 24px;">
+      <div style="grid-column: 3; display:flex; flex-direction:column; gap:20px; padding: 24px;">
         <!-- NEEDS PAV -->
         <section style="background:transparent;border:none;display:flex; flex-direction:column; margin-bottom:12px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
             <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;display:flex;align-items:center;gap:6px;">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-              NEEDS PAV
+              NEEDS KANE
             </div>
             <div style="font-size:10px;color:#9ca3af;font-weight:600;letter-spacing:0.05em;text-transform:lowercase;font-family:monospace;">
               pipeline · overdue
@@ -2676,6 +2684,8 @@ function renderCrmOverviewHTML() {
             <span>1 COLD</span>
           </div>
         </section>
+
+        ${next14DaysHTML}
 
         <section style="background:transparent;border:none;padding:12px 0;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
@@ -2920,6 +2930,20 @@ const VIEWS = {
         </select></label>
       <div style="margin-top:12px"><button class="save" onclick="saveSettings()">Save &amp; switch</button>
         <span class="meta" style="margin-left:10px">rebuilds the agent in-process — no restart</span></div>
+    </div>
+    <h2>JEV triage</h2><div class="card">
+      <div class="meta" style="margin-bottom:8px">Use TypeSafe JEV to classify new turns before choosing quick or full.
+        If JEV is unavailable or returns an invalid answer, the current classifier is used and the fallback is
+        recorded on the turn. This can enable the triage graph while Graph workflows remains off.</div>
+      <label class="fld">JEV classifier
+        <select id="set-jev-enabled" onfocus="markEditing()">
+          <option value="" ${!st.jev_enabled?"selected":""}>off — use the current classifier</option>
+          <option value="1" ${st.jev_enabled?"selected":""}>on — use JEV for triage</option>
+        </select>
+      </label>
+      <div class="meta" style="margin-top:8px">Saved status: ${st.jev_enabled ? "enabled" : "disabled"}</div>
+      <div style="margin-top:12px"><button class="save" onclick="saveSettings()">Save JEV setting</button>
+        <span class="meta" id="set-jev-msg" style="margin-left:10px"></span></div>
     </div>`;
   },
   tools(d, sub){

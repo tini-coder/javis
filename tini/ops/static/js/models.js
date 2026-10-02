@@ -5,21 +5,29 @@
 async function saveSettings(){
   const experimental = document.getElementById("set-experimental")?.value;
   const graph_workflows = document.getElementById("set-graph-workflows")?.value;
+  const jev_enabled = document.getElementById("set-jev-enabled")?.value;
   const show_system = document.getElementById("set-show-system")?.value;
   const show_arena = document.getElementById("set-show-arena")?.value;
-  const msgEl = document.getElementById("set-msg");
-  if (msgEl) msgEl.textContent = "saving…";
-  const r = await postJSON("/api/settings", {experimental, graph_workflows, show_system, show_arena});
-  if (msgEl) msgEl.textContent = r.error ? ("Error: "+r.error) : "Saved.";
-  if (r.ok) {
+  const msgEls = [document.getElementById("set-msg"), document.getElementById("set-jev-msg")].filter(Boolean);
+  msgEls.forEach(el => { el.textContent = "saving…"; });
+  try {
+    const r = await postJSON("/api/settings", {
+      experimental, graph_workflows, jev_enabled, show_system, show_arena
+    });
+    if (!r || r.error || !r.ok) throw new Error((r && r.error) || "Settings could not be saved.");
+    msgEls.forEach(el => { el.textContent = "Saved."; });
     editing = false;
     if (typeof D !== "undefined" && D && D.settings) {
       D.settings.show_system = r.show_system;
       D.settings.show_arena = r.show_arena;
       D.settings.experimental = r.experimental;
       D.settings.graph_workflows = r.graph_workflows;
+      D.settings.jev_enabled = r.jev_enabled;
     }
     if (typeof render === "function") render();
+  } catch (error) {
+    const message = error && error.message ? error.message : "Settings request failed.";
+    msgEls.forEach(el => { el.textContent = "Error: " + message; });
   }
 }
 function markEditing(){ editing = true; }

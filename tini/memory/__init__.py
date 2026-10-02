@@ -90,10 +90,16 @@ class Memory:
         return SqliteEpisodeStore(conn)
 
     # ---- retrieval (gated — see retrieval_gate.py for why)
-    def gated_retrieve(self, message: str, notify=None, user: dict | None = None) -> str:
-        retrieve, query, reason = retrieval_gate.should_retrieve(
-            self.client, self.settings.small_model, message
-        )
+    def gated_retrieve(self, message: str, notify=None, user: dict | None = None,
+                       decision: tuple[bool, str, str] | None = None) -> str:
+        """`decision` is a gate answer already in hand (JEV answers it in the
+        same request as triage); without one, the gate runs here."""
+        if decision is None:
+            decision = retrieval_gate.should_retrieve(
+                self.client, self.settings.small_model, message,
+                jev_enabled=self.settings.jev_enabled,
+            )
+        retrieve, query, reason = decision
         if notify:
             notify("gate", {"decision": "retrieve" if retrieve else "skip", "reason": reason})
         if not retrieve:

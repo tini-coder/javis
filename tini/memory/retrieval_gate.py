@@ -11,6 +11,11 @@ So before touching any store, a cheap fast model answers one question:
 Cost: one small-model call (~a few hundred tokens). Payoff: retrieval only
 when it helps. This is the same judge pattern as LLM-as-judge in evals —
 a small model making one narrow decision.
+
+With JEV enabled the same question goes to TypeSafe System One as a typed
+choice (~0.4s instead of a small-model generation). JEV answers choices, not
+free text, so a "retrieve" searches with the message itself — the same query
+the LLM gate already falls back to. Any JEV failure drops to the LLM gate.
 """
 
 from __future__ import annotations
@@ -18,6 +23,8 @@ from __future__ import annotations
 import json
 
 import anthropic
+
+from tini.jev import JEVError, evaluate_system_one
 
 GATE_PROMPT = """\
 You are a retrieval gate for a personal assistant's long-term memory.
@@ -32,12 +39,45 @@ Anything referencing the user's life, people, plans, or history → true.
 
 User message: {message}"""
 
+# Also bundled into the triage request (graph/workflows/triage.py), so a full
+# turn gets this answer for free instead of paying a second round trip.
+JEV_MEMORY_QUESTION = {
+    "type": "choice",
+    "instructions": "Does answering this message well need the user's stored memories?",
+    "criteria": {
+        "retrieve": "References the user's life, people, plans, preferences, projects, or past events.",
+        "skip": "General knowledge, math, small talk, or a self-contained request.",
+    },
+}
+
+
+def jev_gate_decision(answers: dict, message: str) -> tuple[bool, str, str]:
+    """Read the memory answer out of JEV `answers`. Raises JEVError if it is
+    missing or not a known choice, so callers fail open the usual way."""
+    value = (answers.get("memory") or {}).get("value")
+    if value not in JEV_MEMORY_QUESTION["criteria"]:
+        raise JEVError("JEV response has an invalid memory decision")
+    return value == "retrieve", message, "JEV"
+
 
 def should_retrieve(
-    client: anthropic.Anthropic, small_model: str, message: str
+    client: anthropic.Anthropic, small_model: str, message: str, *, jev_enabled: bool = False
 ) -> tuple[bool, str, str]:
     """Returns (retrieve?, search_query, reason). Fails open: if the gate
     itself errors, we retrieve — a stale memory beats a lost one."""
+    fallback = ""
+    if jev_enabled:
+        try:
+            result = evaluate_system_one(message, {"memory": JEV_MEMORY_QUESTION})
+            return jev_gate_decision(result.get("answers", {}), message)
+        except Exception as exc:
+            # exception text is not trusted display text (may echo config)
+            fallback = f"JEV fallback ({type(exc).__name__}); "
+    retrieve, query, reason = _llm_gate(client, small_model, message)
+    return retrieve, query, fallback + reason
+
+
+def _llm_gate(client, small_model: str, message: str) -> tuple[bool, str, str]:
     try:
         response = client.messages.create(
             model=small_model,

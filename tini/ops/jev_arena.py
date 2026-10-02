@@ -9,20 +9,30 @@ Tini provider asked to return the identical answer schema.
 from __future__ import annotations
 
 import json
-import os
+import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
+from tini import jev
 from tini.config import Settings, load_settings
+from tini.graph import run_graph
+from tini.graph.workflows.triage import (
+    JEV_TRIAGE_QUESTIONS,
+    build_triage_graph,
+    classify_message,
+)
 from tini.loop.models import get_client
 from tini.ops.pricing import price_for
 
 MAX_RUNS = 50
-JEV_URL = "https://api.typesafe.ai/v1/systemone"
+APP_BENCHMARK_SUITE_ID = "synthetic-quick-v1"
+APP_BENCHMARK_SCENARIOS = (
+    {"id": "hello", "message": "Hello there!", "expected_route": "quick"},
+    {"id": "thanks", "message": "Thanks for your help.", "expected_route": "quick"},
+    {"id": "good-morning", "message": "Good morning, hope you are well.", "expected_route": "quick"},
+)
 
 SUITES = {
     "support-triage": {
@@ -137,26 +147,15 @@ def _score(answers: dict, expected: dict) -> dict:
 
 
 def _jev(task: dict) -> dict:
-    key = os.getenv("TYPESAFE_API_KEY", "").strip()
-    if not key:
-        return {"error": "TYPESAFE_API_KEY is not configured"}
-    body = json.dumps({"state": task["state"], "model": "jev-latest", "questions": task["questions"]}).encode()
-    request = Request(JEV_URL, data=body, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, method="POST")
-    started = time.perf_counter()
     try:
-        with urlopen(request, timeout=60) as response:
-            payload = json.loads(response.read())
-    except HTTPError as exc:
-        return {"error": f"JEV API HTTP {exc.code}"}
-    except (URLError, TimeoutError) as exc:
-        return {"error": f"JEV API unavailable: {exc.reason if isinstance(exc, URLError) else 'timeout'}"}
-    except (ValueError, OSError) as exc:
-        return {"error": f"JEV response error: {exc}"}
-    answers, schema_error = _normalize_answers(payload.get("answers"), task["questions"])
-    usage = payload.get("usage") or {}
-    return {"answers": answers, "schema_error": schema_error, "latency_ms": int((time.perf_counter() - started) * 1000),
-            "tokens_in": usage.get("input_tokens"), "tokens_out": usage.get("output_tokens"),
-            "model": payload.get("model", "jev-latest"), "cost_usd": None}
+        result = jev.evaluate_system_one(task["state"], task["questions"])
+    except jev.JEVError as exc:
+        return {"error": str(exc)}
+    except Exception as exc:
+        return {"error": f"JEV request failed ({type(exc).__name__})"}
+    return {"answers": result["answers"], "schema_error": None, "latency_ms": result["latency_ms"],
+            "tokens_in": result["tokens_in"], "tokens_out": result["tokens_out"],
+            "model": result["model"], "cost_usd": None}
 
 
 def _baseline(task: dict, spec: str) -> dict:
@@ -259,3 +258,199 @@ def run_stream(suite_id: str, baseline: str, custom_task: object | None, emit) -
               "baseline": baseline, "results": collected}
     save_history(load_settings().home, [*load_history(load_settings().home), record])
     emit("done", {"record": record})
+
+
+def _percentile(values: list[float], percentile: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * percentile / 100
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    weight = position - lower
+    return round(ordered[lower] + (ordered[upper] - ordered[lower]) * weight, 3)
+
+
+def _paired_delta(current: list[float], jev_values: list[float]) -> float | None:
+    if not current or len(current) != len(jev_values):
+        return None
+    baseline = statistics.fmean(current)
+    if baseline <= 0:
+        return None
+    return round((statistics.fmean(jev_values) - baseline) / baseline * 100, 2)
+
+
+def _safe_classifier_error(mode: str, exc: Exception) -> str:
+    if mode == "jev" and isinstance(exc, jev.JEVError):
+        return str(exc)
+    name = "JEV" if mode == "jev" else "Current"
+    return f"{name} classifier failed ({type(exc).__name__})"
+
+
+def _classifier_error_kind(mode: str, exc: Exception | None = None,
+                           reason: str = "") -> str:
+    if mode == "current":
+        return "invalid_route" if "bad route" in reason.lower() else "classifier_error"
+    if isinstance(exc, jev.JEVError):
+        message = str(exc).lower()
+        if ("not configured" in message or "api http" in message
+                or "api unavailable" in message or "timed out" in message):
+            return "transport_error"
+        return "schema_error"
+    return "transport_error" if exc is not None else "classifier_error"
+
+
+def _run_app_scenario(scenario: dict, mode: str, settings, client) -> dict:
+    """Measure a classifier while keeping both runs on the graph's quick path."""
+    started = time.perf_counter()
+    measured = {"route": None, "latency_ms": None, "error": None, "error_kind": None}
+
+    def classify(message: str) -> tuple[str, str]:
+        classifier_started = time.perf_counter()
+        try:
+            if mode == "jev":
+                result = jev.evaluate_system_one(message, JEV_TRIAGE_QUESTIONS)
+                route = result["answers"]["route"]["value"]
+                reason = "JEV"
+            else:
+                route, reason = classify_message(client, settings.small_model, message)
+            if route not in ("quick", "full"):
+                measured["error_kind"] = "invalid_route"
+                measured["error"] = f"{mode.title()} classifier returned an invalid route"
+            elif mode == "current" and isinstance(reason, str) and "bad route" in reason.lower():
+                measured["error_kind"] = "invalid_route"
+                measured["error"] = "Current classifier returned an invalid route"
+            elif isinstance(reason, str) and any(
+                marker in reason.lower() for marker in ("failing open", "failed open", "fallback")
+            ):
+                measured["error_kind"] = _classifier_error_kind(mode, reason=reason)
+                measured["error"] = (
+                    "JEV classifier fell back" if mode == "jev"
+                    else "Current classifier fell back"
+                )
+            else:
+                measured["route"] = route
+        except Exception as exc:
+            measured["error_kind"] = _classifier_error_kind(mode, exc)
+            measured["error"] = _safe_classifier_error(mode, exc)
+        finally:
+            elapsed = (time.perf_counter() - classifier_started) * 1000
+            measured["latency_ms"] = round(elapsed, 3) if measured["error"] is None else None
+        # Record the actual classification above, but force safe synthetic cases
+        # through quick_reply so the benchmark cannot invoke tools.
+        return "quick", "fixed synthetic quick path"
+
+    def forbidden_full_handler(_state: dict) -> dict:
+        raise RuntimeError("full path is disabled in the app benchmark")
+
+    graph = build_triage_graph(
+        classify_fn=classify,
+        calendar_fn=lambda: "(no calendar)",
+        quick_fn=lambda _state: "Synthetic quick reply.",
+        full_fn=forbidden_full_handler,
+    )
+    result = run_graph(graph, {"message": scenario["message"]})
+    turn_elapsed = (time.perf_counter() - started) * 1000
+    graph_failed = bool(result.get("errors"))
+    if graph_failed and measured["error"] is None:
+        measured["error"] = "Triage graph failed"
+    valid = measured["error"] is None and isinstance(result.get("reply"), str) and bool(result["reply"])
+    return {
+        "valid": valid,
+        "route": measured["route"],
+        "classifier_latency_ms": measured["latency_ms"],
+        "turn_latency_ms": round(turn_elapsed, 3) if valid else None,
+        "correct": measured["route"] == scenario["expected_route"] if valid else None,
+        "error": measured["error"] or (None if valid else "Quick path did not return a reply"),
+        "error_kind": measured["error_kind"],
+        "execution_route": "quick",
+        "reply": result.get("reply"),
+    }
+
+
+def _app_side_summary(rows: list[dict], side: str) -> dict:
+    valid = [row[side] for row in rows if row[side]["valid"]]
+    errors = [
+        {"scenario_id": row["scenario_id"], "error": row[side]["error"],
+         "error_kind": row[side]["error_kind"]}
+        for row in rows if not row[side]["valid"]
+    ]
+    correct = sum(result["correct"] is True for result in valid)
+    classifier = [result["classifier_latency_ms"] for result in valid]
+    turns = [result["turn_latency_ms"] for result in valid]
+    return {
+        "valid_count": len(valid),
+        "error_count": len(errors),
+        "invalid_route_count": sum(error["error_kind"] == "invalid_route" for error in errors),
+        "transport_error_count": sum(error["error_kind"] == "transport_error" for error in errors),
+        "schema_error_count": sum(error["error_kind"] == "schema_error" for error in errors),
+        "classifier_latency_ms": {
+            "p50": _percentile(classifier, 50), "p95": _percentile(classifier, 95),
+        },
+        "turn_latency_ms": {"p50": _percentile(turns, 50), "p95": _percentile(turns, 95)},
+        "accuracy": {
+            "correct": correct, "scored": len(valid),
+            "value": correct / len(valid) if valid else None,
+        },
+        "errors": errors,
+    }
+
+
+def run_app_benchmark(emit) -> None:
+    """Stream fixed synthetic cases through the same triage graph quick path."""
+    settings = load_settings()
+    try:
+        client = get_client(settings)
+        client_error = None
+    except Exception as exc:
+        client = None
+        client_error = f"Current classifier unavailable ({type(exc).__name__})"
+
+    rows = []
+    for scenario in APP_BENCHMARK_SCENARIOS:
+        if client_error:
+            current = {
+                "valid": False, "route": None, "classifier_latency_ms": None,
+                "turn_latency_ms": None, "correct": None, "error": client_error,
+                "error_kind": "classifier_error", "execution_route": "quick",
+                "reply": None,
+            }
+        else:
+            current = _run_app_scenario(scenario, "current", settings, client)
+        jev_result = _run_app_scenario(scenario, "jev", settings, client)
+        row = {
+            "scenario_id": scenario["id"], "expected_route": scenario["expected_route"],
+            "current": current, "jev": jev_result,
+        }
+        rows.append(row)
+        emit("task", row)
+
+    current_summary = _app_side_summary(rows, "current")
+    jev_summary = _app_side_summary(rows, "jev")
+    paired = [
+        row for row in rows
+        if row["current"]["valid"] and row["jev"]["valid"]
+    ]
+    report = {
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "suite_id": APP_BENCHMARK_SUITE_ID,
+        "scenario_count": len(rows),
+        "current": current_summary,
+        "jev": jev_summary,
+        "valid_pair_count": len(paired),
+        "error_pair_count": len(rows) - len(paired),
+        "latency_delta_percent": {
+            "classifier": _paired_delta(
+                [row["current"]["classifier_latency_ms"] for row in paired],
+                [row["jev"]["classifier_latency_ms"] for row in paired],
+            ),
+            "turn": _paired_delta(
+                [row["current"]["turn_latency_ms"] for row in paired],
+                [row["jev"]["turn_latency_ms"] for row in paired],
+            ),
+        },
+    }
+    done = {"report": report}
+    if not paired:
+        done["error"] = "No valid paired samples."
+    emit("done", done)

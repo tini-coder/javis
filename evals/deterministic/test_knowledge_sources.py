@@ -117,13 +117,14 @@ def test_memory_retrieval_includes_ready_knowledge(monkeypatch, knowledge_db: sq
 
     memory = Memory.__new__(Memory)
     memory.conn = knowledge_db
-    memory.settings = type("Settings", (), {"small_model": "small", "retrieval_top_k": 4})()
+    memory.settings = type("Settings", (), {"small_model": "small", "retrieval_top_k": 4,
+                                       "jev_enabled": False})()
     memory.client = object()
     memory.facts = type("Facts", (), {"search": lambda self, query, top_k: []})()
     memory.episodes = type("Episodes", (), {"search": lambda self, query, top_k: []})()
     monkeypatch.setattr(
         "tini.memory.retrieval_gate.should_retrieve",
-        lambda client, model, message: (True, message, "knowledge test"),
+        lambda client, model, message, **_: (True, message, "knowledge test"),
     )
 
     result = memory.gated_retrieve("When is the launch window?")

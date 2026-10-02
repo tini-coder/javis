@@ -13,6 +13,147 @@ let vaultBrainWaves = [];
 let vaultActiveFolder = null;
 let vaultFolderHues = new Map();
 let vaultNextHue = 15;
+let vaultGraphMode = 'galaxy';
+let vaultCosmosTheta = 0;
+
+function setVaultGraphMode(mode) {
+  if (vaultGraphMode === mode) return;
+  vaultGraphMode = mode;
+  
+  const btnGalaxy = document.getElementById("btn-graph-mode-galaxy");
+  const btnCosmos = document.getElementById("btn-graph-mode-cosmos");
+  const btnGrid = document.getElementById("btn-graph-mode-grid");
+  const btnOrbit = document.getElementById("btn-graph-mode-orbit");
+  
+  [btnGalaxy, btnCosmos, btnGrid, btnOrbit].forEach(btn => {
+    if (!btn) return;
+    const isMatched = btn.id === `btn-graph-mode-${mode}`;
+    if (isMatched) {
+      btn.style.background = "#fff";
+      btn.style.color = "#111827";
+      btn.style.boxShadow = "0 1px 2px rgba(0,0,0,0.05)";
+    } else {
+      btn.style.background = "transparent";
+      btn.style.color = "#6b7280";
+      btn.style.boxShadow = "none";
+    }
+  });
+
+  if (mode === 'cosmos' && activeVaultGraph) {
+    const n = activeVaultGraph.nodes.length;
+    const phi = Math.PI * (3 - Math.sqrt(5));
+    const radius = 220;
+    
+    activeVaultGraph.nodes.forEach((node, i) => {
+      const y = 1 - (i / (n - 1)) * 2;
+      const r = Math.sqrt(1 - y * y);
+      const theta = phi * i;
+      
+      node.sphereBaseX = Math.cos(theta) * r * radius;
+      node.sphereBaseY = y * radius;
+      node.sphereBaseZ = Math.sin(theta) * r * radius;
+    });
+    vaultCosmosTheta = 0;
+    
+    animateVaultZoomTo(0, 0, 1.0);
+  } else if (mode === 'grid' && activeVaultGraph) {
+    const nodes = activeVaultGraph.nodes;
+    // Sort nodes to group them by folder, and then by name
+    const sorted = [...nodes].sort((a, b) => {
+      const fCmp = (a.folder || "").localeCompare(b.folder || "");
+      if (fCmp !== 0) return fCmp;
+      return a.name.localeCompare(b.name);
+    });
+    
+    const container = document.getElementById("vault-graph-svg-container");
+    const width = container ? (container.clientWidth || 900) : 900;
+    const height = 640;
+    
+    const cols = Math.ceil(Math.sqrt(nodes.length * 1.5)); // slightly wider than tall
+    const paddingX = 85;
+    const paddingY = 85;
+    
+    const startX = (width / 2) - ((cols - 1) * paddingX) / 2;
+    const startY = (height / 2) - ((Math.ceil(nodes.length / cols) - 1) * paddingY) / 2;
+    
+    sorted.forEach((node, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      
+      node.gridBaseX = startX + col * paddingX;
+      node.gridBaseY = startY + row * paddingY;
+    });
+    
+    animateVaultZoomTo(0, 0, 1.0);
+  } else if (mode === 'orbit' && activeVaultGraph) {
+    const nodes = activeVaultGraph.nodes;
+    const links = activeVaultGraph.links;
+    
+    let centerNode = nodes.find(n => n.id === selectedVaultNodeId);
+    if (!centerNode && vaultActiveFolder) {
+       centerNode = nodes.find(n => n.folder === vaultActiveFolder);
+    }
+    if (!centerNode) {
+       centerNode = nodes.reduce((max, n) => (n.inbound.length + n.outbound.length) > (max.inbound.length + max.outbound.length) ? n : max, nodes[0]);
+    }
+    
+    const dist = new Map();
+    nodes.forEach(n => dist.set(n.id, Infinity));
+    if (centerNode) dist.set(centerNode.id, 0);
+    
+    const queue = centerNode ? [centerNode.id] : [];
+    const adj = new Map();
+    nodes.forEach(n => adj.set(n.id, []));
+    links.forEach(l => {
+       const s = typeof l.source === 'object' ? l.source.id : l.source;
+       const t = typeof l.target === 'object' ? l.target.id : l.target;
+       if (adj.has(s) && adj.has(t)) {
+         adj.get(s).push(t);
+         adj.get(t).push(s);
+       }
+    });
+    
+    while(queue.length > 0) {
+       const u = queue.shift();
+       const d = dist.get(u);
+       adj.get(u).forEach(v => {
+          if (dist.get(v) === Infinity) {
+             dist.set(v, d + 1);
+             queue.push(v);
+          }
+       });
+    }
+    
+    const orbits = new Map();
+    nodes.forEach(n => {
+       let d = dist.get(n.id);
+       if (d === Infinity) d = 4; // Unconnected go to outer ring
+       if (d > 4) d = 4; // Cap max orbits
+       if (!orbits.has(d)) orbits.set(d, []);
+       orbits.get(d).push(n);
+    });
+    
+    const orbitStep = 100;
+    for (const [d, orbitNodes] of orbits.entries()) {
+       if (d === 0) {
+          orbitNodes[0].orbitRadius = 0;
+          orbitNodes[0].orbitAngle = 0;
+          orbitNodes[0].orbitSpeed = 0;
+       } else {
+          const r = d * orbitStep;
+          const count = orbitNodes.length;
+          const angleStep = (Math.PI * 2) / count;
+          orbitNodes.forEach((n, i) => {
+             n.orbitRadius = r + (Math.random() * 20 - 10);
+             n.orbitAngle = i * angleStep;
+             n.orbitSpeed = (0.0002 + 0.0004 / d) * (d % 2 === 0 ? 1 : -1);
+          });
+       }
+    }
+    
+    animateVaultZoomTo(0, 0, 1.0);
+  }
+}
 
 // Exclude patterns for local folder traversal
 const VAULT_EXCLUDE_DIR_NAMES = new Set([
@@ -546,8 +687,50 @@ function startVaultGalaxyAnimation(width, height) {
       vaultBrainWaves = [];
     }
 
-    // Very weak forces for idle galaxy movement, for super smooth drift
-    stepVaultSimulation(nodes, links, width, height, k, 0.008);
+    if (vaultGraphMode === 'cosmos') {
+      vaultCosmosTheta += 0.0008;
+      const cosT = Math.cos(vaultCosmosTheta);
+      const sinT = Math.sin(vaultCosmosTheta);
+      
+      nodes.forEach(node => {
+        if (node.sphereBaseX !== undefined) {
+          const cx = width / 2;
+          const cy = height / 2;
+          const x3d = node.sphereBaseX * cosT - node.sphereBaseZ * sinT + cx;
+          const y3d = node.sphereBaseY + cy;
+          const z3d = node.sphereBaseX * sinT + node.sphereBaseZ * cosT;
+          
+          node.x += (x3d - node.x) * 0.08;
+          node.y += (y3d - node.y) * 0.08;
+          node.z3d = z3d;
+        }
+      });
+    } else if (vaultGraphMode === 'grid') {
+      nodes.forEach(node => {
+        if (node.gridBaseX !== undefined) {
+          node.x += (node.gridBaseX - node.x) * 0.08;
+          node.y += (node.gridBaseY - node.y) * 0.08;
+          node.z3d = undefined;
+        }
+      });
+    } else if (vaultGraphMode === 'orbit') {
+      const cx = width / 2;
+      const cy = height / 2;
+      nodes.forEach(node => {
+        if (node.orbitRadius !== undefined) {
+          node.orbitAngle += node.orbitSpeed;
+          const targetX = cx + Math.cos(node.orbitAngle) * node.orbitRadius;
+          const targetY = cy + Math.sin(node.orbitAngle) * node.orbitRadius;
+          
+          node.x += (targetX - node.x) * 0.08;
+          node.y += (targetY - node.y) * 0.08;
+          node.z3d = undefined;
+        }
+      });
+    } else {
+      // Very weak forces for idle galaxy movement, for super smooth drift
+      stepVaultSimulation(nodes, links, width, height, k, 0.008);
+    }
     updateVaultGraphDOMPositions();
     vaultAnimationId = requestAnimationFrame(frame);
   }
@@ -593,6 +776,15 @@ function updateVaultGraphDOMPositions() {
       if (circle) {
         circle.setAttribute("cx", n.x.toFixed(1));
         circle.setAttribute("cy", n.y.toFixed(1));
+        
+        if (vaultGraphMode === 'cosmos' && n.z3d !== undefined) {
+          const zNorm = (n.z3d + 220) / 440; // 0 to 1
+          const scale = 0.6 + zNorm * 0.8;
+          el.style.transform = `scale(${scale.toFixed(3)})`;
+          el.style.transformOrigin = `${n.x.toFixed(1)}px ${n.y.toFixed(1)}px`;
+        } else if (el.style.transform) {
+          el.style.transform = "";
+        }
       }
       const text = el.querySelector('text');
       if (text) {
@@ -792,7 +984,7 @@ function toggleVaultActiveFolder(folder) {
     const container = document.getElementById("vault-graph-svg-container");
     const cw = container ? (container.clientWidth || 900) : 900;
     const ch = 640;
-    animateVaultZoomTo(cw / 2, ch / 2, 1.0); // Simple reset to center
+    animateVaultZoomTo(0, 0, 1.0); // Simple reset to center
   }
 }
 
@@ -951,7 +1143,7 @@ function renderVaultGraphCanvas() {
       <circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r}"
         fill="${colors.fill}" stroke="${colors.stroke}" stroke-width="1"/>
       <text x="${n.x.toFixed(1)}" y="${(n.y + r + 12).toFixed(1)}"
-        text-anchor="middle" font-size="11" fill="var(--fg)" font-weight="normal" style="display:none">${esc(label)}</text>
+        text-anchor="middle" font-size="11" fill="#6b7280" font-weight="600" style="display:none">${esc(label)}</text>
       <title>${esc(n.path)} (${n.inbound.length} in, ${n.outbound.length} out)</title>
     </g>`;
   }).join("");

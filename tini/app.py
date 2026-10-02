@@ -84,7 +84,7 @@ class Tini:
             # graph decides quick vs full, and any failure anywhere falls open
             # to the plain loop below (same fail-open rule as the retrieval gate).
             result = None
-            if self.settings.graph_workflows:
+            if self.settings.graph_workflows or self.settings.jev_enabled:
                 try:
                     result = self._respond_via_graph(user_message, notify, stream)
                 except Exception as exc:
@@ -135,11 +135,14 @@ class Tini:
             self.memory.maybe_consolidate(notify=notify)
             self.memory.export_markdown()
 
-    def _run_full_turn(self, user_message: str, notify, stream: bool) -> LoopResult:
+    def _run_full_turn(self, user_message: str, notify, stream: bool,
+                       gate_decision: tuple[bool, str, str] | None = None) -> LoopResult:
         """The classic turn: assemble working memory, run THE loop. Extracted
         verbatim so the graph's full_agent node calls the SAME code as the
-        flag-off default — loop-as-a-node can never drift from loop-as-default."""
-        system = self.session.build_system(user_message, notify=notify)
+        flag-off default — loop-as-a-node can never drift from loop-as-default.
+        `gate_decision` is a retrieval-gate answer triage already obtained."""
+        system = self.session.build_system(user_message, notify=notify,
+                                           gate_decision=gate_decision)
         system += self._automatic_specialist_context(user_message, notify)
         # Working memory is a bounded window: only the last N turns (2 rows
         # each) enter the prompt, so context/cost/latency stay flat no matter
@@ -208,6 +211,8 @@ class Tini:
             classify_message,
             todays_events,
         )
+        from tini.jev import JEVError
+        from tini.memory.retrieval_gate import jev_gate_decision
         captured = {"usage": {"in": 0, "out": 0, "calls": 0}}
 
         def quick_reply(state: dict) -> str:
@@ -220,14 +225,31 @@ class Tini:
                                   "out": response.usage.output_tokens, "calls": 1}
             return "".join(b.text for b in response.content if b.type == "text")
 
+        # JEV answers triage AND the retrieval gate in one request; the full
+        # path reuses that memory answer instead of a second small-model call.
+        jev_answers: dict = {}
+
+        def gate_from_triage(message: str) -> tuple[bool, str, str] | None:
+            if not jev_answers:
+                return None
+            try:
+                return jev_gate_decision(jev_answers, message)
+            except JEVError:
+                return None  # gate runs normally in build_system
+
         graph = build_triage_graph(
-            classify_fn=lambda m: classify_message(self.client, self.settings.small_model, m),
+            classify_fn=lambda m: classify_message(
+                self.client, self.settings.small_model, m,
+                jev_enabled=self.settings.jev_enabled,
+                on_jev_answers=jev_answers.update,
+            ),
             calendar_fn=lambda: todays_events(self.settings.home),
             quick_fn=quick_reply,
             # the full path is the SAME method the flag-off default runs; the
             # engine's tagged notifier stamps its inner events with node=
             full_fn=lambda state: self._run_full_turn(
-                state["message"], state.get("_notify", notify), stream),
+                state["message"], state.get("_notify", notify), stream,
+                gate_decision=gate_from_triage(state["message"])),
         )
         state = run_graph(graph, {"message": user_message}, observer=notify)
         if isinstance(state.get("result"), LoopResult):

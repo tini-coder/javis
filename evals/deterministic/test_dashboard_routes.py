@@ -59,7 +59,7 @@ GET_PATHS = {
 # Streaming endpoints. These are what the dashboard actually uses for chat and
 # racing; the browser reads them as SSE, so they are handled before the router.
 STREAM_ROUTES = {"/api/chat/stream", "/api/compare/stream", "/api/jev-arena/stream", "/api/voice",
-                 "/api/graph/stream"}
+                 "/api/graph/stream", "/api/jev-arena/app-benchmark/stream"}
 
 
 def _source() -> str:
@@ -84,6 +84,12 @@ def test_streaming_routes_survive():
     src = _source()
     for path in STREAM_ROUTES:
         assert f'"{path}"' in src, f"streaming route disappeared: {path}"
+
+
+def test_app_benchmark_route_uses_dashboard_read_permission():
+    src = _source()
+    assert '"/api/jev-arena/app-benchmark/stream": "settings.read"' in src
+    assert 'self.path == "/api/jev-arena/app-benchmark/stream"' in src
 
 
 def test_the_handlers_behind_the_routes_exist_and_are_callable():

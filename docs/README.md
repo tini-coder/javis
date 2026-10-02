@@ -24,6 +24,7 @@ Never put a Linear API key or OAuth token in this repository.
 | file | what it answers |
 |---|---|
 | [architecture.md](architecture.md) | The four pillars, and which file corresponds to which architecture box |
+| [jev-benchmark.md](jev-benchmark.md) | Configure optional JEV triage and interpret the paired application benchmark |
 | [phan-tich-ky-thuat-tini-agent.md](phan-tich-ky-thuat-tini-agent.md) | Codebase reading walkthrough in 10 minutes (Vietnamese) |
 | [`../specs/`](../specs/) | Complete feature specifications (RBAC, Unified Memory, Loop/Graph Engine, Multi-Channel Gateway, Evals Gate, Sub-Agents, Feedback Loop, Sandbox, Pi Agent Integration) |
 
@@ -49,4 +50,3 @@ the hand-drawn masters; edit the builder, not the JSON.
 Related, and deliberately not in `docs/`: [../examples/](../examples/) is
 runnable teaching material — one folder per topic, nothing under `tini/`
 imports from it. See `CLAUDE.md` for the four rules that keep it honest.
-

@@ -45,3 +45,42 @@ def test_env_var_is_what_load_settings_reads(monkeypatch):
     assert load_settings().graph_workflows is False
     monkeypatch.setenv("TINI_GRAPH_WORKFLOWS", "1")
     assert load_settings().graph_workflows is True
+
+
+def test_jev_setting_is_exposed_without_changing_the_graph_flag(monkeypatch):
+    from tini.ops import settings_api
+
+    monkeypatch.delenv("TINI_JEV_ENABLED", raising=False)
+    monkeypatch.setenv("TINI_GRAPH_WORKFLOWS", "")
+    assert settings_api.settings_info()["jev_enabled"] is False
+    assert settings_api.settings_info()["graph_workflows"] is False
+    monkeypatch.setenv("TINI_JEV_ENABLED", "1")
+    assert settings_api.settings_info()["jev_enabled"] is True
+    assert settings_api.settings_info()["graph_workflows"] is False
+
+
+def test_jev_enables_the_triage_graph_without_changing_graph_workflows(tmp_path, monkeypatch):
+    from evals.helpers import make_tini
+    from tini.loop.agent import LoopResult
+
+    app = make_tini(
+        tmp_path / "home", graph_workflows=False, jev_enabled=True,
+    )
+    calls = []
+
+    def graph_turn(message, notify, stream):
+        calls.append(message)
+        return LoopResult(reply="JEV-enabled graph reply")
+
+    monkeypatch.setattr(app, "_respond_via_graph", graph_turn)
+    monkeypatch.setattr(
+        app, "_run_full_turn",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("classic loop ran")),
+    )
+
+    result = app.respond("hello")
+
+    assert result.reply == "JEV-enabled graph reply"
+    assert calls == ["hello"]
+    assert app.settings.graph_workflows is False
+    assert app.settings.jev_enabled is True

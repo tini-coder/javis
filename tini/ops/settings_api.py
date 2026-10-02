@@ -9,10 +9,14 @@ owner of pin persistence.
 from __future__ import annotations
 
 import shutil
+import threading
+from pathlib import Path
 
 from tini.config import load_settings
 from tini.loop.models import PROVIDERS
 from tini.ops import catalog
+
+_settings_lock = threading.Lock()
 
 
 def pin_action(payload: dict) -> dict:
@@ -84,6 +88,7 @@ def settings_info() -> dict:
         # graph workflows (triage-first turns) — same toggle contract as
         # experimental: the UI renders it, apply_settings writes it.
         "graph_workflows": s.graph_workflows,
+        "jev_enabled": s.jev_enabled,
         "show_system": s.show_system,
         "show_arena": s.show_arena,
     }
@@ -91,7 +96,7 @@ def settings_info() -> dict:
 
 def apply_settings(payload: dict) -> dict:
     """Save the remaining Settings concerns: experimental, graph-workflows,
-    and sidebar section toggles.
+    JEV, and sidebar section toggles.
 
     Connection fields and provider changes deliberately live in integrations.
     """
@@ -101,19 +106,81 @@ def apply_settings(payload: dict) -> dict:
 
     if "episodic_store" in payload:
         return {"error": "episodic_store is managed in Connections"}
-    env_path = find_dotenv(usecwd=True) or ".env"
-    # NOT `if toggle:` — turning it OFF sends "", which is falsy. Absent (None)
-    # means "don't touch"; "" means "switch it off".
+    if "jev_enabled" in payload:
+        value = payload["jev_enabled"]
+        if isinstance(value, bool):
+            jev_value = "1" if value else ""
+        else:
+            text = str(value).strip().lower()
+            if text in ("1", "true", "yes", "on"):
+                jev_value = "1"
+            elif text in ("", "0", "false", "no", "off"):
+                jev_value = ""
+            else:
+                return {"error": "jev_enabled must be a boolean or on/off value"}
+    else:
+        jev_value = None
+
     toggles = (
         ("experimental", "TINI_EXPERIMENTAL"),
         ("graph_workflows", "TINI_GRAPH_WORKFLOWS"),
+        ("jev_enabled", "TINI_JEV_ENABLED"),
         ("show_system", "TINI_SHOW_SYSTEM"),
         ("show_arena", "TINI_SHOW_ARENA"),
     )
-    for field, env_name in toggles:
-        value = payload.get(field)
-        if value is not None:
-            value = "1" if str(value).strip() else ""
-            set_key(env_path, env_name, value)
-            os.environ[env_name] = value
+    with _settings_lock:
+        previous = load_settings()
+        env_path = find_dotenv(usecwd=True) or ".env"
+        env_file = Path(env_path)
+        original_file = env_file.read_bytes() if env_file.exists() else None
+        original_env = {env_name: os.environ.get(env_name) for _, env_name in toggles}
+        rebuild_fields = {"experimental", "graph_workflows", "jev_enabled"}
+        requires_rebuild = False
+
+        try:
+            for field, env_name in toggles:
+                value = payload.get(field)
+                if field == "jev_enabled":
+                    value = jev_value
+                if value is None:
+                    continue
+                value = value if field == "jev_enabled" else ("1" if str(value).strip() else "")
+                set_key(env_path, env_name, value)
+                os.environ[env_name] = value
+                if field in rebuild_fields:
+                    enabled = value == "1"
+                    if enabled != getattr(previous, field):
+                        requires_rebuild = True
+
+            if requires_rebuild:
+                from tini.ops import browser_agent
+
+                if browser_agent.rebuild():
+                    raise RuntimeError("rebuild failed")
+        except Exception as exc:
+            for env_name, value in original_env.items():
+                if value is None:
+                    os.environ.pop(env_name, None)
+                else:
+                    os.environ[env_name] = value
+            rollback_error = None
+            try:
+                if original_file is None:
+                    env_file.unlink(missing_ok=True)
+                else:
+                    env_file.write_bytes(original_file)
+            except OSError as rollback_exc:
+                rollback_error = rollback_exc
+            if requires_rebuild:
+                message = "Dashboard agent rebuild failed; the previous agent remains active."
+            else:
+                message = f"Settings could not be saved ({type(exc).__name__})."
+            if rollback_error:
+                message += (
+                    f" The environment file could not be restored "
+                    f"({type(rollback_error).__name__}); review {env_path}."
+                )
+            else:
+                message += " Settings were rolled back."
+            return {"error": message}
     return {"ok": True, **settings_info()}

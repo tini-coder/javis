@@ -154,6 +154,11 @@ class Settings:
     graph_workflows: bool = field(
         default_factory=lambda: os.getenv("TINI_GRAPH_WORKFLOWS", "") in ("1", "true", "yes")
     )
+    # Use TypeSafe JEV as the structured classifier before the existing triage
+    # route. Failures fall back to the current small-model classifier.
+    jev_enabled: bool = field(
+        default_factory=lambda: os.getenv("TINI_JEV_ENABLED", "") in ("1", "true", "yes")
+    )
     # Sidebar section visibility toggles
     show_system: bool = field(
         default_factory=lambda: os.getenv("TINI_SHOW_SYSTEM", "1").lower() in ("1", "true", "yes")

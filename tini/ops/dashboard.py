@@ -44,7 +44,7 @@ from tini.integrations import (
     list_providers,
     test_integration,
 )
-from tini.ops import auth, browser_agent, commands, compare_history
+from tini.ops import auth, browser_agent, commands, compare_history, jev_arena
 from tini.ops.alerts import demo_alerts, handle_webhook_event, list_alerts, register_alert_listener, verify_webhook_auth
 from tini.ops.arena import (
     compare_clear,
@@ -56,7 +56,6 @@ from tini.ops.arena import (
 from tini.ops.browser_agent import agent_lock, dash_session, get_agent, maybe_rotate_session
 from tini.ops.catalog import list_models
 from tini.ops.harness_version import current_harness_version
-from tini.ops import jev_arena
 from tini.ops.pricing import price_for, usage_summary
 from tini.ops.settings_api import apply_settings, pin_action, settings_info
 from tini.ops.tracing import TraceEncodingError, iter_trace_lines
@@ -1613,6 +1612,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/youtube/comments/sync": "settings.read", "/api/youtube/comments/export/drive": "settings.read",
             "/api/pin": "settings.write", "/api/compare/stream": "settings.read",
             "/api/jev-arena/stream": "settings.read",
+            "/api/jev-arena/app-benchmark/stream": "settings.read",
             "/api/jev-arena/clear": "settings.read", "/api/jev-arena/delete-run": "settings.read",
             "/api/graph/stream": "chat.use",
             "/api/subagents": "chat.use",
@@ -2128,6 +2128,26 @@ class Handler(BaseHTTPRequestHandler):
                                      payload.get("task"), emit)
             except Exception as exc:
                 emit("done", {"error": f"{type(exc).__name__}: {exc}"})
+            return
+        if self.path == "/api/jev-arena/app-benchmark/stream":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache, no-transform")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+
+            def emit(kind, event):
+                try:
+                    payload = json.dumps({"kind": kind, **event}, default=str)
+                    self.wfile.write(f"data: {payload}\n\n".encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            try:
+                jev_arena.run_app_benchmark(emit)
+            except Exception as exc:
+                emit("done", {"error": f"Benchmark failed ({type(exc).__name__})"})
             return
         # /api/memory-arena/stream — same shape as the model race above, one dial
         # over: every contestant is the same agent on the same model, and only

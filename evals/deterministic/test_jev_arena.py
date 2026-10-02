@@ -2,37 +2,38 @@
 
 from __future__ import annotations
 
-import json
-
+from tini import jev
 from tini.config import Settings
 from tini.ops import jev_arena
 
 
-def test_jev_response_keeps_values_confidence_and_usage(monkeypatch):
+def test_model_arena_uses_shared_http_helper_and_keeps_usage(monkeypatch):
     task = jev_arena.SUITES["support-triage"]["tasks"][0]
+    captured = {}
 
-    class Response:
-        def read(self):
-            return json.dumps({"model": "jev-1", "answers": {
-                "department": {"type": "choice", "choice": "technical", "confidence": .8},
-                "is_urgent": {"type": "noul", "noul": 1.0},
-                "frustration": {"type": "score", "score": 1.0},
-            }, "usage": {"input_tokens": 12, "output_tokens": 3}}).encode()
+    def evaluate(state, questions):
+        captured.update(state=state, questions=questions)
+        return {
+            "model": "jev-1",
+            "answers": {
+                "department": {"type": "choice", "value": "technical", "confidence": .8},
+                "is_urgent": {"type": "noul", "value": 1.0},
+                "frustration": {"type": "score", "value": 1.0},
+            },
+            "tokens_in": 12,
+            "tokens_out": 3,
+            "latency_ms": 17,
+        }
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-    monkeypatch.setenv("TYPESAFE_API_KEY", "test-key")
-    monkeypatch.setattr(jev_arena, "urlopen", lambda request, timeout: Response())
+    monkeypatch.setattr(jev, "evaluate_system_one", evaluate)
 
     result = jev_arena._jev(task)
 
+    assert captured == {"state": task["state"], "questions": task["questions"]}
     assert result["answers"]["department"]["value"] == "technical"
     assert result["answers"]["department"]["confidence"] == .8
     assert (result["tokens_in"], result["tokens_out"]) == (12, 3)
+    assert result["latency_ms"] == 17
     assert result["schema_error"] is None
 
 
