@@ -63,7 +63,8 @@ function render(){
   const isOverviewShell = view === "crm" && effSub === "overview";
   if (pageHead) pageHead.style.display = isOverviewShell ? "none" : "";
   document.getElementById("title").textContent =
-    TITLES[`${view}/${effSub}`] || TITLES[view] || view[0].toUpperCase()+view.slice(1);
+    TITLES[`${view}/${effSub}`] || (effSub.startsWith("workflows/") && "CRM — Edit workflow")
+    || TITLES[view] || view[0].toUpperCase()+view.slice(1);
   if (view === "overview" || view === "graph"){
     // don't rebuild mid-animation or the glowing SVG gets wiped
     if (activeView !== view || !animating){ document.getElementById("view").innerHTML = VIEWS[view](D); }
@@ -73,6 +74,9 @@ function render(){
     // don't wipe an in-progress edit on the 5s refresh — but DO switch sub-tabs
   } else if (view === "crm" && effSub === "signals" && !subChanged && document.getElementById("radar-container")){
     // Preserve the open report and run status while the dashboard refreshes data.
+  } else if (view === "crm" && effSub.startsWith("workflows") && !subChanged
+             && document.querySelector("#workflow-page, #sequence-builder-container")){
+    // Keep the builder canvas and ticked leads; js/workflows.js repaints itself.
   } else if (view === "crm" && effSub === "leads" && !subChanged && document.getElementById("crm-leads-container")){
     // Preserve open lead filters and menus while the dashboard refreshes data.
   } else if (view === "crm" && effSub === "knowledge" && !subChanged && typeof knowledgeViewMode !== "undefined" && knowledgeViewMode === "vault"){

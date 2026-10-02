@@ -1230,7 +1230,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         get_permissions = {
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
-            "/api/radar": "settings.read",
+            "/api/radar": "settings.read", "/api/workflows": "settings.read",
             "/api/jev-arena/suites": "settings.read", "/api/jev-arena/history": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
             "/api/roles": "admin.roles", "/api/users": "admin.roles",
@@ -1360,6 +1360,22 @@ class Handler(BaseHTTPRequestHandler):
             stats = social_leads.get_crm_lead_stats(conn)
             conn.close()
             self._send_json(stats)
+        elif self.path == "/api/workflows":
+            from tini.services import workflows
+            conn, _ = self._db_user()
+            workflows.tick(conn)   # catch up on delays now, not only on the timer
+            self._send_json({"workflows": workflows.list_workflows(conn),
+                             "runs": workflows.list_runs(conn),
+                             "drafts": workflows.list_drafts(conn)})
+            conn.close()
+        elif self.path.startswith("/api/workflows/events?"):
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.services import workflows
+            conn, _ = self._db_user()
+            run_id = int(parse_qs(urlparse(self.path).query).get("run_id", ["0"])[0])
+            self._send_json({"events": workflows.run_events(conn, run_id)})
+            conn.close()
         elif self.path == "/api/radar":
             from tini.ops import radar
             self._send_json({**radar.background_status(),
@@ -1584,6 +1600,9 @@ class Handler(BaseHTTPRequestHandler):
         required = {
             "/api/chat": "chat.use", "/api/chat/stream": "chat.use", "/api/voice": "chat.use",
             "/api/radar/run": "settings.write",
+            "/api/workflows/save": "settings.write", "/api/workflows/delete": "settings.write",
+            "/api/workflows/apply": "settings.write", "/api/workflows/stop": "settings.write",
+            "/api/workflows/draft": "settings.write",
             "/api/session": "chat.use", "/api/memory": "memory.write", "/api/query": "settings.read",
             "/api/settings": "settings.write", "/api/connections": "settings.write",
             "/api/connections/test": "settings.write", "/api/providers": "settings.write",
@@ -1635,6 +1654,39 @@ class Handler(BaseHTTPRequestHandler):
                     pass
             conn.close()
             self._send_json({"ok": True, "id": fid})
+            return
+        if self.path.startswith("/api/workflows/"):
+            from tini.services import workflows
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                conn, _ = self._db_user()
+                try:
+                    if self.path == "/api/workflows/save":
+                        wid = workflows.save_workflow(conn, payload.get("id") or None,
+                                                      str(payload.get("name") or ""), payload.get("graph") or {})
+                        out = {"ok": True, "id": wid, "errors": workflows.validate(payload.get("graph") or {})}
+                    elif self.path == "/api/workflows/delete":
+                        workflows.delete_workflow(conn, str(payload["id"]))
+                        out = {"ok": True}
+                    elif self.path == "/api/workflows/apply":
+                        ids = [int(i) for i in payload.get("lead_ids") or []]
+                        out = {"ok": True, **workflows.start_runs(conn, str(payload["workflow_id"]), ids)}
+                    elif self.path == "/api/workflows/stop":
+                        workflows.stop_run(conn, int(payload["run_id"]))
+                        out = {"ok": True}
+                    elif self.path == "/api/workflows/draft":
+                        workflows.mark_draft(conn, int(payload["id"]), str(payload.get("status")))
+                        out = {"ok": True}
+                    else:
+                        out = None
+                finally:
+                    conn.close()
+                if out is None:
+                    self._send_json({"error": "not_found"}, 404)
+                else:
+                    self._send_json(out)
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
             return
         if self.path == "/api/radar/run":
             from tini.ops import radar
@@ -2227,6 +2279,8 @@ def main() -> None:
         register_gateway_status_provider(supervisor.status)
         register_gateway_reloader(supervisor.reconcile)
         supervisor.reconcile()
+        from tini.services.workflows import start_ticker
+        start_ticker(load_settings().home)   # resumes workflow Delay nodes when due
         print(f"Tini dashboard → http://localhost:{port}  (Ctrl-C to stop)")
         try:
             server.serve_forever()

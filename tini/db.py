@@ -281,6 +281,45 @@ CREATE TABLE IF NOT EXISTS hourly_lead_activity (
     PRIMARY KEY (channel_id, hour_of_day)
 );
 
+-- CRM workflows (tini/services/workflows.py): a drag-and-drop graph, applied to
+-- leads. One run per (workflow, lead); every step it takes lands in events.
+CREATE TABLE IF NOT EXISTS crm_workflows (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    graph TEXT NOT NULL DEFAULT '{}',     -- {nodes, edges, stopOnReply, stopOnConversion}
+    updated_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS crm_workflow_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workflow_id TEXT NOT NULL REFERENCES crm_workflows(id),
+    lead_id INTEGER NOT NULL REFERENCES social_leads(id),
+    status TEXT NOT NULL DEFAULT 'running',   -- running | waiting | done | stopped | failed
+    current_node TEXT,
+    wake_at TEXT,                              -- set while a Delay node is waiting
+    last_event TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_wake ON crm_workflow_runs(status, wake_at);
+CREATE TABLE IF NOT EXISTS crm_workflow_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES crm_workflow_runs(id),
+    node_id TEXT,
+    detail TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+-- What an Action node produces: a message for a human to review and send.
+CREATE TABLE IF NOT EXISTS crm_message_drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER REFERENCES crm_workflow_runs(id),
+    lead_id INTEGER NOT NULL REFERENCES social_leads(id),
+    channel TEXT NOT NULL,
+    subject TEXT DEFAULT '',
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',    -- pending | sent | discarded
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
 -- Social Lead Scanner: Background Scan Jobs
 CREATE TABLE IF NOT EXISTS scan_jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -461,6 +500,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE social_leads ADD COLUMN source_metadata TEXT DEFAULT '{}'")
     if "is_demo" not in sl_cols:
         conn.execute("ALTER TABLE social_leads ADD COLUMN is_demo INTEGER DEFAULT 0")
+    if "tags" not in sl_cols:   # JSON list, written by workflow Tag nodes
+        conn.execute("ALTER TABLE social_leads ADD COLUMN tags TEXT DEFAULT '[]'")
     conn.execute(
         "UPDATE social_leads SET is_demo = 1 WHERE channel_id = 'linkedin' "
         "AND external_post_id IS NULL AND is_demo = 0"
