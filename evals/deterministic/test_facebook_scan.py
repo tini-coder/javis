@@ -5,7 +5,7 @@ Live bugs this pins:
     reported "done, 0 leads" (login detection only knew English text)
   - keyword "AI" matched "hai"/"tại"/"mai" as substrings
   - the scorer rated seller ads ("inbox em", "liên hệ") as hot buyers
-Records below mirror what EXTRACT_JS returned from a real group in Oct 2026.
+Records below mirror what READ_JS returned from a real group in Oct 2026.
 """
 
 from tini.services.lead_scoring import score_lead_intent
@@ -79,6 +79,11 @@ LABELLED = [
     ("Tuyển dụng dev Python, gửi CV qua email hr@company.vn", "seller"),
     ("Chia sẻ bức tranh AI mình vừa vẽ bằng Midjourney, mọi người thấy sao", "other"),
     ("Hôm nay trời đẹp quá, đi cafe code dạo", "other"),
+    # Paraphrased from a live group scan (Oct 2026), where the first scorer erred:
+    ("Cho mình hỏi gói không giới hạn 30 ngày của tool này dùng có ổn không ạ? Mình đang dự định làm video", "buyer"),
+    ("Dạ anh có dạy không ạ, em làm marketing, giờ công ty yêu cầu ứng dụng AI vào công việc", "buyer"),
+    ("Bạn ơi cho xin video nha, mình sẽ ghi nguồn đầy đủ", "other"),
+    ("Ảnh này mình tự làm bằng Claude, không dùng thêm phần mềm thiết kế nào", "other"),
     ("Mẹo dùng prompt để ảnh AI sắc nét hơn: thêm từ khoá 8k và lighting", "other"),
 ]
 

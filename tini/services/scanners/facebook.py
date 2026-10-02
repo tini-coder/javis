@@ -5,15 +5,15 @@ How a scan works:
      `c_user` cookie the profile is logged out — Facebook then shows ~1 post and a
      login wall, so the scan stops with a clear error instead of "0 leads, done".
      Log in once with `tini connect facebook`.
-  2. Per source URL: scroll the feed until `limit` posts are loaded or it stops
-     growing, then read every post (and the comments Facebook shows inline) in ONE
-     page.evaluate — see EXTRACT_JS for the selectors, verified against the live
-     DOM in Oct 2026.
+  2. Per source URL: scroll the feed and read each post WHILE it is on screen
+     (Facebook empties posts once scrolled past), hovering its timestamp so the
+     permalink appears — see MARK_JS / READ_JS for the selectors, verified
+     against the live DOM in Oct 2026.
   3. In Python: parse stable ids out of the permalinks, keep only items that match
      a keyword as a whole word, and return them with source evidence.
 
 Facebook changes its DOM often. When a scan reports "observed posts=0" while the
-group plainly has posts, EXTRACT_JS is the first place to look.
+group plainly has posts, READ_JS is the first place to look.
 """
 
 from __future__ import annotations
@@ -32,44 +32,62 @@ logger = logging.getLogger(__name__)
 
 LOGIN_HINT = "Profile Facebook của scanner chưa đăng nhập. Chạy `tini connect facebook` để đăng nhập một lần."
 
-# One pass over the loaded feed. A post is a direct child of div[role=feed]; its
-# text lives in [data-ad-rendering-role=story_message]; the permalink is any
-# /posts/<id> | /permalink/<id> link. Comments are NESTED div[role=article]
-# whose aria-label starts "Bình luận"/"Comment" and whose links carry comment_id=.
-EXTRACT_JS = r"""
+# Facebook VIRTUALISES the feed: posts scrolled past are emptied out, so a scan
+# reads posts while they are on screen (see _read_feed), one unit at a time.
+# MARK_JS tags each newly rendered post (a div[role=feed] child with an author
+# header) with data-tini-idx and returns the new indexes; READ_JS reads one.
+MARK_JS = r"""
 () => {
+  const feed = document.querySelector("div[role='feed']");
+  if (!feed) return [];
+  let next = Number(feed.dataset.tiniNext || 0);
+  const fresh = [];
+  for (const unit of feed.children) {
+    if (unit.dataset.tiniIdx || !unit.querySelector("[data-ad-rendering-role='profile_name']")) continue;
+    unit.dataset.tiniIdx = String(next);
+    fresh.push(next++);
+  }
+  feed.dataset.tiniNext = String(next);
+  return fresh;
+}
+"""
+
+# Selectors verified on the live DOM (logged in, Oct 2026):
+#   text      [data-ad-rendering-role=story_message]
+#   author    the h2 in [data-ad-rendering-role=profile_name]; profile link /user/<id>
+#   permalink the header's a[aria-labelledby] — a placeholder "?__cft__..." href
+#             until hovered, then /groups/<g>/posts/<id>/ (see _read_feed)
+#   comments  nested div[role=article] whose aria-label starts "Bình luận"/"Comment";
+#             their timestamp links carry comment_id=
+READ_JS = r"""
+(idx) => {
+  const unit = document.querySelector(`[data-tini-idx="${idx}"]`);
+  if (!unit) return null;
   const text = el => (el ? el.innerText : "").trim();
   const hrefs = el => [...el.querySelectorAll("a[href]")].map(a => a.href);
-  // Post author: the h2 inside [data-ad-rendering-role=profile_name]. Logged out,
-  // Facebook drops the profile link (href="#"), so name and url are read apart.
-  const authorOf = el => {
-    const box = el.querySelector("[data-ad-rendering-role='profile_name']");
-    const a = (box || el).querySelector("a[href*='/user/'], a[href*='profile.php']");
-    return {name: text(box ? box.querySelector("h2, h3, strong") || box : a), url: a ? a.href : ""};
-  };
-  // Comment author: the comment's aria-label, "Bình luận dưới tên <name> vào ..."
-  // / "Comment by <name> ...", which survives even when names are anonymised.
+  const box = unit.querySelector("[data-ad-rendering-role='profile_name']");
+  const authorLink = unit.querySelector("a[href*='/user/'], a[href*='profile.php']");
+  // Commenter: from the aria-label "Bình luận dưới tên <name> vào ..." / "Comment by <name> ...".
   const commenterOf = c => {
     const m = /^(?:Bình luận dưới tên|Comment by)\s+(.+?)(?:\s+(?:vào|lúc)\s|\s+\d|$)/i
       .exec(c.getAttribute("aria-label") || "");
     const a = c.querySelector("a[href*='/user/'], a[href*='profile.php']");
     return {name: m ? m[1] : "", url: a ? a.href : ""};
   };
-  const feed = document.querySelector("div[role='feed']");
-  const units = feed ? [...feed.children] : [...document.querySelectorAll("div[role='article']")]
-                                               .filter(a => !a.parentElement.closest("div[role='article']"));
-  return units.map(unit => {
-    const comments = [...unit.querySelectorAll("div[role='article'] div[role='article'], div[role='article'][aria-label]")]
-      .filter(c => /^(Bình luận|Comment)/i.test(c.getAttribute("aria-label") || ""))
-      .map(c => {
-        const a = commenterOf(c);
-        const body = [...c.querySelectorAll("div[dir='auto']")].map(text).filter(t => t && t !== a.name);
-        return {author_name: a.name, author_url: a.url, content: body.join("\n"), links: hrefs(c)};
-      });
-    const msg = unit.querySelector("[data-ad-rendering-role='story_message'], [data-ad-comet-preview='message']");
-    const a = authorOf(unit);
-    return {author_name: a.name, author_url: a.url, content: text(msg), links: hrefs(unit), comments};
-  }).filter(p => p.content || p.comments.length);
+  const comments = [...unit.querySelectorAll("div[role='article'][aria-label]")]
+    .filter(c => /^(Bình luận|Comment)/i.test(c.getAttribute("aria-label") || ""))
+    .map(c => {
+      const a = commenterOf(c);
+      const body = [...c.querySelectorAll("div[dir='auto']")].map(text).filter(t => t && t !== a.name);
+      return {author_name: a.name, author_url: a.url, content: body.join("\n"), links: hrefs(c)};
+    });
+  return {
+    author_name: text(box && (box.querySelector("h2, h3, strong") || box)).split("\n")[0],
+    author_url: authorLink ? authorLink.href : "",
+    content: text(unit.querySelector("[data-ad-rendering-role='story_message'], [data-ad-comet-preview='message']")),
+    links: hrefs(unit),
+    comments,
+  };
 }
 """
 
@@ -254,17 +272,40 @@ class FacebookScanner(BaseSocialScanner):
         await page.wait_for_timeout(3_000)
         if any(part in page.url for part in ("/login", "/checkpoint/")):
             raise FacebookLoginRequired(f"Facebook chuyển hướng tới {page.url.split('?')[0]}. {LOGIN_HINT}")
-        # Scroll until enough posts are loaded or three rounds bring nothing new.
-        count, stagnant = 0, 0
-        for _ in range(25):
-            await page.mouse.wheel(0, 2_500)
-            await page.wait_for_timeout(1_500)
-            now = await page.locator("div[role='feed'] > div").count()
-            stagnant = stagnant + 1 if now == count else 0
-            count = now
-            if count >= limit or stagnant >= 3:
+        records: list[dict] = []
+        stagnant = 0
+        for _ in range(40):
+            fresh = await page.evaluate(MARK_JS)
+            for idx in fresh:
+                unit = page.locator(f'[data-tini-idx="{idx}"]')
+                await self._prepare_unit(page, unit)
+                rec = await page.evaluate(READ_JS, idx)
+                if rec and (rec["content"] or rec["comments"]):
+                    records.append(rec)
+            stagnant = 0 if fresh else stagnant + 1
+            if len(records) >= limit or stagnant >= 4:
                 break
-        return await page.evaluate(EXTRACT_JS)
+            await page.mouse.wheel(0, 1_500)
+            await page.wait_for_timeout(1_200)
+        return records[:limit]
+
+    @staticmethod
+    async def _prepare_unit(page, unit) -> None:
+        """Make the post's permalink and full text readable. Both are display-only
+        actions: hovering fills in the timestamp link's real href, and "Xem thêm"
+        expands truncated text in place. Failures just leave the post as-is."""
+        try:
+            stamp = unit.locator("a[aria-labelledby]").first
+            if await stamp.count():
+                await stamp.hover(timeout=2_000)
+                await page.wait_for_timeout(250)
+            more = unit.locator("[data-ad-rendering-role='story_message'] div[role='button']",
+                                has_text=re.compile(r"^(Xem thêm|See more)$")).first
+            if await more.count():
+                await more.click(timeout=2_000)
+                await page.wait_for_timeout(250)
+        except Exception as exc:  # noqa: BLE001 — a missed hover costs one permalink, not the scan
+            logger.debug("prepare_unit: %s", exc)
 
 
 def connect(timeout_s: int = 300) -> str:

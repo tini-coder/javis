@@ -11,8 +11,9 @@ are SELLERS advertising, so those words lower the score instead of raising it.
     + contact info   (phone / email in the text)              +5 each
     - seller phrase  (nhận làm, bên em cung cấp, ưu đãi, ...) -40
 
-HIGH >= 70, MEDIUM >= 45, else LOW. Every phrase is matched as whole words, so
-"ib" no longer fires on "lib" or "dev" on "device".
+HIGH >= 70, MEDIUM >= 55, else LOW: a topic word plus a question (50) is not
+enough on its own; it takes a buyer phrase. Every phrase is matched as whole
+words, so "ib" no longer fires on "lib" or "dev" on "device".
 """
 
 from __future__ import annotations
@@ -36,8 +37,13 @@ EMAIL_REGEX = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 BUYER_PHRASES = [
     "cần mua", "cần tìm", "cần thuê", "muốn thuê", "muốn mua", "đang tìm", "tìm đơn vị",
     "tìm bên", "tìm người", "ai biết", "ai có", "có ai", "xin giới thiệu", "xin review",
-    "cho xin", "xin báo giá", "báo giá giúp", "giá bao nhiêu", "bao nhiêu tiền",
-    "nhờ tư vấn", "cần tư vấn", "recommend", "looking for", "need a", "anyone know",
+    # not bare "cho xin": "cho xin video nha" asks for a repost, not a purchase
+    "cho xin giá", "cho xin báo giá", "cho xin review", "xin báo giá", "báo giá giúp",
+    "giá bao nhiêu", "bao nhiêu tiền", "nhờ tư vấn", "cần tư vấn",
+    # pre-purchase questions seen in real group posts
+    "cho mình hỏi", "cho em hỏi", "có ổn không", "có ổn k", "nên mua", "nên dùng",
+    "dự định mua", "đang dự định", "có dạy không", "học ở đâu", "khóa học nào",
+    "recommend", "looking for", "need a", "anyone know",
 ]
 SELLER_PHRASES = [
     "nhận làm", "nhận thiết kế", "nhận code", "bên em cung cấp", "bên mình cung cấp",
@@ -89,7 +95,7 @@ def score_lead_intent(text: str) -> ScoredLeadResult:
         reasons.append(f"Có vẻ là người bán: '{seller}'")
 
     score = min(100, max(0, score))
-    level = "HIGH" if score >= 70 else "MEDIUM" if score >= 45 else "LOW"
+    level = "HIGH" if score >= 70 else "MEDIUM" if score >= 55 else "LOW"
     return ScoredLeadResult(phone_number=phone, email=email, intent_score=score,
                             intent_level=level,
                             ai_reason=" · ".join(reasons) or "Không có tín hiệu mua rõ ràng")
