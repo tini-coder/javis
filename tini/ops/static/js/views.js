@@ -672,7 +672,9 @@ async function triggerSocialScan(channelId, btnEl) {
     });
     const result = await res.json();
     if (result.status === "success") {
-      alert(`Quét thành công! Tìm thấy ${result.leads_found} lead mới cho kênh ${channelId.toUpperCase()}`);
+      // 0 new leads needs a why (nothing matched? all already saved?) — the job's diagnostics say.
+      const why = !result.leads_found && result.error ? `\n\n${result.error.split(" | ").join("\n")}` : "";
+      alert(`Quét thành công! Tìm thấy ${result.leads_found} lead mới cho kênh ${channelId.toUpperCase()}${why}`);
       await loadSocialScannerData();
     } else if (result.status === "partial") {
       alert(`Quét một phần: ${result.leads_found} lead đã xác minh. ${result.error || "Một số nguồn không đọc được."}`);

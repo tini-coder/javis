@@ -112,7 +112,7 @@ notion = [
 mcp = [
     "mcp>=1.0,<2.0",
 ]
-# Optional social lead scanner: Facebook uses Crawlee with Playwright.
+# Optional social lead scanner: Playwright (pulled in through crawlee) drives the browser.
 social-scan = [
     "crawlee[playwright]>=0.4",
 ]

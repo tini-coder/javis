@@ -76,6 +76,7 @@ def process_scan_job(
         )
 
         inserted_count = 0
+        duplicates = 0
         current_hour = datetime.now().hour
 
         for r_lead in raw_leads:
@@ -89,6 +90,7 @@ def process_scan_job(
             ).fetchone()[0]
 
             if exists > 0:
+                duplicates += 1
                 continue
 
             # Run intent scoring
@@ -155,7 +157,11 @@ def process_scan_job(
             )
 
         source_errors = getattr(scanner, "last_errors", [])
-        source_diagnostics = getattr(scanner, "last_scan_diagnostics", [])
+        source_diagnostics = list(getattr(scanner, "last_scan_diagnostics", []))
+        if raw_leads:
+            # "0 new" is ambiguous on its own: nothing matched, or all already saved?
+            source_diagnostics.append(f"{len(raw_leads)} matched, {duplicates} already saved, "
+                                      f"{inserted_count} new")
         job_status = "PARTIAL" if source_errors else "COMPLETED"
 
         # Complete job
@@ -163,7 +169,7 @@ def process_scan_job(
             """UPDATE scan_jobs 
                SET status = ?, leads_found_count = ?, error_message = ?, completed_at = datetime('now')
                WHERE id = ?""",
-            (job_status, inserted_count, " | ".join((source_errors + source_diagnostics)[:3]), job_id),
+            (job_status, inserted_count, " | ".join(source_errors + source_diagnostics)[:1000], job_id),
         )
         conn.commit()
         logger.info(f"ScanJob #{job_id} completed successfully. {inserted_count} new leads added.")

@@ -80,7 +80,7 @@ def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any
 
     try:
         from tini.services.scanners.worker import process_scan_job
-        new_count = process_scan_job(conn, job_id, channel_id, limit=10)
+        new_count = process_scan_job(conn, job_id, channel_id, limit=30)
         job = conn.execute(
             "SELECT status, error_message FROM scan_jobs WHERE id = ?", (job_id,)
         ).fetchone()
