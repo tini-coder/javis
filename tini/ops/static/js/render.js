@@ -251,9 +251,26 @@ function applyStreamEvent(pending, ev){
     pending.stream = "";   // a new assistant turn begins after the tool result
   } else if (ev.kind === "done"){
     pending.pending = false; pending.stream = "";
-    if (ev.error) pending.reply = "Error: " + ev.error;
+    if (ev.error){ pending.reply = chatErrorText(ev.error); pending.failed = true; }
     else Object.assign(pending, ev);   // reply, tools, gate, iterations, latency_ms, consolidation
   }
+}
+
+// A provider error string is long JSON; say what happened and what to do.
+function chatErrorText(err){
+  const e = String(err || "");
+  if (/RateLimitError|\b429\b/.test(e))
+    return "Lỗi: model đã hết hạn mức (HTTP 429). Đợi quota reset hoặc đổi model, rồi gửi lại. Chi tiết: " + e.slice(0, 200);
+  return "Lỗi: " + e;
+}
+// A failed turn never reaches chat_log, so the next history poll would replace
+// CHAT with the server's copy and the message would vanish. `unsaved` items are
+// kept across that reload (see loadThreadInto) until a turn succeeds.
+function markUnsaved(userItem, pending){
+  userItem.unsaved = true; pending.unsaved = true;
+}
+function clearUnsaved(){
+  for (let i = CHAT.length - 1; i >= 0; i--) if (CHAT[i].unsaved) CHAT.splice(i, 1);
 }
 
 async function sendChat(fromInput){
@@ -265,7 +282,8 @@ async function sendChat(fromInput){
     return;
   }
   input.value = "";
-  CHAT.push({role:"user", text});
+  const userItem = {role:"user", text};
+  CHAT.push(userItem);
   const pending = {role:"tini", pending:true, stream:"", started: Date.now()};
   CHAT.push(pending);
   syncChatLogs();
@@ -280,6 +298,8 @@ async function sendChat(fromInput){
       pending.reply = error.error === "permission_denied"
         ? "Bạn chưa được cấp quyền sử dụng chat. Vui lòng liên hệ quản trị viên để được cấp quyền chat.use."
         : "Không thể gửi tin nhắn: " + (error.error || `HTTP ${res.status}`);
+      markUnsaved(userItem, pending);
+      clearInterval(ticker);
       syncChatLogs();
       return;
     }
@@ -297,9 +317,18 @@ async function sendChat(fromInput){
         syncChatLogs();
       }
     }
-  } catch(e){ Object.assign(pending, {pending:false, reply:"Error: "+e}); }
+  } catch(e){ Object.assign(pending, {pending:false, failed:true, reply:chatErrorText(e)}); }
   clearInterval(ticker);
-  if (pending.pending) pending.pending = false;   // stream ended without a 'done'
+  if (pending.pending){   // stream ended without a 'done'
+    pending.pending = false; pending.failed = true;
+    pending.reply = pending.reply || pending.stream || "Lỗi: kết nối bị ngắt trước khi có câu trả lời.";
+  }
+  if (pending.failed){
+    markUnsaved(userItem, pending);
+    if (!input.value) input.value = text;   // one keypress to retry
+  } else {
+    clearUnsaved();   // usually the retry of that failure — drop the stale copy
+  }
   syncChatLogs();
   input.focus();
 }

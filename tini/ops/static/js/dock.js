@@ -34,9 +34,12 @@ async function loadThreadInto(id, {mode = "history", setSession = false, guard =
   }
   const fresh = (r.history || []).map(histItem);
   if (snapshot && (snapshot.length !== CHAT.length || snapshot.some((m, i) => CHAT[i] !== m))) return fresh;
-  if (guard && fresh.length === CHAT.length) return fresh;   // unchanged -> skip repaint
+  // A live poll reloads the SAME thread: keep failed turns the server never
+  // saved (markUnsaved in render.js), or they vanish a few seconds after the error.
+  const keep = guard ? CHAT.filter(m => m.unsaved) : [];
+  if (guard && fresh.length + keep.length === CHAT.length) return fresh;   // unchanged -> skip repaint
   if (setSession) SESSION = r.session_id;
-  CHAT.length = 0; fresh.forEach(m => CHAT.push(m)); syncChatLogs();
+  CHAT.length = 0; fresh.concat(keep).forEach(m => CHAT.push(m)); syncChatLogs();
   return fresh;
 }
 async function switchSession(id){
