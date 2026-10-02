@@ -68,6 +68,14 @@ def test_model_failure_still_writes_the_raw_signals():
         assert raw in written["report"]
 
 
+def test_empty_model_text_falls_back_to_raw_signals():
+    """Live bug: a reasoning model spent its whole budget thinking, returned no
+    text, and the empty report overwrote that day's file."""
+    state = run_graph(_graph(synth_fn=lambda s: "  "), {})
+    assert "no text" in state["synth_error"]
+    assert "Raw signals below" in state["report"]
+
+
 def test_quiet_when_every_source_is_empty():
     empty = {"youtube_fn": lambda: {"yt_text": "", "yt_count": 0},
              "hn_fn": lambda: {"hn_text": "", "hn_count": 0},

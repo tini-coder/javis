@@ -24,10 +24,11 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from rich.console import Console
@@ -135,7 +136,8 @@ def _synthesize(tini: Tini, state: dict) -> str:
         own_text=state.get("own_text", ""), yt_text=state.get("yt_text", ""),
         hn_text=state.get("hn_text", ""), gh_text=state.get("gh_text", ""))
     resp = tini.client.messages.create(
-        model=tini.settings.model, max_tokens=3000,
+        # Room for a reasoning model's thinking AND the report (~1.5k tokens).
+        model=tini.settings.model, max_tokens=16000,
         messages=[{"role": "user", "content": prompt}])
     return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
 
@@ -150,6 +152,51 @@ def draft_report(home: Path, state: dict, day: date | None = None) -> str:
         return "refused: report path escaped .tini/radar"
     dest.write_text(state.get("report", "") + "\n", encoding="utf-8")
     return str(dest)
+
+
+def list_reports(home: Path, limit: int = 30) -> list[dict]:
+    """Saved reports, newest first — what the dashboard's Signals page lists."""
+    folder = home / "radar"
+    if not folder.is_dir():
+        return []
+    files = sorted(folder.glob("????-??-??.md"), reverse=True)[:limit]
+    return [{"date": f.stem, "content": f.read_text(encoding="utf-8")} for f in files]
+
+
+# One background run at a time, shared by every dashboard tab. A radar takes a
+# minute or more, far longer than an HTTP request should hang open.
+_bg_lock = threading.Lock()
+_bg: dict = {"running": False, "error": "", "started_at": ""}
+
+
+def background_status() -> dict:
+    with _bg_lock:
+        return dict(_bg)
+
+
+def start_background(tini: Tini) -> bool:
+    """Start a run on a daemon thread with the caller's Tini (the dashboard's
+    agent — so no second MCP/tool startup). False if one is already running."""
+    with _bg_lock:
+        if _bg["running"]:
+            return False
+        _bg.update(running=True, error="", started_at=datetime.now().isoformat(timespec="seconds"))
+
+    def work() -> None:
+        error = ""
+        try:
+            state = run_radar(tini)
+            if not state.get("draft_path"):
+                error = "no report: every source came back empty"
+            elif state.get("synth_error"):
+                error = f"model failed, raw signals saved ({state['synth_error'][:120]})"
+        except Exception as exc:  # noqa: BLE001 — surface on the page, never kill the server
+            error = f"{type(exc).__name__}: {exc}"
+        with _bg_lock:
+            _bg.update(running=False, error=error)
+
+    threading.Thread(target=work, daemon=True, name="radar").start()
+    return True
 
 
 def run_radar(tini: Tini | None = None, observer=None) -> dict:

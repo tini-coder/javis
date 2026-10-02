@@ -13,7 +13,7 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 "crm/overview":"CRM — Overview",
                 "crm/scan":"CRM — Scan Social Leads",
                 "crm/leads":"CRM — Quản lý tệp Lead",
-                "crm/signals":"CRM — Signal Intelligence",
+                "crm/signals":"CRM — Content Radar",
                 "crm/workflows":"CRM — Workflows",
                 "crm/workflows/new":"CRM — New workflow",
                 "crm/knowledge":"Memory — Knowledge sources",
@@ -71,8 +71,8 @@ function render(){
     // Role forms contain several controls and must survive the 5s data poll.
   } else if ((view === "memory" || view === "settings" || view === "database" || view === "compare" || view === "models" || view === "connections" || view === "tools" || view === "crm") && editing && !subChanged){
     // don't wipe an in-progress edit on the 5s refresh — but DO switch sub-tabs
-  } else if (view === "crm" && effSub === "signals" && !subChanged && document.querySelector(".signal-page")){
-    // Preserve the research form and filters while the dashboard refreshes data.
+  } else if (view === "crm" && effSub === "signals" && !subChanged && document.getElementById("radar-container")){
+    // Preserve the open report and run status while the dashboard refreshes data.
   } else if (view === "crm" && effSub === "leads" && !subChanged && document.getElementById("crm-leads-container")){
     // Preserve open lead filters and menus while the dashboard refreshes data.
   } else if (view === "crm" && effSub === "knowledge" && !subChanged && typeof knowledgeViewMode !== "undefined" && knowledgeViewMode === "vault"){

@@ -1230,6 +1230,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         get_permissions = {
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
+            "/api/radar": "settings.read",
             "/api/jev-arena/suites": "settings.read", "/api/jev-arena/history": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
             "/api/roles": "admin.roles", "/api/users": "admin.roles",
@@ -1359,6 +1360,10 @@ class Handler(BaseHTTPRequestHandler):
             stats = social_leads.get_crm_lead_stats(conn)
             conn.close()
             self._send_json(stats)
+        elif self.path == "/api/radar":
+            from tini.ops import radar
+            self._send_json({**radar.background_status(),
+                             "reports": radar.list_reports(load_settings().home)})
         elif self.path == "/api/signal-intelligence/overview" or self.path.startswith("/api/signal-intelligence/overview?"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1578,6 +1583,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         required = {
             "/api/chat": "chat.use", "/api/chat/stream": "chat.use", "/api/voice": "chat.use",
+            "/api/radar/run": "settings.write",
             "/api/session": "chat.use", "/api/memory": "memory.write", "/api/query": "settings.read",
             "/api/settings": "settings.write", "/api/connections": "settings.write",
             "/api/connections/test": "settings.write", "/api/providers": "settings.write",
@@ -1629,6 +1635,14 @@ class Handler(BaseHTTPRequestHandler):
                     pass
             conn.close()
             self._send_json({"ok": True, "id": fid})
+            return
+        if self.path == "/api/radar/run":
+            from tini.ops import radar
+            self.rfile.read(length)
+            with agent_lock:
+                agent = get_agent()
+            started = radar.start_background(agent)   # runs on its own thread
+            self._send_json({"ok": True, "started": started, **radar.background_status()})
             return
         if self.path == "/api/signal-intelligence/runs":
             try:

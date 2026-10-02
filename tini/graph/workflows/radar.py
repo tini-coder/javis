@@ -70,8 +70,12 @@ The 5 strongest videos from the data above: title - channel - views - link.
 
 Rules: a topic is strong when it appears in two or more sources. Prefer a hands-on
 build with a measured result over a news recap. Every claim needs a link from
-the data above; never invent a link or a number. No emojis. If a source says
-"unavailable", mention it in one line at the end."""
+the data above, written as a bare URL (no brackets around it); never invent a
+link or a number. No emojis. If a source says
+"unavailable", mention it in one line at the end.
+
+LANGUAGE: write the whole report - title, headings, labels and every sentence -
+in {language}. Keep video titles, repo names and links as they are."""
 
 
 # --- pure ranking: what goes into the prompt -------------------------------
@@ -112,7 +116,12 @@ def fallback_report(state: dict, reason: str, today: str) -> str:
 
 def _synthesize_or_fallback(synth_fn: Callable[[dict], str], state: dict) -> dict:
     try:
-        return {"report": synth_fn(state)}
+        report = synth_fn(state)
+        if not (report or "").strip():
+            # Reasoning models can spend the whole token budget thinking and
+            # return no text; an empty file would overwrite the day's report.
+            raise RuntimeError("model returned no text")
+        return {"report": report}
     except Exception as exc:  # noqa: BLE001 — degrade to raw signals, never to nothing
         reason = f"{type(exc).__name__}: {str(exc)[:160]}"
         return {"report": fallback_report(state, reason, date.today().isoformat()),
