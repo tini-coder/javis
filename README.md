@@ -379,6 +379,7 @@ The `tini` command is installed with the package; the `make` targets are equival
 | `tini voice` | talk to it — hands-free "tini tini" (or push-to-talk) |
 | `tini telegram` | message it from your phone (standalone) |
 | `tini brief` | morning briefing from Calendar + Mail + memory |
+| `tini radar` | daily video ideas for a YouTube creator (YouTube + HN + GitHub + your channel) → `.tini/radar/YYYY-MM-DD.md`; set `TINI_RADAR_CHANNEL`, `TINI_RADAR_TOPICS`, `TINI_RADAR_LANGUAGE` in `.env` |
 | `make trace` | deep trace waterfalls (Phoenix) at localhost:6006 |
 | `make eval` | deterministic evals (0/1, no judge) |
 | `make eval-judge` | LLM-as-judge evals (scored %) |

@@ -12,6 +12,8 @@
   tini brief                 morning briefing (calendar + mail + memory) — as a LOOP
   tini gather                same job as a GRAPH: github, web, calendar and
                              memory fetched together, then one digest
+  tini radar                 content ideas for a YouTube creator: youtube,
+                             hacker news, github, your channel -> .tini/radar/*.md
   tini skill install <url>   install a community skill
 """
 
@@ -79,6 +81,10 @@ def main() -> None:
         from tini.ops.gather import main as gather_main
 
         gather_main()
+    elif args[0] == "radar":
+        from tini.ops.radar import main as radar_main
+
+        radar_main()
     elif args[0] == "skill" and len(args) >= 3 and args[1] == "install":
         from tini.memory.procedural.installer import install
 
