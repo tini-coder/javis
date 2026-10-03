@@ -1109,7 +1109,10 @@ async function loadCrmLeadsData() {
     const container = document.getElementById("crm-leads-container");
     if (container) container.innerHTML = renderCrmLeadsHTML();
     
-    // Do not wipe crm-overview-container here, as it contains the live Vault Graph
+    // Do not wipe crm-overview-container here, as it contains the live Vault Graph;
+    // repaint only the lead-trend card, which is drawn before the leads arrive.
+    const trend = document.getElementById("crm-lead-trend");
+    if (trend) trend.innerHTML = crmLeadTrendHTML();
   } catch(e) {
     console.error("Failed to load CRM leads data:", e);
   }
@@ -2476,15 +2479,15 @@ function upcomingDayLabel(iso){
   return diff <= 0 ? "Today" : diff === 1 ? "Tomorrow" : `In ${diff} days`;
 }
 function crmUpcomingRowsHTML(){
-  if (!crmUpcoming) return `<div style="font-size:13px;color:#8b8a91">Loading...</div>`;
-  if (!crmUpcoming.length) return `<div style="font-size:13px;color:#8b8a91">Nothing scheduled. Calendar events, workflow follow-ups and drafted messages show up here.</div>`;
+  if (!crmUpcoming) return `<div class="ov-empty">Đang tải...</div>`;
+  if (!crmUpcoming.length) return `<div class="ov-empty">Chưa có gì. Lịch, workflow sắp chạy và tin nhắn nháp sẽ hiện ở đây.</div>`;
   return crmUpcoming.map(item => {
     const [tag, bg, fg] = UPCOMING_TAGS[item.kind] || [item.kind, "#eef0fb", "#5e6ad2"];
-    const go = item.kind === "workflow" || item.kind === "draft" ? `location.hash='#crm/workflows'` : "";
-    return `<div style="display:flex; gap:16px; padding:8px 0; ${go ? "cursor:pointer;" : ""} align-items:flex-start;" ${go ? `onclick="${go}"` : ""} title="${esc(item.detail || "")}">
-      <div style="width: 75px; font-size:13px; font-weight:600; color:#8b8a91; flex-shrink:0; margin-top:1px;">${upcomingDayLabel(item.when)}</div>
-      <div style="flex:1; font-size:14.5px; color:#111827; line-height:1.5; font-weight:500;">${esc(item.title)}
-        <span style="display:inline-block; font-size:9.5px; font-weight:700; letter-spacing:0.04em; padding:2px 6px; border-radius:4px; margin-left:6px; vertical-align:middle; background:${bg}; color:${fg}; text-transform:uppercase;">${tag}</span></div>
+    const go = item.kind === "workflow" || item.kind === "draft" ? ` onclick="location.hash='#crm/workflows'"` : "";
+    return `<div class="ov-item${go ? " link" : ""}"${go} title="${esc(item.detail || "")}">
+      <span class="ov-when">${upcomingDayLabel(item.when)}</span>
+      <span class="ov-main"><span class="ov-text">${esc(item.title)}</span>
+        <span class="ov-tag" style="background:${bg};color:${fg}">${tag}</span></span>
     </div>`;
   }).join("");
 }
@@ -2495,7 +2498,7 @@ async function loadCrmUpcoming(){
   catch(e){ crmUpcoming = []; }
   const list = document.getElementById("crm-upcoming"), count = document.getElementById("crm-upcoming-count");
   if (list) list.innerHTML = crmUpcomingRowsHTML();
-  if (count) count.textContent = `${crmUpcoming.length} tasks`;
+  if (count) count.textContent = String(crmUpcoming.length);
 }
 
 // "Overdue Actions": late Linear tasks + emails you have not answered, from
@@ -2504,35 +2507,28 @@ let crmOverdue = null;
 let crmOverdueAt = 0;
 function crmOverdueHTML(){
   loadCrmOverdue();
-  if (!crmOverdue) return `<div style="font-size:13px;color:#8b8a91">Đang kiểm tra Linear và Gmail...</div>`;
+  if (!crmOverdue) return `<div class="ov-empty">Đang kiểm tra Linear và Gmail...</div>`;
   const items = crmOverdue.items || [];
   const counts = {linear: items.filter(i => i.kind === "linear").length, email: items.filter(i => i.kind === "email").length};
   const missing = Object.values(crmOverdue.sources || {}).filter(s => !s.ok).map(s => s.error);
   const rows = items.slice(0, 6).map(i => `
-    <a href="${esc(i.url)}" target="_blank" rel="noopener" style="display:flex;gap:12px;text-decoration:none;">
-      <div style="color:${i.kind === "linear" ? "#5e6ad2" : "#ed8936"};margin-top:2px;font-size:10px;font-weight:800;font-family:monospace;width:34px;flex-shrink:0;">${i.kind === "linear" ? "LIN" : "MAIL"}</div>
-      <div style="flex:1;min-width:0;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
-          <div style="font-size:14px;color:#111827;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(i.title)}</div>
-          <div style="font-size:11px;color:#e53e3e;font-weight:700;flex-shrink:0;">${i.days}d</div>
-        </div>
-        <div style="font-size:12.5px;color:#4a5568;line-height:1.5;">${esc(i.who)} · ${esc(i.detail)}</div>
-      </div>
+    <a class="ov-item link" href="${esc(i.url)}" target="_blank" rel="noopener">
+      <span class="ov-when late">${i.days}d trễ</span>
+      <span class="ov-main"><span class="ov-text">${esc(i.title)}</span>
+        <span class="ov-tag" style="background:${i.kind === "linear" ? "#eef0fb;color:#5e6ad2" : "#fdf1e6;color:#c05621"}">${i.kind === "linear" ? "linear" : "email"}</span>
+        <span class="ov-meta">${esc(i.who)} · ${esc(i.detail)}</span></span>
     </a>`).join("");
   return `
-    <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:20px;">
-      <div style="font-size:42px;line-height:0.8;font-weight:800;color:${items.length ? "#e53e3e" : "#9ca3af"};letter-spacing:-0.04em;">${items.length}</div>
-      <div style="font-size:10px;line-height:1.2;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;padding-top:4px;">Overdue<br>Actions</div>
+    <div class="ov-list">
+      ${rows || `<div class="ov-empty">Không có việc nào trễ hạn.</div>`}
+      ${items.length > 6 ? `<div class="ov-empty">+${items.length - 6} việc khác</div>` : ""}
     </div>
-    <div style="display:flex;flex-direction:column;gap:16px;margin-bottom:16px;">
-      ${rows || `<div style="font-size:13px;color:#8b8a91">Không có việc nào trễ hạn.</div>`}
-      ${items.length > 6 ? `<div style="font-size:12px;color:#8b8a91">+${items.length - 6} việc khác</div>` : ""}
+    <div class="ov-foot">
+      <span class="ov-badge ${items.length ? "alert" : ""}">${items.length}</span>
+      <span>${counts.linear} linear · ${counts.email} email</span>
+      <a href="#" onclick="event.preventDefault();loadCrmOverdue(true)">làm mới ${esc(crmOverdue.checked_at || "")}</a>
     </div>
-    <div style="display:flex;gap:12px;font-size:10px;font-weight:700;color:#a0aec0;letter-spacing:0.08em;font-family:monospace;">
-      <span>${counts.linear} LINEAR</span><span>${counts.email} EMAIL</span>
-      <a href="#" onclick="event.preventDefault();loadCrmOverdue(true)" style="margin-left:auto;color:#a0aec0;">làm mới · ${esc(crmOverdue.checked_at || "")}</a>
-    </div>
-    ${missing.length ? `<div style="font-size:11.5px;color:#a0aec0;margin-top:8px;">${missing.map(esc).join(" · ")} — <a href="#connections" style="color:#5e6ad2;">Connections</a></div>` : ""}`;
+    ${missing.length ? `<div class="ov-missing">${missing.map(esc).join(" · ")} · <a href="#connections">Connections</a></div>` : ""}`;
 }
 async function loadCrmOverdue(refresh = false){
   if (!refresh && Date.now() - crmOverdueAt < 60000) return;   // re-renders are frequent
@@ -2541,6 +2537,46 @@ async function loadCrmOverdue(refresh = false){
   catch (e) { crmOverdue = {items: [], sources: {x: {ok: false, error: "Không tải được"}}}; }
   const box = document.getElementById("crm-overdue");
   if (box) box.innerHTML = crmOverdueHTML();
+}
+
+function crmLeadTrend() {   // leads per month, last 6 months, from crmLeadsList
+  const months = [];
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const now = new Date();
+
+  for (let i = 5; i >= 0; i -= 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    months.push({ key, label: monthNames[d.getMonth()], count: 0 });
+  }
+
+  for (const lead of crmLeadsList) {
+    const raw = lead.scanned_at || lead.posted_at || lead.created_at || "";
+    const stamp = raw && raw.includes("T") ? raw : raw.replace(" ", "T");
+    const date = new Date(stamp);
+    if (!Number.isFinite(date.getTime())) continue;
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    const month = months.find(item => item.key === key);
+    if (month) month.count += 1;
+  }
+
+  return months;
+}
+
+function crmLeadTrendHTML() {
+  const months = crmLeadTrend();
+  const max = Math.max(1, ...months.map(m => m.count));
+  return `<div class="ov-card-head">
+      <span class="ov-title">Lead 6 tháng</span>
+      <span class="ov-sub">${months.at(-1).count} tháng này · ${months.at(-2).count} tháng trước</span>
+    </div>
+    <div class="ov-bars">${months.map(m => `
+      <div class="ov-bar" title="${m.label}: ${m.count} lead">
+        <span class="ov-bar-n">${m.count}</span>
+        <span class="ov-bar-fill" style="height:${Math.round(m.count / max * 100)}%"></span>
+        <span class="ov-bar-label">${m.label}</span>
+      </div>`).join("")}
+    </div>`;
 }
 
 function renderCrmOverviewHTML() {
@@ -2553,60 +2589,18 @@ function renderCrmOverviewHTML() {
   const totalContacts = Math.max(contacted + responded, 0);
 
   const next14DaysHTML = `
-    <section style="background:transparent;border:none;padding:12px 0 24px;display:flex; flex-direction:column;">
-      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
-        <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Next 14 days</div>
-        <div id="crm-upcoming-count" style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:99px; background:#eef0fb; color:#5e6ad2;">${crmUpcoming ? crmUpcoming.length : "..."} tasks</div>
+    <section class="ov-card">
+      <div class="ov-card-head">
+        <span class="ov-title">14 ngày tới</span>
+        <span id="crm-upcoming-count" class="ov-badge">${crmUpcoming ? crmUpcoming.length : "..."}</span>
       </div>
-      <div id="crm-upcoming" style="display:flex;flex-direction:column;gap:8px; overflow-y:auto; flex:1;">${crmUpcomingRowsHTML()}</div>
+      <div id="crm-upcoming" class="ov-list">${crmUpcomingRowsHTML()}</div>
     </section>
   `;
   loadCrmUpcoming();
 
-  const trendValues = (() => {
-    const months = [];
-    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const now = new Date();
+  const trendValues = crmLeadTrend();
 
-    for (let i = 5; i >= 0; i -= 1) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      months.push({ key, label: monthNames[d.getMonth()], count: 0 });
-    }
-
-    for (const lead of crmLeadsList) {
-      const raw = lead.scanned_at || lead.posted_at || lead.created_at || "";
-      const stamp = raw && raw.includes("T") ? raw : raw.replace(" ", "T");
-      const date = new Date(stamp);
-      if (!Number.isFinite(date.getTime())) continue;
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-      const month = months.find(item => item.key === key);
-      if (month) month.count += 1;
-    }
-
-    return months;
-  })();
-
-  const revenueSeries = trendValues.map((item, index) => Math.max(30 + (item.count * 55) + (index * 18), 14));
-  const dealsSeries = trendValues.map((item, index) => Math.max(18 + (item.count * 38) + (index * 12), 10));
-  const maxChartValue = Math.max(...revenueSeries, ...dealsSeries, 100);
-
-  const makeLinePath = (values, offset = 0) => {
-    const width = 420;
-    const height = 150;
-    const left = 14;
-    const top = 18;
-    const step = (width - left * 2) / (values.length - 1 || 1);
-
-    return values.map((value, index) => {
-      const x = left + (index * step);
-      const y = top + height - ((value / maxChartValue) * height) + offset;
-      return `${index === 0 ? "M" : "L"}${x},${y}`;
-    }).join(" ");
-  };
-
-  const revenueLine = makeLinePath(revenueSeries, 0);
-  const dealsLine = makeLinePath(dealsSeries, 6);
 
   const previousTotal = trendValues.length > 1 ? trendValues[trendValues.length - 2].count : total;
   const totalDelta = previousTotal > 0 ? ((total - previousTotal) / previousTotal) * 100 : (total > 0 ? 100 : 0);
@@ -2680,7 +2674,7 @@ function renderCrmOverviewHTML() {
   const pipelineTotal = funnelStages.reduce((sum, stage) => sum + stage.value, 0);
 
   return `
-    <div style="display:grid;grid-template-columns:5fr 14fr 5fr;gap:24px; padding:4px 0 0;">
+    <div style="display:grid;grid-template-columns:minmax(220px,5fr) minmax(0,13fr) minmax(280px,6fr);gap:24px; padding:4px 0 0;">
       <div style="grid-column: 1; display:flex; flex-direction:column;">
         <div style="margin: 12px 0 24px;"> 
           <div style="font-size:12px;color:#6b7280;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Welcome back  <span style="font-size:16px;font-weight:700;color:#111827;margin-top:2px;">Kane!👋</span></div>
@@ -2745,52 +2739,18 @@ function renderCrmOverviewHTML() {
         ${typeof renderVaultViewHTML === 'function' ? renderVaultViewHTML() : '<div class="card empty">Vault Graph not loaded</div>'}
       </div>
 
-      <div style="grid-column: 3; display:flex; flex-direction:column; gap:20px; padding: 24px;">
-        <!-- NEEDS PAV -->
-        <section style="background:transparent;border:none;display:flex; flex-direction:column; margin-bottom:12px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-            <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;display:flex;align-items:center;gap:6px;">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-              NEEDS KANE
-            </div>
-            <div style="font-size:10px;color:#9ca3af;font-weight:600;letter-spacing:0.05em;text-transform:lowercase;font-family:monospace;">
-              linear · email
-            </div>
+      <div class="ov-col">
+        <section class="ov-card">
+          <div class="ov-card-head">
+            <span class="ov-title">Cần xử lý</span>
+            <span class="ov-sub">việc trễ hạn · linear · email</span>
           </div>
           <div id="crm-overdue">${crmOverdueHTML()}</div>
         </section>
 
         ${next14DaysHTML}
 
-        <section style="background:transparent;border:none;padding:12px 0;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-            <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Sales Overview</div>
-            <div style="display:flex;align-items:center;gap:14px;font-size:12px;color:#6b7280;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#6366f1;"></span>
-                <span>Revenue</span>
-              </div>
-            </div>
-          </div>
-          <div style="height:170px;position:relative;border-radius:10px;background:linear-gradient(180deg, rgba(99,102,241,0.04), rgba(255,255,255,0) 38%);padding:8px 8px 0;">
-            <svg viewBox="0 0 440 170" width="100%" height="170" aria-label="Revenue and deals chart" xmlns="http://www.w3.org/2000/svg">
-              <path d="${revenueLine}" fill="none" stroke="#5b63d9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr;gap:14px;margin-top:18px;">
-            <div>
-              <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Total Revenue</div>
-              <div style="display:flex;align-items:baseline;gap:8px;">
-                <span style="font-size:17px;font-weight:700;color:#111827;">$78,500</span>
-                <span style="font-size:11px;color:#1f7a4d;font-weight:600;">↑ 20.4%</span>
-              </div>
-            </div>
-          </div>
-        </section>
-              </div>
-            </div>
-          </div>
-        </section>
+        <section class="ov-card" id="crm-lead-trend">${crmLeadTrendHTML()}</section>
       </div>
     </div>
   `;
