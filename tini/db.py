@@ -320,6 +320,33 @@ CREATE TABLE IF NOT EXISTS crm_message_drafts (
     created_at TEXT DEFAULT (datetime('now'))
 );
 
+-- Background agents (tini/subagents/background.py, spec 031): sub-agents that run
+-- on a schedule and post warnings/urgent findings into chat.
+CREATE TABLE IF NOT EXISTS background_agents (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    tools TEXT NOT NULL DEFAULT '[]',
+    schedule TEXT NOT NULL DEFAULT 'manual',    -- manual | interval | daily
+    every_minutes INTEGER DEFAULT 60,
+    daily_at TEXT DEFAULT '08:00',               -- HH:MM, machine local time
+    notify_level TEXT NOT NULL DEFAULT 'warning',
+    enabled INTEGER NOT NULL DEFAULT 0,
+    running INTEGER NOT NULL DEFAULT 0,
+    next_run_at TEXT,                            -- local ISO time
+    last_run_at TEXT
+);
+CREATE TABLE IF NOT EXISTS background_agent_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    status TEXT NOT NULL,                        -- running | completed | failed
+    agent_level TEXT, jev_level TEXT, level TEXT,
+    title TEXT, result TEXT,
+    notified INTEGER DEFAULT 0, note TEXT DEFAULT '',
+    started_at TEXT, finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_bg_runs_agent ON background_agent_runs(agent_id, id);
+
 -- Social Lead Scanner: Background Scan Jobs
 CREATE TABLE IF NOT EXISTS scan_jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

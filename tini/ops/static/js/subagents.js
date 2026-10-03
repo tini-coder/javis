@@ -103,6 +103,8 @@ let subagentPollTimer = null;
 function subagentsView(d){
   const s = d.subagents || {enabled:false, runs:[], orchestrations:[], specialists:[], max_workers:0, max_depth:0};
   let h = subagentViewError(d);
+  // Scheduled background agents (js/agents.js, spec 031) sit above the on-demand ones.
+  h += `<div id="bg-agents">${typeof bgAgentsHTML === "function" ? bgAgentsHTML() : ""}</div>`;
   
   // Auto-poll if any run is active
   const hasActive = s.runs && s.runs.some(r => ["queued", "running"].includes(r.status));

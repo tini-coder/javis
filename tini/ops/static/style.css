@@ -2296,3 +2296,18 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .vault-graph-container.no-anim .vault-edge-flow{display:none}
 .social-tag-empty{font-size:12px;color:var(--ink3);cursor:pointer;padding:4px 0}
 .social-tag-empty:hover{color:var(--accent)}
+
+/* Background agents panel (js/agents.js) */
+.bg-agents{margin-bottom:22px}
+.bg-agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.bg-agent{display:flex;flex-direction:column;gap:8px}
+.bg-agent.off{opacity:.7}
+.bg-agent-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bg-agent-goal{line-height:1.45}
+.bg-agent-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--ink2)}
+.bg-agent-actions{display:flex;gap:8px;margin-top:2px}
+.bg-run{border:1px solid var(--line);border-radius:8px;padding:7px 10px;margin-bottom:6px;background:var(--panel)}
+.bg-run summary{cursor:pointer;font-size:12.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bg-run pre{white-space:pre-wrap;font-size:12px;margin-top:8px;max-height:260px;overflow:auto}
+.bg-editor{max-width:640px;width:100%}
+.bg-editor-actions{display:flex;justify-content:space-between;align-items:center;margin-top:12px}

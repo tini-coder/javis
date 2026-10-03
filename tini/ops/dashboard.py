@@ -1231,6 +1231,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
             "/api/radar": "settings.read", "/api/workflows": "settings.read",
             "/api/crm/upcoming": "settings.read", "/api/crm/overdue": "settings.read",
+            "/api/agents": "settings.read",
             "/api/jev-arena/suites": "settings.read", "/api/jev-arena/history": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
             "/api/roles": "admin.roles", "/api/users": "admin.roles",
@@ -1371,6 +1372,18 @@ class Handler(BaseHTTPRequestHandler):
             from tini.services.scanners import login
             channel = parse_qs(urlparse(self.path).query).get("channel_id", [""])[0]
             self._send_json(login.status(channel))
+        elif self.path == "/api/agents" or self.path.startswith("/api/agents/runs"):
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.subagents import background
+            conn, _ = self._db_user()
+            if self.path == "/api/agents":
+                self._send_json({"agents": background.list_agents(conn), "runs": background.list_runs(conn),
+                                 "tools": background.allowed_tools(sorted(getattr(get_agent().tools, "_tools", {})))})
+            else:
+                aid = parse_qs(urlparse(self.path).query).get("agent_id", [""])[0]
+                self._send_json({"runs": background.list_runs(conn, aid)})
+            conn.close()
         elif self.path.startswith("/api/crm/overdue"):
             from tini.ops.overdue import overdue
             agent = get_agent()
@@ -1624,6 +1637,8 @@ class Handler(BaseHTTPRequestHandler):
         required = {
             "/api/chat": "chat.use", "/api/chat/stream": "chat.use", "/api/voice": "chat.use",
             "/api/radar/run": "settings.write",
+            "/api/agents/save": "settings.write", "/api/agents/delete": "settings.write",
+            "/api/agents/run": "settings.write",
             "/api/workflows/save": "settings.write", "/api/workflows/delete": "settings.write",
             "/api/workflows/apply": "settings.write", "/api/workflows/stop": "settings.write",
             "/api/workflows/draft": "settings.write",
@@ -1679,6 +1694,28 @@ class Handler(BaseHTTPRequestHandler):
                     pass
             conn.close()
             self._send_json({"ok": True, "id": fid})
+            return
+        if self.path in ("/api/agents/save", "/api/agents/delete", "/api/agents/run"):
+            from tini.subagents import background
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                conn, _ = self._db_user()
+                try:
+                    if self.path == "/api/agents/save":
+                        out = {"ok": True, "agent": background.save_agent(conn, payload)}
+                    elif self.path == "/api/agents/delete":
+                        background.delete_agent(conn, str(payload["id"]))
+                        out = {"ok": True}
+                    else:
+                        if not background.get_agent(conn, str(payload["id"])):
+                            raise ValueError("agent not found")
+                        background.run_now(load_settings().home, str(payload["id"]), *_background_hooks())
+                        out = {"ok": True, "started": True}
+                finally:
+                    conn.close()
+                self._send_json(out)
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
             return
         if self.path.startswith("/api/workflows/"):
             from tini.services import workflows
@@ -2301,6 +2338,63 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+_bg_manager = None
+
+
+def _background_hooks():
+    """(runner, deliver, judge) for background agents, bound to the live agent.
+
+    runner: one child loop through the existing sub-agent runner (make_tools), with
+            the agent's allowed tools and a timeout — the same path spawn_subagent uses.
+    deliver: a chat_log row in the active chat thread + a dashboard alert (toast/badge).
+    judge: JEV level check when JEV is enabled (it can only lower the level)."""
+    from tini.ops import alerts
+    from tini.subagents import background
+    from tini.subagents.models import SubAgentSpec
+
+    def runner(cfg: dict) -> str:
+        global _bg_manager
+        agent = get_agent()
+        manager = getattr(agent.tools, "subagent_manager", None) or _bg_manager
+        if manager is None:
+            from tini.subagents.tools import make_tools
+            _, _bg_manager = make_tools(agent.settings, agent.tools, agent.client)
+            manager = _bg_manager
+        run = manager.spawn(SubAgentSpec(
+            task=cfg["goal"] + background.RESULT_CONTRACT, label=f"bg:{cfg['id']}",
+            system=f"You are '{cfg['name']}', a background agent of Tini. You run unattended on a "
+                   "schedule: gather facts with your tools, never act on the user's behalf.",
+            tool_names=tuple(background.allowed_tools(cfg.get("tools") or [])),
+            timeout_seconds=180, inherit_tools=False))
+        done = manager.wait(run.run_id) or {}
+        if done.get("status") != "completed":
+            raise RuntimeError(done.get("error") or f"sub-agent {done.get('status', 'failed')}")
+        return done.get("result") or ""
+
+    def deliver(cfg: dict, run: dict) -> None:
+        from tini.db import connect
+        session_id = get_agent().session.session_id
+        text = f"**{cfg['name']}** · {run['level'].upper()}\n\n**{run['title']}**\n\n{run['result']}"
+        conn = connect(load_settings().home)
+        try:
+            conn.execute("INSERT INTO chat_log (role, content, session_id, source) VALUES ('assistant', ?, ?, ?)",
+                         (text, session_id, f"agent:{cfg['id']}"))
+            conn.commit()
+        finally:
+            conn.close()
+        alerts.handle_webhook_event({
+            "source": cfg["name"], "type": f"agent.{run['level']}", "entity_id": cfg["id"],
+            "priority": {"urgent": "urgent", "warning": "high"}.get(run["level"], "normal"),
+            "message": run["title"]})
+
+    def judge(text: str):
+        if not getattr(get_agent().settings, "jev_enabled", False):
+            return None, None
+        return background.jev_level(text)
+
+    return runner, deliver, judge
+
+
 def main() -> None:
     # Port precedence: TINI_DASHBOARD_PORT, then the conventional PORT (used by
     # deploy platforms and IDE preview panes), then 9000. If it's taken, walk on.
@@ -2333,6 +2427,8 @@ def main() -> None:
         supervisor.reconcile()
         from tini.services.workflows import start_ticker
         start_ticker(load_settings().home)   # resumes workflow Delay nodes when due
+        from tini.subagents import background
+        background.start_ticker(load_settings().home, *_background_hooks())   # spec 031
         print(f"Tini dashboard → http://localhost:{port}  (Ctrl-C to stop)")
         try:
             server.serve_forever()
