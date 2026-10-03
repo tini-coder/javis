@@ -1261,21 +1261,16 @@ function renderVaultViewHTML() {
 
   return `
     <div class="vault-shell" style="border: none; background: transparent; overflow: visible;">
-      <!-- Settings stays over the graph's top-right corner; the folder filter
-           sits in its own row under the graph instead of covering it. -->
-      <div style="position: absolute; right: 16px; top: 16px; z-index: 10;">
-        <div>
-          <button type="button" onclick="openLocalVaultFolder()" style="background:transparent; border:none; cursor:pointer; padding: 4px; display: flex; align-items: center; justify-content: center; border-radius: 6px; transition: background 0.2s; color: #6b7280;" title="Settings">
+      <div id="vault-graph-svg-container" class="vault-graph-container"></div>
+      <!-- Folder filter and the folder-picker (settings) share one row under the graph. -->
+      <div class="vault-folder-filters">${folderBtnsHtml}
+        <button type="button" onclick="openLocalVaultFolder()" title="Change vault folder" aria-label="Change vault folder" style="background:transparent; border:none; cursor:pointer; padding: 4px; display: flex; align-items: center; justify-content: center; border-radius: 6px; transition: background 0.2s; color: #6b7280;" title="Settings">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
           </button>
-        </div>
       </div>
-
-      <div id="vault-graph-svg-container" class="vault-graph-container"></div>
-      <div class="vault-folder-filters">${folderBtnsHtml}</div>
       <div id="vault-inspector-drawer" class="vault-inspector-drawer" style="display:none"></div>
     </div>
   `;
