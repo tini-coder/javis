@@ -7,7 +7,17 @@ from __future__ import annotations
 import sqlite3
 
 from tini.config import Settings
-from tini.tools import calendar, gmail, leads, memory_admin, messages, notes, search, user_management
+from tini.tools import (
+    calendar,
+    gmail,
+    leads,
+    marketing,
+    memory_admin,
+    messages,
+    notes,
+    search,
+    user_management,
+)
 from tini.tools.registry import ToolRegistry
 
 
@@ -18,6 +28,7 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None, cl
         registry.register(tool)
     for tool in leads.make_tools(conn):
         registry.register(tool)
+    registry.register(marketing.make_tool())
     registry.register(
         calendar.make_tool(
             conn,
