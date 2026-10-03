@@ -1,35 +1,45 @@
-"""Bounded LinkedIn public-source scanner with no synthetic fallback results."""
+"""LinkedIn scanner: keyword search over POSTS through a logged-in browser profile.
+
+Two ways in:
+  - keywords (the default): open LinkedIn's content search for each keyword in the
+    scanner's own browser profile (.tini/linkedin-profile, `tini connect linkedin`
+    or the dashboard's login window) and read the posts while they are on screen,
+    the same way the Facebook scanner works. Posts, not profiles: a post is where
+    someone says what they need.
+  - source URLs: public post pages, read from their metadata (no login).
+
+LinkedIn actively detects automation. A scan reads at most `limit` posts, at most
+three keywords, with human-paced pauses, and stops at any checkpoint/CAPTCHA
+instead of pushing through. Use a secondary account.
+"""
 
 from __future__ import annotations
 
-import json
+import asyncio
+import random
 import re
-import subprocess
 import urllib.request
 from collections.abc import Callable
 from datetime import datetime
 from html.parser import HTMLParser
-from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
-from tini.services.scanners.base import BaseSocialScanner, RawLead
+from tini.services.scanners.base import BaseSocialScanner, LoginRequired, RawLead
 
-_CONNECTOR_OFFLINE_MARKERS = (
-    "linkedin-scraper appears offline",
-    "econnrefused",
-    "failed to connect",
-)
-_CONNECTOR_SETUP_HINT = (
-    "LinkedIn connector đang offline: không thể kết nối tới MCP endpoint đã cấu hình. "
-    "Hãy khởi động service linkedin-scraper hoặc cập nhật config/mcporter.json."
-)
+LOGIN_HINT = "Profile LinkedIn của scanner chưa đăng nhập. Chạy `tini connect linkedin` để đăng nhập một lần."
 
 
-def _connector_error_message(raw_error: str) -> str:
-    """Turn an unavailable local MCP endpoint into an actionable operator error."""
-    if any(marker in raw_error.casefold() for marker in _CONNECTOR_OFFLINE_MARKERS):
-        return _CONNECTOR_SETUP_HINT
-    return raw_error
+class LinkedInLoginRequired(LoginRequired):
+    """The scanner's LinkedIn profile has no session (no li_at cookie)."""
+
+
+def _fetch_page(url: str) -> str:
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; TiniSocialScanner/1.0)"},
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return response.read(2_000_000).decode("utf-8", errors="replace")
 
 
 class _LinkedInMetadataParser(HTMLParser):
@@ -46,69 +56,15 @@ class _LinkedInMetadataParser(HTMLParser):
                 self.metadata[key.lower()] = content.strip()
 
 
-def _fetch_page(url: str) -> str:
-    request = urllib.request.Request(
-        url,
-        headers={"User-Agent": "Mozilla/5.0 (compatible; TiniSocialScanner/1.0)"},
-    )
-    with urllib.request.urlopen(request, timeout=15) as response:
-        return response.read(2_000_000).decode("utf-8", errors="replace")
-
-
-def _search_people(keyword: str, limit: int) -> list[dict[str, Any]]:
-    """Query the configured LinkedIn MCP connector; never synthesize results."""
-    try:
-        result = subprocess.run(
-            [
-                "mcporter", "call", "linkedin-scraper.search_people",
-                "--args", json.dumps({"keywords": keyword}, ensure_ascii=False),
-                "--output", "json", "--no-oauth",
-            ],
-            capture_output=True, text=True, timeout=45, check=False,
-        )
-    except FileNotFoundError as exc:
-        raise RuntimeError("LinkedIn connector chưa được cài đặt") from exc
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("LinkedIn connector timeout") from exc
-    if result.returncode != 0:
-        raw_error = (result.stderr or result.stdout).strip()
-        try:
-            payload = json.loads(raw_error)
-            detail = payload.get("error") if isinstance(payload, dict) else ""
-        except json.JSONDecodeError:
-            detail = ""
-        if not detail:
-            detail = raw_error.splitlines()[-1] if raw_error else "LinkedIn connector không trả kết quả"
-        raise RuntimeError(_connector_error_message(str(detail)))
-    try:
-        payload = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("LinkedIn connector trả dữ liệu không hợp lệ") from exc
-    if isinstance(payload, list):
-        return [item for item in payload if isinstance(item, dict)]
-    if isinstance(payload, dict):
-        references = payload.get("references")
-        if isinstance(references, dict) and isinstance(references.get("search_results"), list):
-            return [item for item in references["search_results"] if isinstance(item, dict)]
-        for key in ("results", "people", "profiles", "data"):
-            items = payload.get(key)
-            if isinstance(items, list):
-                return [item for item in items if isinstance(item, dict)]
-    return []
-
-
 class LinkedInScanner(BaseSocialScanner):
     """Read only configured LinkedIn post pages that expose public metadata."""
 
-    def __init__(
-        self,
-        fetcher: Callable[[str], str] | None = None,
-        searcher: Callable[[str, int], list[dict[str, Any]]] | None = None,
-    ):
+    def __init__(self, fetcher: Callable[[str], str] | None = None, headless: bool = True):
         super().__init__(channel_id="linkedin")
         self._fetcher = fetcher or _fetch_page
-        self._searcher = searcher or _search_people
+        self.headless = headless
         self.last_errors: list[str] = []
+        self.last_scan_diagnostics: list[str] = []
 
     @staticmethod
     def _validate_url(url: str) -> None:
@@ -124,8 +80,8 @@ class LinkedInScanner(BaseSocialScanner):
 
     @staticmethod
     def _keywords_match(text: str, keywords: list[str]) -> str | None:
-        folded = text.casefold()
-        return next((keyword for keyword in keywords if keyword.casefold() in folded), None)
+        from tini.services.scanners.facebook import match_keyword
+        return match_keyword(text, keywords)
 
     @staticmethod
     def _source_id(url: str, metadata: dict[str, str]) -> str:
@@ -192,7 +148,7 @@ class LinkedInScanner(BaseSocialScanner):
         if limit <= 0:
             return []
         if not sources:
-            return self._scan_people(active_keywords, limit)
+            return self._scan_posts(active_keywords, limit)
 
         leads: list[RawLead] = []
         for url in sources:
@@ -209,54 +165,143 @@ class LinkedInScanner(BaseSocialScanner):
             raise RuntimeError("LinkedIn scan failed: " + " | ".join(self.last_errors[:3]))
         return leads
 
-    def _scan_people(self, keywords: list[str], limit: int) -> list[RawLead]:
+    def _scan_posts(self, keywords: list[str], limit: int) -> list[RawLead]:
         if not keywords:
-            return []
+            raise RuntimeError("LinkedIn: chưa cấu hình từ khóa để tìm bài đăng")
+        try:
+            from playwright.async_api import async_playwright  # noqa: F401
+        except ImportError as exc:
+            raise RuntimeError("Playwright chưa được cài (pip install 'tini-agent[social-scan]')") from exc
+        self.last_scan_diagnostics = []
+        return asyncio.run(self._search(keywords[:3], limit))
+
+    async def _search(self, keywords: list[str], limit: int) -> list[RawLead]:
+        from playwright.async_api import async_playwright
+
         leads: list[RawLead] = []
-        seen_urls: set[str] = set()
-        for keyword in keywords:
+        seen: set[str] = set()
+        self.progress("Mở trình duyệt LinkedIn")
+        async with async_playwright() as p:
+            ctx = await p.chromium.launch_persistent_context(str(profile_path()), headless=self.headless,
+                                                             locale="vi-VN")
             try:
-                results = self._searcher(keyword, limit - len(leads))
-                for item in results:
-                    url = str(item.get("linkedin_url") or item.get("profile_url") or item.get("url") or "").strip()
-                    if url.startswith("/"):
-                        url = "https://www.linkedin.com" + url
-                    parsed = urlparse(url)
-                    if parsed.hostname not in {"linkedin.com", "www.linkedin.com"}:
+                if not any(c["name"] == "li_at" for c in await ctx.cookies("https://www.linkedin.com")):
+                    raise LinkedInLoginRequired(LOGIN_HINT)
+                self.progress("Phiên đăng nhập hợp lệ")
+                page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+                per_keyword = max(1, limit // len(keywords))
+                for n, kw in enumerate(keywords, 1):
+                    self.progress(f"Tìm bài đăng {n}/{len(keywords)}: \"{kw}\"")
+                    try:
+                        records = await self._read_results(page, kw, per_keyword)
+                    except LoginRequired:
+                        raise
+                    except Exception as exc:  # one keyword failing must not sink the others
+                        self.last_errors.append(f"{kw}: {exc}")
                         continue
-                    name = str(item.get("name") or item.get("full_name") or item.get("text") or "").strip()
-                    text = " — ".join(
-                        str(item.get(key) or "").strip()
-                        for key in ("name", "full_name", "text", "headline", "title", "about", "context")
-                        if str(item.get(key) or "").strip()
-                    )
-                    if not url or not name or not text or url in seen_urls:
-                        continue
-                    seen_urls.add(url)
-                    external_id = url.rstrip("/").rsplit("/", 1)[-1]
-                    leads.append(RawLead(
-                        channel_id="linkedin",
-                        external_post_id=f"linkedin_{external_id}",
-                        external_author_id=external_id,
-                        author_name=name,
-                        author_profile_url=url,
-                        content_snippet=text[:500],
-                        source_type="PROFILE",
-                        post_url=url,
-                        raw_metadata={
-                            "source_verified": True,
-                            "source_url": url,
-                            "matched_keyword": keyword,
-                            "retrieved_at": datetime.now().isoformat(timespec="seconds"),
-                        },
-                    ))
-                    if len(leads) >= limit:
-                        return leads
-            except Exception as exc:
-                self.last_errors.append(f"{keyword}: {exc}")
+                    found = [lead for rec in records
+                             if (lead := lead_from_post(rec, kw)) and lead.external_post_id not in seen]
+                    seen.update(lead.external_post_id for lead in found)
+                    leads += found
+                    self.last_scan_diagnostics.append(
+                        f"\"{kw}\": posts={len(records)}, kept={len(found)}")
+                    await page.wait_for_timeout(random.randint(2_000, 4_000))   # pace like a person
+            finally:
+                await ctx.close()
         if self.last_errors and not leads:
             raise RuntimeError("LinkedIn scan failed: " + " | ".join(self.last_errors[:3]))
-        return leads
+        return leads[:limit]
+
+    async def _read_results(self, page, keyword: str, limit: int) -> list[dict]:
+        url = ("https://www.linkedin.com/search/results/content/?keywords="
+               + quote(keyword) + "&sortBy=%22date_posted%22")
+        await page.goto(url, wait_until="domcontentloaded", timeout=45_000)
+        await page.wait_for_timeout(random.randint(3_000, 5_000))
+        if any(part in page.url for part in ("/login", "/authwall", "/uas/")):
+            raise LinkedInLoginRequired(f"LinkedIn chuyển hướng tới trang đăng nhập. {LOGIN_HINT}")
+        if "/checkpoint/" in page.url:
+            raise RuntimeError("LinkedIn yêu cầu xác minh (checkpoint/CAPTCHA): mở LinkedIn bằng tay để xử lý")
+        records: list[dict] = []
+        stagnant = 0
+        for _ in range(20):
+            fresh = await page.evaluate(MARK_JS)
+            if fresh:
+                self.progress(f"Đang đọc bài: {min(len(records) + len(fresh), limit)}/{limit}")
+            for idx in fresh:
+                more = page.locator(f'[data-tini-idx="{idx}"] button', has_text=re.compile(r"(more|thêm)$", re.IGNORECASE)).first
+                try:
+                    if await more.count():
+                        await more.click(timeout=2_000)   # expand truncated text in place
+                except Exception:  # noqa: BLE001 — a missed expand costs text, not the scan
+                    pass
+                rec = await page.evaluate(READ_JS, idx)
+                if rec and rec.get("urn") and rec.get("content"):
+                    records.append(rec)
+            stagnant = 0 if fresh else stagnant + 1
+            if len(records) >= limit or stagnant >= 3:
+                break
+            await page.mouse.wheel(0, random.randint(900, 1_500))
+            await page.wait_for_timeout(random.randint(1_500, 2_800))
+        return records[:limit]
+
+
+# Search results render each post with a data-urn / data-chameleon-result-urn of
+# "urn:li:activity:<id>" — the stable handle; class names churn. MARK_JS tags new
+# ones; READ_JS reads one. Verify against the live DOM when results come back empty.
+MARK_JS = r"""
+() => {
+  let next = Number(document.body.dataset.tiniNext || 0);
+  const fresh = [];
+  const units = document.querySelectorAll("[data-urn^='urn:li:activity'], [data-chameleon-result-urn^='urn:li:activity']");
+  for (const unit of units) {
+    if (unit.dataset.tiniIdx || unit.parentElement.closest("[data-tini-idx]")) continue;
+    unit.dataset.tiniIdx = String(next);
+    fresh.push(next++);
+  }
+  document.body.dataset.tiniNext = String(next);
+  return fresh;
+}
+"""
+
+READ_JS = r"""
+(idx) => {
+  const unit = document.querySelector(`[data-tini-idx="${idx}"]`);
+  if (!unit) return null;
+  const text = el => (el ? el.innerText : "").trim();
+  const urn = unit.getAttribute("data-urn") || unit.getAttribute("data-chameleon-result-urn") || "";
+  const actor = unit.querySelector("a[href*='/in/'], a[href*='/company/']");
+  const name = unit.querySelector(".update-components-actor__title span[aria-hidden='true'], .update-components-actor__name, .update-components-actor__title");
+  const body = unit.querySelector(".update-components-text, .feed-shared-update-v2__description, .feed-shared-inline-show-more-text");
+  return {urn, author_name: text(name).split("\n")[0], author_url: actor ? actor.href : "",
+          content: text(body)};
+}
+"""
+
+_ACTIVITY = re.compile(r"urn:li:activity:(\d+)")
+
+
+def lead_from_post(record: dict, keyword: str) -> RawLead | None:
+    """Pure: one READ_JS record -> a lead with its permalink, or None."""
+    m = _ACTIVITY.search(record.get("urn") or "")
+    content = re.sub(r"\s*(…|\.\.\.)?\s*(see more|xem thêm|…more)\s*$", "",
+                     (record.get("content") or "").strip(), flags=re.IGNORECASE)
+    if not m or not content:
+        return None
+    activity = m.group(1)
+    author_url = (record.get("author_url") or "").split("?")[0]
+    url = f"https://www.linkedin.com/feed/update/urn:li:activity:{activity}/"
+    return RawLead(
+        channel_id="linkedin",
+        external_post_id=f"linkedin_{activity}",
+        external_author_id=author_url.rstrip("/").rsplit("/", 1)[-1] if author_url else "",
+        author_name=(record.get("author_name") or "").strip(),
+        author_profile_url=author_url,
+        content_snippet=content[:500],
+        source_type="POST",
+        post_url=url,
+        raw_metadata={"source_verified": True, "matched_keyword": keyword, "activity_id": activity,
+                      "retrieved_at": datetime.now().isoformat(timespec="seconds")},
+    )
 
 
 # --- logged-in browser profile (keyword search over posts) --------------------
