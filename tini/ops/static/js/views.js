@@ -2642,12 +2642,12 @@ function renderCrmOverviewHTML() {
   ];
 
   const funnelStages = [
-    // Warm scale to match the brand: orange -> amber -> yellow -> sand, won in green.
-    { name: "New Leads", value: newCount, fill: "#e8590c" },
-    { name: "Contacted", value: contacted, fill: "#f08c3b" },
-    { name: "Qualified", value: responded, fill: "#f5b82e" },
-    { name: "Proposal", value: Math.max(Math.min(won + Math.max(contacted - responded, 0), 100), 0), fill: "#c9a66b" },
-    { name: "Won", value: won, fill: "#2f9e6b" }
+    // Linear's palette: indigo -> violet -> slate -> build yellow, won in plan green.
+    { name: "New Leads", value: newCount, fill: "#5e6ad2" },
+    { name: "Contacted", value: contacted, fill: "#7170ff" },
+    { name: "Qualified", value: responded, fill: "#7a7fad" },
+    { name: "Proposal", value: Math.max(Math.min(won + Math.max(contacted - responded, 0), 100), 0), fill: "#d4b144" },
+    { name: "Won", value: won, fill: "#68cc58" }
   ];
 
   const funnelWidths = [340, 280, 220, 160, 100];
@@ -2678,21 +2678,21 @@ function renderCrmOverviewHTML() {
     <div style="display:grid;grid-template-columns:minmax(220px,5fr) minmax(0,13fr) minmax(280px,6fr);gap:24px; padding:4px 0 0;">
       <div style="grid-column: 1; display:flex; flex-direction:column;">
         <div style="margin: 12px 0 24px;"> 
-          <div style="font-size:12px;color:#6b7280;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Welcome back  <span style="font-size:16px;font-weight:700;color:#111827;margin-top:2px;">Kane!👋</span></div>
+          <div style="font-size:12px;color:var(--ink2);font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Welcome back  <span style="font-size:16px;font-weight:700;color:var(--ink);margin-top:2px;">Kane!👋</span></div>
           <div style="font-size:12px;color:#4b5563;margin-top:2px;">Here's what's happening with your business today.</div>
         </div>
         
         <section style="background:transparent;border:none;padding:12px 0;display:flex; flex-direction:column;">
-          <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:16px;">Summary</div>
+          <div style="font-size:12px;color:var(--ink2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:16px;">Summary</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
             ${statCards.map((card) => `
-              <div style="background:#fff;border:1px solid #e7e5e4;border-radius:12px;padding:12px 12px 10px;box-shadow:0 8px 18px rgba(15,23,42,0.03);">
+              <div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;box-shadow:0 8px 18px rgba(15,23,42,0.03);">
                 <div style="display:flex;align-items:center;justify-content:space-between;">
-                  <div style="font-size:10.5px;color:#6b7280;font-weight:600;letter-spacing:0.02em;">${esc(card.label)}</div>
+                  <div style="font-size:10.5px;color:var(--ink2);font-weight:600;letter-spacing:0.02em;">${esc(card.label)}</div>
                   <div style="display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:${card.bg};color:${card.accent};font-size:13px;line-height:1;flex-shrink:0;">${card.icon}</div>
                 </div>
-                <div style="margin-top:10px;font-size:22px;line-height:1.1;font-weight:700;color:#1f2937;letter-spacing:-0.04em;">${esc(card.value)}</div>
-                <div style="margin-top:6px;display:flex;align-items:center;gap:4px;font-size:10.5px;color:#1f7a4d;font-weight:600;">
+                <div style="margin-top:10px;font-size:22px;line-height:1.1;font-weight:700;color:var(--ink);letter-spacing:-0.04em;">${esc(card.value)}</div>
+                <div style="margin-top:6px;display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--good);font-weight:600;">
                   <span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border-radius:50%;background:rgba(31,122,77,0.12);font-size:8px;">↗</span>
                   ${esc(card.delta)}
                 </div>
@@ -2703,7 +2703,7 @@ function renderCrmOverviewHTML() {
 
         <section style="background:transparent;border:none;padding:12px 0;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-            <div style="font-size:12px;color:#6b7280;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Deals Pipeline</div>
+            <div style="font-size:12px;color:var(--ink2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Deals Pipeline</div>
             <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;border:1px solid #e5e7eb;background:#f9fafb;color:#374151;font-size:12px;">
               <span>All Pipelines</span>
               <span>▾</span>
@@ -2721,20 +2721,20 @@ function renderCrmOverviewHTML() {
           <svg viewBox="0 0 420 230" width="100%" height="230" preserveAspectRatio="xMidYMin meet" aria-label="Deals pipeline chart" xmlns="http://www.w3.org/2000/svg" style="display:block;">
             ${funnelSvg}
           </svg>
-          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:8px;border-top:1px solid #f0f0ee;padding-top:14px;">
-            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;">Total Pipeline Value</div>
-            <div style="font-size:18px;font-weight:700;color:#111827;">$${Math.max((won + responded + contacted) * 250, 0).toLocaleString()}</div>
+          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:8px;border-top:1px solid var(--line);padding-top:14px;">
+            <div style="font-size:11px;color:var(--ink2);text-transform:uppercase;letter-spacing:0.06em;">Total Pipeline Value</div>
+            <div style="font-size:18px;font-weight:700;color:var(--ink);">$${Math.max((won + responded + contacted) * 250, 0).toLocaleString()}</div>
           </div>
         </section>
       </div>
       
       <div style="grid-column: 2; display:flex; flex-direction:column; gap:18px;">
         <div style="display:flex; justify-content: center; margin-top: 12px;">
-          <div style="display:flex;align-items:center;background:#f3f4f6;border-radius:8px;padding:4px;gap:4px;">
-            <button type="button" onclick="setVaultGraphMode('galaxy')" id="btn-graph-mode-galaxy" style="border:none;background:#fff;color:#111827;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,0.05);transition:all 0.2s;">Galaxy</button>
-            <button type="button" onclick="setVaultGraphMode('cosmos')" id="btn-graph-mode-cosmos" style="border:none;background:transparent;color:#6b7280;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Cosmos</button>
-            <button type="button" onclick="setVaultGraphMode('grid')" id="btn-graph-mode-grid" style="border:none;background:transparent;color:#6b7280;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Grid</button>
-            <button type="button" onclick="setVaultGraphMode('orbit')" id="btn-graph-mode-orbit" style="border:none;background:transparent;color:#6b7280;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Orbit</button>
+          <div style="display:flex;align-items:center;background:var(--bg);border-radius:8px;padding:4px;gap:4px;">
+            <button type="button" onclick="setVaultGraphMode('galaxy')" id="btn-graph-mode-galaxy" style="border:none;background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,0.05);transition:all 0.2s;">Galaxy</button>
+            <button type="button" onclick="setVaultGraphMode('cosmos')" id="btn-graph-mode-cosmos" style="border:none;background:transparent;color:var(--ink2);border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Cosmos</button>
+            <button type="button" onclick="setVaultGraphMode('grid')" id="btn-graph-mode-grid" style="border:none;background:transparent;color:var(--ink2);border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Grid</button>
+            <button type="button" onclick="setVaultGraphMode('orbit')" id="btn-graph-mode-orbit" style="border:none;background:transparent;color:var(--ink2);border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Orbit</button>
           </div>
         </div>
         ${typeof renderVaultViewHTML === 'function' ? renderVaultViewHTML() : '<div class="card empty">Vault Graph not loaded</div>'}

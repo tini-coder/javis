@@ -49,12 +49,12 @@ function setVaultGraphMode(mode) {
     if (!btn) return;
     const isMatched = btn.id === `btn-graph-mode-${mode}`;
     if (isMatched) {
-      btn.style.background = "#fff";
-      btn.style.color = "#111827";
+      btn.style.background = "var(--panel)";
+      btn.style.color = "var(--ink)";
       btn.style.boxShadow = "0 1px 2px rgba(0,0,0,0.05)";
     } else {
       btn.style.background = "transparent";
-      btn.style.color = "#6b7280";
+      btn.style.color = "var(--ink2)";
       btn.style.boxShadow = "none";
     }
   });

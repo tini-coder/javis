@@ -2,22 +2,21 @@
     /* let native UI (scrollbars, form controls) follow the active scheme,
        otherwise they stay light even in dark mode */
     color-scheme:light dark;
-    /* Accent colours follow the tiniCoder YouTube brand (banner, thumbnails):
-       --accent is a deep orange so white text on it stays readable (4.5:1);
-       --accent-2 is the banner's yellow underline, for highlights only.
-       Surfaces stay the neutral greys. */
-    --bg:#fafaf9;--panel:#ffffff;--line:#e7e6e4;--line2:#d9d8d5;
-    --ink:#1a1714;--ink2:#6b645b;--ink3:#a69d90;
-    --accent:#d9480f;--accent-soft:#fdeee3;--accent-2:#f5b82e;
+    /* Linear's colour system (linear.app): cool neutrals, quiet borders, one
+       indigo accent. Dark values are Linear's own; light is the same system
+       inverted, as in the Linear app's light theme. */
+    --bg:#fbfbfc;--panel:#ffffff;--line:#e6e6e9;--line2:#d4d4d9;
+    --ink:#0f1011;--ink2:#62666d;--ink3:#8a8f98;
+    --accent:#5e6ad2;--accent-soft:#eeeffb;--accent-2:#d4b144;
     --good:#1f7a4d;--good-soft:#e8f4ee;--bad:#c0392b;--bad-soft:#faeceb;
     --mono:ui-monospace,'SF Mono',Menlo,monospace;
   }
   .ui-icon{width:1em;height:1em;stroke-width:2;vertical-align:-.16em;flex:none}
   button .ui-icon,.save .ui-icon{vertical-align:-.18em}
   @media (prefers-color-scheme:dark){:root{
-    --bg:#101012;--panel:#18181b;--line:#26262a;--line2:#333338;
-    --ink:#f2ece3;--ink2:#a89f93;--ink3:#6e665c;
-    --accent:#ff7a2f;--accent-soft:#3a2416;--accent-2:#f5b82e;
+    --bg:#08090a;--panel:#0f1011;--line:#23252a;--line2:#34343a;
+    --ink:#f7f8f8;--ink2:#8a8f98;--ink3:#62666d;
+    --accent:#7170ff;--accent-soft:#18182f;--accent-2:#d4b144;
     --good:#4cc38a;--good-soft:#12291d;--bad:#e5655a;--bad-soft:#331714;
   }}
   *{box-sizing:border-box;margin:0}
@@ -921,7 +920,7 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .social-card:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,0,0,.08);border-color:var(--line2)}
 .social-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .social-brand-info{display:flex;align-items:center;gap:12px}
-/* Scan cards stay neutral; orange marks only hover, the running card and the nav. */
+/* Scan cards stay neutral; the accent marks only hover, the running card and the nav. */
 .social-icon-box{width:42px;height:42px;border-radius:10px;background:var(--bg);color:var(--ink2);border:1px solid var(--line);display:grid;place-items:center;font-size:20px;font-weight:700}
 .social-title-area h3{font-size:16px;font-weight:700;margin:0;color:var(--ink)}
 .social-title-area p{font-size:12px;color:var(--ink3);margin:2px 0 0}
@@ -1044,7 +1043,7 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
-  border: 1px solid #f6cfb5;
+  border: 1px solid var(--line2);
   transition: all 0.15s ease;
 }
 .post-link-btn:hover {
