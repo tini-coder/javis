@@ -2585,6 +2585,48 @@ function crmLeadTrendHTML() {
     </div>`;
 }
 
+// "Agents chạy ngầm": the latest background-agent runs (spec 031), newest first,
+// from GET /api/agents. Refreshed every 30s while the overview is open.
+let crmAgentRuns = null;
+let crmAgentRunsAt = 0;
+let crmAgentRunsTimer = null;
+function crmAgentRunsHTML(){
+  loadCrmAgentRuns();
+  if (!crmAgentRuns) return `<div class="ov-empty">Đang tải...</div>`;
+  const {agents = [], runs = []} = crmAgentRuns;
+  const on = agents.filter(a => a.enabled).length;
+  const running = agents.filter(a => a.running).map(a => a.name);
+  const rows = runs.slice(0, 6).map(r => {
+    const failed = r.status === "failed";
+    const tag = failed ? ["lỗi", "var(--bad-soft)", "var(--bad)"]
+      : r.level === "urgent" ? ["urgent", "var(--bad-soft)", "var(--bad)"]
+      : r.level === "warning" ? ["warning", "#fdf4dc", "#a8670a"]
+      : ["info", "var(--bg)", "var(--ink3)"];
+    const when = (r.started_at || "").replace("T", " ").slice(5, 16);
+    return `<a class="ov-item link" href="#tools/subagents" title="${esc((r.result || "").slice(0, 300))}">
+      <span class="ov-when">${esc(when)}</span>
+      <span class="ov-main"><span class="ov-text">${esc(r.agent_name || r.agent_id)}</span>
+        <span class="ov-tag" style="background:${tag[1]};color:${tag[2]}">${tag[0]}</span>
+        <span class="ov-meta">${esc(failed ? (r.result || "").slice(0, 90) : (r.title || ""))}${r.notified ? " · đã báo vào chat" : r.note === "deduped" ? " · trùng, không báo" : ""}</span></span>
+    </a>`;
+  }).join("");
+  return `<div class="ov-list">${rows || `<div class="ov-empty">Chưa có lần chạy nào. Bật agent ở Tools · Agents.</div>`}</div>
+    <div class="ov-foot"><span class="ov-badge">${on}</span><span>agent đang bật${running.length ? ` · đang chạy: ${esc(running.join(", "))}` : ""}</span></div>`;
+}
+async function loadCrmAgentRuns(){
+  if (Date.now() - crmAgentRunsAt < 30000) return;
+  crmAgentRunsAt = Date.now();
+  try {
+    const res = await fetch("/api/agents");
+    crmAgentRuns = res.ok ? await res.json() : {agents: [], runs: []};
+  } catch (e) { crmAgentRuns = {agents: [], runs: []}; }
+  const box = document.getElementById("crm-agent-runs");
+  if (box) box.innerHTML = crmAgentRunsHTML();
+  // keep it live while the overview is on screen (the page itself is not rebuilt on polls)
+  clearTimeout(crmAgentRunsTimer);
+  crmAgentRunsTimer = setTimeout(() => { if (document.getElementById("crm-agent-runs")) loadCrmAgentRuns(); }, 30500);
+}
+
 function renderCrmOverviewHTML() {
   const total = Number(crmLeadStatsData.total || 0);
   const newCount = Number(crmLeadStatsData.new || 0);
@@ -2753,6 +2795,14 @@ function renderCrmOverviewHTML() {
             <span class="ov-sub">việc trễ · linear · email lọc bằng JEV</span>
           </div>
           <div id="crm-overdue">${crmOverdueHTML()}</div>
+        </section>
+
+        <section class="ov-card">
+          <div class="ov-card-head">
+            <span class="ov-title">Agents chạy ngầm</span>
+            <a class="ov-sub" href="#tools/subagents">quản lý</a>
+          </div>
+          <div id="crm-agent-runs">${crmAgentRunsHTML()}</div>
         </section>
 
         ${next14DaysHTML}
