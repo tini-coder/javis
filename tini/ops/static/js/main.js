@@ -118,7 +118,6 @@ function render(){
 }
 let lastFetch = Date.now();
 let lastCompareLoad = 0;   // throttle the Compare scoreboard self-heal to ~5s
-let lastSubagentsFetch = 0;
 function tickLive(){
   if (!D) return;
   const ago = Math.round((Date.now()-lastFetch)/1000);
@@ -141,11 +140,6 @@ async function refresh(){
   if (!AUTH || !AUTH.user) return;
   try {
     D = await (await fetch("/api/data")).json();
-    const needsSubagents = (!D.subagents || Date.now() - lastSubagentsFetch > 10000);
-    if (needsSubagents) {
-      D.subagents = await (await fetch("/api/subagents")).json();
-      lastSubagentsFetch = Date.now();
-    }
     lastFetch = Date.now();
     render(); tickLive();
     syncModelChip();  // keep the dock's model pill in sync with the active brain

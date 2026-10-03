@@ -2311,6 +2311,3 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .bg-run pre{white-space:pre-wrap;font-size:12px;margin-top:8px;max-height:260px;overflow:auto}
 .bg-editor{max-width:640px;width:100%}
 .bg-editor-actions{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
-.subagent-advanced{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--panel)}
-.subagent-advanced > summary{cursor:pointer;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;list-style-position:inside}
-.subagent-advanced[open] > summary{margin-bottom:14px}

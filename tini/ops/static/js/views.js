@@ -2993,7 +2993,8 @@ const VIEWS = {
     sub = sub || "available";
     const tabs = [["available","Available",t.catalog.length],["results","Results"],
       ["mcp","MCP",t.mcp.servers.length||null],
-      ["subagents","Sub-agents",(d.subagents && d.subagents.runs || []).length || null]];
+      ["subagents","Agents",(typeof bgAgents !== "undefined" && bgAgents
+        ? (bgAgents.agents || []).filter(a => a.enabled).length : 0) || null]];
     let h = subtabBar("tools", tabs, sub);
     if (sub === "results") return h + toolsResults(d);
     if (sub === "mcp") return h + toolsMCP(t);
