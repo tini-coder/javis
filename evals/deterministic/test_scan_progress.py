@@ -69,3 +69,42 @@ def test_logged_out_scan_pauses_for_login(home, monkeypatch):
     paused = _wait(home, job["id"], lambda j: j["status"] == "LOGIN_REQUIRED")
     assert opened == ["facebook"]
     assert "đăng nhập" in paused["progress"][-1]["step"]
+
+
+def test_cancel_stops_a_running_scan_even_inside_a_per_source_except(home, monkeypatch):
+    """Scanners skip a failing source with `except Exception` and go on; a cancel
+    must still get out, so ScanCancelled is a BaseException."""
+    sources_tried = []
+
+    def slow_job(conn, job_id, channel_id, limit=20, report=None):
+        for source in range(50):
+            try:
+                sources_tried.append(source)
+                report(f"Đang đọc nguồn {source}")
+                time.sleep(0.02)
+            except Exception:   # the per-source guard every scanner has
+                continue
+        return 0
+
+    monkeypatch.setattr("tini.services.scanners.worker.process_scan_job", slow_job)
+    job = social_leads.start_scan_job(home, "facebook")
+    _wait(home, job["id"], lambda j: len(j["progress"]) >= 3)
+    conn = connect(home)
+    social_leads.cancel_scan_job(conn, job["id"])
+    conn.close()
+    done = _wait(home, job["id"], lambda j: j["status"] == "CANCELLED")
+    assert done["progress"][-1]["step"] == "Đã huỷ"
+    assert len(sources_tried) < 50, "the cancel was swallowed and the scan ran to the end"
+
+
+def test_cancel_a_scan_waiting_for_login(home, monkeypatch):
+    def logged_out(*a, **k):
+        raise FacebookLoginRequired("Profile Facebook chưa đăng nhập")
+
+    monkeypatch.setattr("tini.services.scanners.worker.process_scan_job", logged_out)
+    monkeypatch.setattr(login, "start", lambda ch: {"state": "waiting"})
+    job = social_leads.start_scan_job(home, "facebook")
+    _wait(home, job["id"], lambda j: j["status"] == "LOGIN_REQUIRED")
+    conn = connect(home)
+    assert social_leads.cancel_scan_job(conn, job["id"])["status"] == "CANCELLED"
+    conn.close()

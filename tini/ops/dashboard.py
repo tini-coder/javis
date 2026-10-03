@@ -1764,6 +1764,13 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 self._send_json({"error": str(exc)}, 409)
             return
+        if self.path.startswith("/api/social-leads/jobs/") and self.path.endswith("/cancel"):
+            self.rfile.read(length)
+            conn, _ = self._db_user()
+            job = social_leads.cancel_scan_job(conn, int(self.path.split("/")[-2]))
+            conn.close()
+            self._send_json({"ok": bool(job), "job": job}, 200 if job else 404)
+            return
         if self.path == "/api/social-leads/scan-now":
             payload = json.loads(self.rfile.read(length) or "{}")
             ch_id = payload.get("channel_id", "facebook")

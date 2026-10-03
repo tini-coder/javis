@@ -694,7 +694,9 @@ function scanStatusHTML(channelId){
     return `<div class="scan-status running">
       <div class="scan-status-head"><span class="scan-spinner" aria-hidden="true"></span>
         <b>${waitingLogin ? "Chờ bạn đăng nhập" : "Đang quét"}</b>
-        <span class="meta" data-scan-elapsed="${channelId}">${scanElapsed(job)}</span></div>
+        <span class="meta" data-scan-elapsed="${channelId}">${scanElapsed(job)}</span>
+        ${job.id ? `<button class="scan-cancel" type="button" title="Huỷ lượt quét này" aria-label="Huỷ quét"
+          onclick="cancelScan('${channelId}')">×</button>` : ""}</div>
       <ol class="scan-steps">${recent.map((st, i) => `<li class="${i === recent.length - 1 ? "now" : "done"}">
         <span class="meta">${esc(st.at)}</span> ${esc(st.step)}</li>`).join("")}</ol>
       ${waitingLogin ? `<div class="meta">Một cửa sổ đăng nhập đã mở trên máy chạy Tini. Đăng nhập xong sẽ tự quét lại.</div>`
@@ -702,11 +704,12 @@ function scanStatusHTML(channelId){
     </div>`;
   }
   const ok = job.status === "COMPLETED" || job.status === "PARTIAL";
+  const cancelled = job.status === "CANCELLED";
   const summary = ok ? `${job.leads_found_count} lead mới${job.status === "PARTIAL" ? " (một số nguồn lỗi)" : ""}`
-                     : job.status === "LOGIN_REQUIRED" ? "Chưa đăng nhập" : "Thất bại";
-  return `<details class="scan-status ${ok ? "ok" : "failed"}">
+                     : cancelled ? "Đã huỷ" : job.status === "LOGIN_REQUIRED" ? "Chưa đăng nhập" : "Thất bại";
+  return `<details class="scan-status ${ok ? "ok" : cancelled ? "cancelled" : "failed"}">
     <summary><b>Lần quét cuối:</b> ${esc(summary)} · ${esc(relativeTime(utcDate(job.completed_at || job.started_at).toISOString()))}</summary>
-    ${!ok && job.error_message ? `<div class="scan-error">${esc(job.error_message)}</div>` : ""}
+    ${!ok && !cancelled && job.error_message ? `<div class="scan-error">${esc(job.error_message)}</div>` : ""}
     <ol class="scan-steps">${steps.map(st => `<li class="done"><span class="meta">${esc(st.at)}</span> ${esc(st.step)}</li>`).join("")}</ol>
   </details>`;
 }
@@ -773,6 +776,18 @@ async function startScan(channelId, onDone){
                              started_at: new Date().toISOString().slice(0, 19).replace("T", " ")};
   }
   return watchScanJob(channelId, onDone);
+}
+
+// The x on a running card. The server stops the scan at its next step and
+// closes the browser; the watcher keeps polling until the job says CANCELLED.
+async function cancelScan(channelId){
+  const job = socialJobs[channelId];
+  if (!job || !job.id) return;
+  try {
+    const out = await (await fetch(`/api/social-leads/jobs/${job.id}/cancel`, {method: "POST"})).json();
+    if (out.job) socialJobs[channelId] = out.job;
+  } catch (e) { /* the watcher's next poll shows the real state */ }
+  paintScanState(channelId);
 }
 
 function triggerSocialScan(channelId){

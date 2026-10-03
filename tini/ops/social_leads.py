@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -119,6 +120,13 @@ def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any
 # thread and polls get_scan_job(); every step lands in scan_jobs.progress.
 
 ACTIVE = ("RUNNING", "LOGIN_REQUIRED")
+_cancel: dict[int, "threading.Event"] = {}   # job_id -> set by cancel_scan_job()
+
+
+class ScanCancelled(BaseException):
+    """Raised from the progress reporter once the user pressed cancel. A
+    BaseException on purpose: scanners skip a failing source with `except
+    Exception` and carry on, which must not swallow a cancel."""
 
 
 def _job_row(row: sqlite3.Row | None) -> Dict[str, Any] | None:
@@ -142,11 +150,27 @@ def _report(conn: sqlite3.Connection, job_id: int, step: str) -> None:
     conn.commit()
 
 
+def cancel_scan_job(conn: sqlite3.Connection, job_id: int) -> Dict[str, Any] | None:
+    """Stop a scan. A running one stops at its next reported step (its browser
+    closes on the way out); one with no live thread — waiting for a login, or
+    orphaned by a restart — is closed here and now."""
+    job = get_scan_job(conn, job_id)
+    if job is None or job["status"] not in ACTIVE:
+        return job
+    event = _cancel.get(job_id)
+    if event is not None and job["status"] == "RUNNING":
+        event.set()
+        _report(conn, job_id, "Đang huỷ...")
+    else:
+        conn.execute("UPDATE scan_jobs SET status = 'CANCELLED', completed_at = datetime('now') "
+                     "WHERE id = ?", (job_id,))
+        _report(conn, job_id, "Đã huỷ")
+    return get_scan_job(conn, job_id)
+
+
 def start_scan_job(home, channel_id: str) -> Dict[str, Any]:
     """Start a scan on a background thread and return its job row at once. A
     channel already scanning returns that job instead of starting a second."""
-    import threading
-
     from tini.db import connect
 
     conn = connect(home)
@@ -166,13 +190,26 @@ def start_scan_job(home, channel_id: str) -> Dict[str, Any]:
     finally:
         conn.close()
 
+    cancelled = _cancel.setdefault(job_id, threading.Event())
+
     def work() -> None:
         from tini.services.scanners.worker import process_scan_job
 
         wconn = connect(home)   # a sqlite handle belongs to the thread that opened it
+
+        def report(step: str) -> None:
+            # Every step is a cancel point: scanners report often (each batch of
+            # posts read), so a cancel lands within seconds.
+            if cancelled.is_set():
+                raise ScanCancelled()
+            _report(wconn, job_id, step)
+
         try:
-            process_scan_job(wconn, job_id, channel_id, limit=30,
-                             report=lambda step: _report(wconn, job_id, step))
+            process_scan_job(wconn, job_id, channel_id, limit=30, report=report)
+        except ScanCancelled:
+            wconn.execute("UPDATE scan_jobs SET status = 'CANCELLED', completed_at = datetime('now') "
+                          "WHERE id = ?", (job_id,))
+            _report(wconn, job_id, "Đã huỷ")
         except LoginRequired as exc:
             from tini.services.scanners import login
             login.start(channel_id)
@@ -182,6 +219,7 @@ def start_scan_job(home, channel_id: str) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 — worker already marked the job FAILED
             _report(wconn, job_id, f"Lỗi: {str(exc)[:200]}")
         finally:
+            _cancel.pop(job_id, None)
             wconn.close()
 
     threading.Thread(target=work, daemon=True, name=f"scan-{channel_id}").start()
