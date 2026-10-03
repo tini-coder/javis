@@ -189,6 +189,27 @@ function isMarkdownFilename(name) {
   return VAULT_MD_EXTS.some(ext => lower.endsWith(ext));
 }
 
+// Folder colours the user picked (settings popup), on top of a few defaults.
+// Keys are top-level folder names, lower-cased. Everything else keeps the
+// automatic golden-angle hue.
+const VAULT_DEFAULT_FOLDER_COLORS = {
+  "marketing": "#F37021",   // FPT orange
+  "ai agency": "#4FC3F7",   // light blue
+};
+function vaultFolderOverride(baseFolder){
+  const key = baseFolder.trim().toLowerCase();
+  return (vaultSettings.folderColors || {})[key] || VAULT_DEFAULT_FOLDER_COLORS[key] || null;
+}
+function hexToHsl(hex){
+  const n = parseInt(hex.replace("#", ""), 16);
+  const r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+  if (max === min) return [0, 0, l * 100];
+  const d = max - min, sat = l > .5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, sat * 100, l * 100];
+}
+
 function getVaultFolderColor(folderStr) {
   if (!folderStr || folderStr === "root") {
     return {
@@ -198,8 +219,22 @@ function getVaultFolderColor(folderStr) {
     };
   }
   const baseFolder = folderStr.split("/")[0];
+  const picked = vaultFolderOverride(baseFolder);
+  if (picked) {
+    // stroke a shade darker, highlight a shade lighter — same shape as the auto colours
+    const [h, sat, l] = hexToHsl(picked);
+    return {fill: picked,
+            stroke: `hsl(${h}, ${sat}%, ${Math.max(15, l - 15)}%)`,
+            activeStroke: `hsl(${h}, ${Math.min(100, sat + 10)}%, ${Math.min(90, l + 20)}%)`};
+  }
   let hue = vaultFolderHues.get(baseFolder);
   if (hue === undefined) {
+    // Skip hues within 35° of a picked colour, so an automatic folder never
+    // looks like a chosen one (the walk starts at 15°, right next to orange).
+    const taken = Object.values({...VAULT_DEFAULT_FOLDER_COLORS, ...(vaultSettings.folderColors || {})})
+      .map(c => hexToHsl(c)[0]);
+    const near = h => taken.some(t => Math.min(Math.abs(h - t), 360 - Math.abs(h - t)) < 35);
+    for (let i = 0; i < 12 && near(vaultNextHue); i++) vaultNextHue = (vaultNextHue + 137.5) % 360;
     hue = vaultNextHue;
     vaultFolderHues.set(baseFolder, hue);
     vaultNextHue = (vaultNextHue + 137.5) % 360;
@@ -1255,6 +1290,7 @@ function vaultSettingsHTML(){
       <span class="vault-switch"><input type="checkbox" ${vaultSettings.animate ? "checked" : ""}
         onchange="setVaultAnimation(this.checked)"><span></span></span>
     </label>
+    ${vaultFolderColorRows()}
     <div class="vault-settings-row">
       <div><div class="vault-settings-label">Chế độ mặc định</div>
         <div class="vault-settings-hint">Dùng khi mở graph</div></div>
@@ -1262,6 +1298,41 @@ function vaultSettingsHTML(){
         `<option value="${m}" ${vaultSettings.defaultMode === m ? "selected" : ""}>${m[0].toUpperCase() + m.slice(1)}</option>`).join("")}</select>
     </div>`;
 }
+function vaultFolderColorRows(){
+  if (!activeVaultGraph) return "";
+  const folders = [...new Set(activeVaultGraph.nodes.map(n => (n.folder || "root").split("/")[0]))]
+    .filter(f => f && f !== "root").sort();
+  if (!folders.length) return "";
+  const toHex = c => {
+    if (c.startsWith("#")) return c;
+    const m = /hsl\(([\d.]+),\s*([\d.]+)%,\s*([\d.]+)%\)/.exec(c);   // automatic colours are hsl()
+    if (!m) return "#888888";
+    const [h, sat, l] = [Number(m[1]), m[2] / 100, m[3] / 100];
+    const f = n => { const k = (n + h / 30) % 12, a = sat * Math.min(l, 1 - l);
+      return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0"); };
+    return `#${f(0)}${f(8)}${f(4)}`;
+  };
+  return `<div class="vault-settings-row vault-folder-colors">
+      <div class="vault-settings-label">Màu thư mục</div>
+      <div class="vault-color-list">${folders.map(f => `<label class="vault-color-item" title="${esc(f)}">
+        <input type="color" value="${toHex(getVaultFolderColor(f).fill)}" onchange="setVaultFolderColor('${esc(f)}', this.value)">
+        <span>${esc(f)}</span></label>`).join("")}</div>
+    </div>`;
+}
+function setVaultFolderColor(folder, hex){
+  vaultSettings.folderColors = {...(vaultSettings.folderColors || {}), [folder.trim().toLowerCase()]: hex};
+  saveVaultSettings();
+  // repaint the graph with the new colour and the filter buttons with it
+  const box = document.getElementById("vault-graph-svg-container");
+  if (box) { box.innerHTML = ""; renderVaultGraphCanvas(); }
+  const filters = document.querySelector(".vault-folder-filters");
+  if (filters && typeof renderVaultViewHTML === "function") {
+    const tmp = document.createElement("div"); tmp.innerHTML = renderVaultViewHTML();
+    const fresh = tmp.querySelector(".vault-folder-filters");
+    if (fresh) filters.innerHTML = fresh.innerHTML;
+  }
+}
+
 function toggleVaultSettings(event){
   if (event) event.stopPropagation();
   const box = document.getElementById("vault-settings");
