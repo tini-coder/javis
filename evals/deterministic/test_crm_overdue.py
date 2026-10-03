@@ -67,3 +67,14 @@ def test_an_email_jev_cannot_judge_is_left_out_and_counted():
         [_thread("q", ("Lan <lan@client.vn>", "Báo giá", "Mon, 28 Sep 2026 08:00:00 +0000"))], "me@tini.vn", NOW)
     kept, failures = needs_action(candidates, flaky)
     assert kept == [] and failures == 1
+
+
+def test_an_unsure_yes_stays_off_the_list():
+    """Live: a hosting-renewal notice came back "yes" at 32% confidence."""
+    from tini.ops.overdue import needs_action
+
+    candidates = unanswered_threads(
+        [_thread("r", ("Hostinger <team@info.hostinger.com>", "Renew your plan", "Mon, 28 Sep 2026 08:00:00 +0000"))],
+        "me@tini.vn", NOW)
+    assert needs_action(candidates, lambda s: (True, 0.32)) == ([], 0)
+    assert len(needs_action(candidates, lambda s: (True, 0.88))[0]) == 1

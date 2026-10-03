@@ -37,6 +37,7 @@ JEV_EMAIL_QUESTION = {
         },
     },
 }
+MIN_CONFIDENCE = 0.5   # a "yes" JEV is unsure of (Hostinger renewal at 32%) stays off the list
 _NO_REPLY = re.compile(r"no-?reply|notifications?@|mailer-daemon|newsletter|updates@", re.IGNORECASE)
 
 
@@ -100,7 +101,7 @@ def needs_action(items: list[dict], judge: Callable[[str], tuple[bool, float | N
         for item, verdict in pool.map(one, items):
             if verdict is None:
                 failures += 1
-            elif verdict[0]:
+            elif verdict[0] and (verdict[1] is None or verdict[1] >= MIN_CONFIDENCE):
                 conf = f" ({verdict[1]:.0%})" if verdict[1] is not None else ""
                 kept.append({**{k: v for k, v in item.items() if k != "state"},
                              "detail": f"JEV: cần trả lời{conf} · {item['detail'].split(' · ', 1)[-1]}"})
