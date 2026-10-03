@@ -1191,24 +1191,22 @@ function renderVaultDrawer() {
     return;
   }
 
+  // A compact card in the graph's corner, not a full-height drawer: the graph
+  // (and the node you clicked) must stay visible around it.
   drawer.style.display = "block";
+  drawer.classList.remove("expanded");
+  const long = node.content.length > 280;
   drawer.innerHTML = `
-    <div class="vault-drawer-panel">
-      <div class="connmodal-head">
-        <div class="connmodal-title">
-          <h3>${esc(node.name)}</h3>
-          <div class="meta">${esc(node.path)} · ${(node.size / 1024).toFixed(1)} KB</div>
-        </div>
-        <button class="connmodal-close" type="button" onclick="closeVaultDrawer()" aria-label="Close">Close</button>
-      </div>
-
-      <div class="vault-drawer-content" style="margin-top: 16px">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
-          <b style="font-size:14px;">Note Content</b>
-          <button class="save" type="button" onclick="importVaultNoteToKnowledge('${esc(node.id)}')" style="padding: 6px 12px; font-size: 11px;">Import to Knowledge Base</button>
-        </div>
-        <pre class="vault-note-pre">${esc(node.content.slice(0, 3000))}${node.content.length > 3000 ? "\n\n... (truncated preview)" : ""}</pre>
-      </div>
+    <div class="vault-card-head">
+      <div class="vault-card-title" title="${esc(node.path)}">${esc(node.name.replace(/\.(md|markdown)$/i, ""))}</div>
+      <button class="vault-card-close" type="button" onclick="closeVaultDrawer()" aria-label="Close">×</button>
+    </div>
+    <div class="vault-card-meta">${esc(node.folder && node.folder !== "root" ? node.folder : "root")} · ${(node.size / 1024).toFixed(1)} KB · ${node.inbound.length} in · ${node.outbound.length} out</div>
+    <pre class="vault-note-pre">${esc(node.content.slice(0, 3000))}${node.content.length > 3000 ? "\n\n... (truncated preview)" : ""}</pre>
+    <div class="vault-card-foot">
+      ${long ? `<button class="vault-card-link" type="button"
+        onclick="const d=this.closest('.vault-inspector-drawer');d.classList.toggle('expanded');this.textContent=d.classList.contains('expanded')?'Thu gọn':'Xem thêm'">Xem thêm</button>` : "<span></span>"}
+      <button class="save ghost vault-card-import" type="button" onclick="importVaultNoteToKnowledge('${esc(node.id)}')">Import to Knowledge</button>
     </div>
   `;
 }

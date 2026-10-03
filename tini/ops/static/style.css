@@ -753,7 +753,17 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .vault-edge-flow{stroke-dasharray:4 44;stroke-linecap:round;animation:vaultFlowLight 0.8s linear infinite;pointer-events:none}
 @keyframes vaultFlowLight{from{stroke-dashoffset:48}to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion:reduce){.vault-edge-flow{animation:none}}
-.vault-inspector-drawer{position:absolute;top:0;right:0;bottom:0;width:340px;max-width:90%;background:var(--panel);border-left:1px solid var(--line);box-shadow:-4px 0 16px rgba(0,0,0,.15);z-index:10;overflow-y:auto;padding:16px}
+.vault-inspector-drawer{position:absolute;top:12px;right:12px;width:280px;max-width:calc(100% - 24px);max-height:calc(100% - 80px);background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.12);z-index:10;overflow-y:auto;padding:10px 12px}
+.vault-card-head{display:flex;align-items:center;gap:8px}
+.vault-card-title{flex:1;min-width:0;font-size:13.5px;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vault-card-close{border:none;background:transparent;color:var(--ink3);font-size:18px;line-height:1;cursor:pointer;padding:0 2px}
+.vault-card-close:hover{color:var(--ink)}
+.vault-card-meta{font-size:11px;color:var(--ink3);margin:2px 0 8px}
+.vault-inspector-drawer .vault-note-pre{max-height:7.2em;overflow:hidden;font-size:11px;line-height:1.2}
+.vault-inspector-drawer.expanded .vault-note-pre{max-height:260px;overflow-y:auto}
+.vault-card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.vault-card-link{border:none;background:transparent;color:var(--accent);font-size:11.5px;cursor:pointer;padding:0}
+.vault-card-import{padding:3px 9px;font-size:11px}
 .vault-drawer-panel{display:flex;flex-direction:column;gap:12px}
 .vault-link-section{background:var(--bg);padding:10px;border-radius:6px;border:1px solid var(--line2)}
 .vault-link-item{cursor:pointer;padding:3px 0;color:var(--accent);font-size:11px;word-break:break-all}
