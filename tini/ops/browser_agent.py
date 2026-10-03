@@ -81,7 +81,7 @@ def resume_or_new_session(conn) -> str:
 
 
 def get_agent():
-    global _agent, _dashboard_session
+    global _agent
     if _agent is None:
         from tini.app import Tini
 
@@ -91,9 +91,11 @@ def get_agent():
         _agent = Tini(settings=settings, conn=conn)
         # A dashboard run resumes its last recent thread (so a restart/refresh
         # keeps the chat on screen), or starts fresh if that thread is idle.
-        # Same id collect() reports, so the dock restores the right conversation.
-        _dashboard_session = resume_or_new_session(conn)
-        _agent.session.session_id = _dashboard_session
+        # The SAME id collect() already reported (dash_session), so the dock and
+        # the agent agree. Resolving it a second time here minted a different
+        # dated id seconds later on a fresh run, and the dock's live poll then
+        # replaced the just-finished turn with the other (empty) thread.
+        _agent.session.session_id = dash_session()
     return _agent
 
 
@@ -148,9 +150,9 @@ def rebuild() -> str | None:
             # brain, not the thread — but a brand-new Tini starts on the eternal
             # 'default' session, so without this line switching provider silently
             # dumped you into a different chat and your history vanished from the
-            # dock. Same resolution get_agent() uses, so both doors agree.
+            # dock. Same id get_agent() uses, so both doors agree.
             fresh.session.session_id = (
-                old.session.session_id if old is not None else resume_or_new_session(conn)
+                old.session.session_id if old is not None else dash_session()
             )
             _dashboard_session = fresh.session.session_id
             _agent = fresh

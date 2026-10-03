@@ -259,12 +259,21 @@ function applyStreamEvent(pending, ev){
     (pending.tools = pending.tools || []).push({
       tool: ev.tool, args: ev.args, output: ev.output,
       status: (ev.output||"").toLowerCase().startsWith("error") ? "error" : "ok",
-      summary: (ev.output || "").split(". ")[0].slice(0,120)});
+      summary: (ev.output || "").split(". ")[0].split("\n")[0].slice(0,120)});
     pending.stream = "";   // a new assistant turn begins after the tool result
   } else if (ev.kind === "done"){
     pending.pending = false; pending.stream = "";
     if (ev.error){ pending.reply = chatErrorText(ev.error); pending.failed = true; }
-    else Object.assign(pending, ev);   // reply, tools, gate, iterations, latency_ms, consolidation
+    else {
+      Object.assign(pending, ev);   // reply, tools, gate, iterations, latency_ms, consolidation
+      // The turn landed in ev.session_id. If the dock was following its own
+      // thread, follow the server there too, or the next live poll reloads the
+      // old thread and the reply vanishes from the dock.
+      if (ev.session_id && ev.session_id !== SESSION && (!liveView || liveView === SESSION)){
+        if (liveView) liveView = ev.session_id;
+        SESSION = ev.session_id;
+      }
+    }
   }
 }
 

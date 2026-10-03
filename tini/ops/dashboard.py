@@ -192,6 +192,8 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None,
                    "status": _tool_status(c["output"]),
                    "summary": (c["output"] or "").split(". ")[0].split("\n")[0][:120]} for c in result.tool_calls],
         "consolidation": {"new_facts": cons["new_facts"]} if cons else None,
+        # the thread this turn was saved to — an idle rotation may have moved it
+        "session_id": agent.session.session_id,
         "iterations": result.iterations,
         "usage": result.usage,
         "latency_ms": latency_ms,

@@ -63,3 +63,28 @@ def test_new_chat_s_prefixed_thread_is_resumed(tmp_path, monkeypatch):
     app = make_tini(tmp_path / "home", client=ScriptedClient([]))
     _seed(app, "s-20260101-120000", age_minutes=3, source="dashboard")
     assert resume_or_new_session(app.conn) == "s-20260101-120000"
+
+
+def test_agent_writes_to_the_thread_the_dock_was_told(monkeypatch):
+    """A fresh run (no recent thread) must not mint TWO ids: collect() reports
+    dash_session() to the dock, and get_agent() used to resolve again seconds
+    later — the reply was saved to the second id and the dock's live poll then
+    replaced it with the first (empty) thread, so the message vanished."""
+    import itertools
+
+    import tini.app
+    from tini.ops import browser_agent
+
+    ids = (f"dashboard-20261003-1328{n:02d}" for n in itertools.count())
+    monkeypatch.setattr(browser_agent, "resume_or_new_session", lambda conn: next(ids))
+    monkeypatch.setattr(browser_agent, "_dashboard_session", None)
+    monkeypatch.setattr(browser_agent, "_agent", None)
+    monkeypatch.setattr(browser_agent, "connect", lambda *a, **k: None)
+
+    class FakeTini:
+        def __init__(self, settings, conn):
+            self.session = type("S", (), {"session_id": "default"})()
+
+    monkeypatch.setattr(tini.app, "Tini", FakeTini)
+    told = browser_agent.dash_session()
+    assert browser_agent.get_agent().session.session_id == told
