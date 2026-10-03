@@ -54,6 +54,10 @@ def get_social_channels_summary(conn: sqlite3.Connection) -> List[Dict[str, Any]
             segments.append(seg_dict)
         
         segments.sort(key=lambda x: x["lead_count"], reverse=True)
+        # Latest job: lets the page resume showing a scan after a reload, and
+        # say how the last one ended without a popup.
+        ch["last_job"] = _job_row(conn.execute(
+            "SELECT * FROM scan_jobs WHERE channel_id = ? ORDER BY id DESC LIMIT 1", (ch_id,)).fetchone())
         ch["segments"] = segments
         ch["active_segments_count"] = len(segments)
         ch["active_campaigns_count"] = len(segments)
@@ -107,6 +111,81 @@ def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any
             "job_id": job_id,
             "error": str(exc)
         }
+
+
+# --- background scans (the dashboard's "Quét ngay") ---------------------------
+# A scan takes 30-60s. Running it inside the HTTP request left the page with no
+# sign of life, so people walked away. The dashboard now starts the job on a
+# thread and polls get_scan_job(); every step lands in scan_jobs.progress.
+
+ACTIVE = ("RUNNING", "LOGIN_REQUIRED")
+
+
+def _job_row(row: sqlite3.Row | None) -> Dict[str, Any] | None:
+    if row is None:
+        return None
+    job = dict(row)
+    job["progress"] = json.loads(job.get("progress") or "[]")
+    return job
+
+
+def get_scan_job(conn: sqlite3.Connection, job_id: int) -> Dict[str, Any] | None:
+    return _job_row(conn.execute("SELECT * FROM scan_jobs WHERE id = ?", (job_id,)).fetchone())
+
+
+def _report(conn: sqlite3.Connection, job_id: int, step: str) -> None:
+    row = conn.execute("SELECT progress FROM scan_jobs WHERE id = ?", (job_id,)).fetchone()
+    steps = json.loads((row["progress"] if row else None) or "[]")
+    steps.append({"at": datetime.now().strftime("%H:%M:%S"), "step": step})
+    conn.execute("UPDATE scan_jobs SET progress = ? WHERE id = ?",
+                 (json.dumps(steps[-40:], ensure_ascii=False), job_id))
+    conn.commit()
+
+
+def start_scan_job(home, channel_id: str) -> Dict[str, Any]:
+    """Start a scan on a background thread and return its job row at once. A
+    channel already scanning returns that job instead of starting a second."""
+    import threading
+
+    from tini.db import connect
+
+    conn = connect(home)
+    try:
+        running = conn.execute(
+            "SELECT * FROM scan_jobs WHERE channel_id = ? AND status = 'RUNNING' "
+            "AND started_at >= datetime('now', '-15 minutes') ORDER BY id DESC LIMIT 1",
+            (channel_id,)).fetchone()
+        if running:
+            return _job_row(running)
+        job_id = conn.execute(
+            "INSERT INTO scan_jobs (channel_id, trigger_type, status, started_at, progress) "
+            "VALUES (?, 'MANUAL', 'RUNNING', datetime('now'), '[]')", (channel_id,)).lastrowid
+        conn.commit()
+        _report(conn, job_id, "Bắt đầu quét")
+        job = get_scan_job(conn, job_id)
+    finally:
+        conn.close()
+
+    def work() -> None:
+        from tini.services.scanners.worker import process_scan_job
+
+        wconn = connect(home)   # a sqlite handle belongs to the thread that opened it
+        try:
+            process_scan_job(wconn, job_id, channel_id, limit=30,
+                             report=lambda step: _report(wconn, job_id, step))
+        except LoginRequired as exc:
+            from tini.services.scanners import login
+            login.start(channel_id)
+            wconn.execute("UPDATE scan_jobs SET status = 'LOGIN_REQUIRED', error_message = ? WHERE id = ?",
+                          (str(exc), job_id))
+            _report(wconn, job_id, "Cần đăng nhập: đã mở cửa sổ đăng nhập trên máy này")
+        except Exception as exc:  # noqa: BLE001 — worker already marked the job FAILED
+            _report(wconn, job_id, f"Lỗi: {str(exc)[:200]}")
+        finally:
+            wconn.close()
+
+    threading.Thread(target=work, daemon=True, name=f"scan-{channel_id}").start()
+    return job
 
 
 def get_channel_leads(conn: sqlite3.Connection, channel_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:

@@ -245,14 +245,17 @@ class FacebookScanner(BaseSocialScanner):
 
         targets = source_urls or [f"https://www.facebook.com/search/posts/?q={quote(k)}" for k in keywords]
         leads: list[RawLead] = []
+        self.progress("Mở trình duyệt Facebook")
         async with async_playwright() as p:
             ctx = await p.chromium.launch_persistent_context(str(self.profile), headless=self.headless,
                                                              locale="vi-VN")
             try:
                 if not any(c["name"] == "c_user" for c in await ctx.cookies("https://www.facebook.com")):
                     raise FacebookLoginRequired(LOGIN_HINT)
+                self.progress("Phiên đăng nhập hợp lệ")
                 page = ctx.pages[0] if ctx.pages else await ctx.new_page()
-                for url in targets:
+                for n, url in enumerate(targets, 1):
+                    self.progress(f"Mở nguồn {n}/{len(targets)}: {url.split('?')[0]}")
                     stats = {"posts_observed": 0, "comments_observed": 0, "matched": 0, "missing_id": 0}
                     try:
                         records = await self._read_feed(page, url, limit)
@@ -276,6 +279,8 @@ class FacebookScanner(BaseSocialScanner):
         stagnant = 0
         for _ in range(40):
             fresh = await page.evaluate(MARK_JS)
+            if fresh:
+                self.progress(f"Đang đọc bài: {min(len(records) + len(fresh), limit)}/{limit}")
             for idx in fresh:
                 unit = page.locator(f'[data-tini-idx="{idx}"]')
                 await self._prepare_unit(page, unit)

@@ -36,6 +36,7 @@ class BaseSocialScanner(ABC):
 
     def __init__(self, channel_id: str):
         self.channel_id = channel_id
+        self.progress = lambda step: None   # the worker swaps in a live reporter
 
     @abstractmethod
     def scan_channel(

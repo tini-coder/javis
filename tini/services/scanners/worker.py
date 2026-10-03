@@ -31,8 +31,11 @@ def process_scan_job(
     job_id: int,
     channel_id: str,
     limit: int = 20,
+    report=None,
 ) -> int:
-    """Execute a scanning job, process leads through intent scoring, and persist to DB."""
+    """Execute a scanning job, process leads through intent scoring, and persist to DB.
+    `report(step)` receives human-readable progress ("Đã đọc 12/30 bài") as it happens."""
+    report = report or (lambda step: None)
     logger.info(f"Starting ScanJob #{job_id} for channel '{channel_id}'...")
 
     # Update job status to RUNNING
@@ -67,6 +70,9 @@ def process_scan_job(
         if scanner_cls is None:
             raise RuntimeError(f"No scanner configured for channel '{channel_id}'")
         scanner = scanner_cls()
+        scanner.progress = report   # scanners that know their own steps narrate them
+        report(f"Nguồn: {len(source_urls) or 'tìm theo'} {'nguồn' if source_urls else 'từ khóa'}"
+               f" · {len(keywords)} từ khóa")
 
         # Run scanner pipeline (Crawlee + Playwright or fallback)
         raw_leads: List[RawLead] = scanner.scan_channel(
@@ -75,6 +81,7 @@ def process_scan_job(
             limit=limit,
         )
 
+        report(f"Đã thu {len(raw_leads)} kết quả khớp từ khóa, đang chấm điểm và lưu")
         inserted_count = 0
         duplicates = 0
         current_hour = datetime.now().hour
@@ -163,6 +170,7 @@ def process_scan_job(
             source_diagnostics.append(f"{len(raw_leads)} matched, {duplicates} already saved, "
                                       f"{inserted_count} new")
         job_status = "PARTIAL" if source_errors else "COMPLETED"
+        report(f"Xong: {inserted_count} lead mới, {duplicates} đã có từ trước")
 
         # Complete job
         conn.execute(

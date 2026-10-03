@@ -1360,6 +1360,11 @@ class Handler(BaseHTTPRequestHandler):
             stats = social_leads.get_crm_lead_stats(conn)
             conn.close()
             self._send_json(stats)
+        elif self.path.startswith("/api/social-leads/jobs/"):
+            conn, _ = self._db_user()
+            job = social_leads.get_scan_job(conn, int(self.path.rsplit("/", 1)[1].split("?")[0]))
+            conn.close()
+            self._send_json({"job": job} if job else {"error": "not_found"}, 200 if job else 404)
         elif self.path.startswith("/api/social-leads/login-status"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1763,9 +1768,9 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length) or "{}")
             ch_id = payload.get("channel_id", "facebook")
             conn, _ = self._db_user()
-            res = social_leads.trigger_scan_job(conn, channel_id=ch_id)
             conn.close()
-            self._send_json(res)
+            # Runs on a thread; the page polls /api/social-leads/jobs/<id> for steps.
+            self._send_json({"ok": True, "job": social_leads.start_scan_job(load_settings().home, ch_id)})
             return
         if self.path == "/api/connections/youtube/connect":
             try:

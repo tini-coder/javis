@@ -642,6 +642,12 @@ async function loadSocialScannerData() {
     const res = await fetch("/api/social-leads/channels");
     const data = await res.json();
     socialChannelsData = data.channels || [];
+    // The server's latest job per channel; a live one resumes its watcher, so a
+    // reload or a return visit shows the scan still running.
+    for (const ch of socialChannelsData) {
+      if (ch.last_job && !(scanWatchers[ch.id] && scanIsActive(socialJobs[ch.id]))) socialJobs[ch.id] = ch.last_job;
+      if (scanIsActive(socialJobs[ch.id])) watchScanJob(ch.id, () => loadSocialScannerData());
+    }
     
     const url = "/api/social-leads/leads" + (socialChannelFilter !== "all" ? "?channel_id=" + socialChannelFilter : "");
     const lres = await fetch(url);
@@ -659,78 +665,127 @@ async function loadSocialScannerData() {
   }
 }
 
-// A scan that finds its browser profile logged out returns "login_required"; the
-// server has already opened a login window on this machine. Wait for the user to
-// log in there (poll), then run the scan again. Resolves true once logged in.
-async function waitForScannerLogin(channelId, btnEl) {
-  const name = channelId === "linkedin" ? "LinkedIn" : "Facebook";
-  alert(`Chưa đăng nhập ${name} cho scanner. Một cửa sổ đăng nhập vừa mở trên máy này: ` +
-        `hãy đăng nhập trong đó (để cửa sổ tự đóng). Đăng nhập xong sẽ tự quét lại.`);
-  if (btnEl) btnEl.innerHTML = `${icon("scan-line")} Chờ đăng nhập...`;
-  for (let i = 0; i < 165; i++) {            // ~5.5 min, a little past the window's 5 min
-    await new Promise(r => setTimeout(r, 2000));
-    const st = await (await fetch(`/api/social-leads/login-status?channel_id=${channelId}`)).json();
-    if (st.state === "connected") return true;
-    if (st.state === "failed") { alert(`Đăng nhập ${name} chưa xong: ${st.message}`); return false; }
-  }
-  return false;
+// --- scans run on the server; the page watches them ---------------------------
+// POST /api/social-leads/scan-now starts a job on a server thread and returns at
+// once; we poll /api/social-leads/jobs/<id> and show each step on the channel's
+// card, so a 30-60s scan never looks like a dead button. Leaving the page is
+// safe: the scan keeps running, and a reload picks the job back up.
+const socialJobs = {};               // channelId -> latest job row
+const SCAN_ACTIVE = ["RUNNING", "LOGIN_REQUIRED"];
+const SCAN_NAMES = {facebook: "Facebook", linkedin: "LinkedIn", threads: "Threads", tiktok: "TikTok"};
+
+function utcDate(value){ return new Date(String(value || "").replace(" ", "T") + "Z"); }
+function scanElapsed(job){
+  const secs = Math.max(0, Math.floor((Date.now() - utcDate(job.started_at)) / 1000));
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+function scanIsActive(job){
+  // A RUNNING row older than 15 min is a scan the server lost (restart), not a live one.
+  return job && SCAN_ACTIVE.includes(job.status) && Date.now() - utcDate(job.started_at) < 15 * 60000;
 }
 
-async function triggerSocialScan(channelId, btnEl) {
-  if (btnEl) {
-    btnEl.disabled = true;
-    btnEl.innerHTML = `${icon("scan-line")} Quét...`;
+function scanStatusHTML(channelId){
+  const job = socialJobs[channelId];
+  if (!job) return `<div class="scan-status idle">Chưa quét lần nào</div>`;
+  const steps = job.progress || [];
+  if (scanIsActive(job)) {
+    const waitingLogin = job.status === "LOGIN_REQUIRED";
+    const recent = steps.slice(-5);
+    return `<div class="scan-status running">
+      <div class="scan-status-head"><span class="scan-spinner" aria-hidden="true"></span>
+        <b>${waitingLogin ? "Chờ bạn đăng nhập" : "Đang quét"}</b>
+        <span class="meta" data-scan-elapsed="${channelId}">${scanElapsed(job)}</span></div>
+      <ol class="scan-steps">${recent.map((st, i) => `<li class="${i === recent.length - 1 ? "now" : "done"}">
+        <span class="meta">${esc(st.at)}</span> ${esc(st.step)}</li>`).join("")}</ol>
+      ${waitingLogin ? `<div class="meta">Một cửa sổ đăng nhập đã mở trên máy chạy Tini. Đăng nhập xong sẽ tự quét lại.</div>`
+                     : `<div class="meta">Có thể rời trang; quét vẫn chạy trên máy chủ.</div>`}
+    </div>`;
   }
+  const ok = job.status === "COMPLETED" || job.status === "PARTIAL";
+  const summary = ok ? `${job.leads_found_count} lead mới${job.status === "PARTIAL" ? " (một số nguồn lỗi)" : ""}`
+                     : job.status === "LOGIN_REQUIRED" ? "Chưa đăng nhập" : "Thất bại";
+  return `<details class="scan-status ${ok ? "ok" : "failed"}">
+    <summary><b>Lần quét cuối:</b> ${esc(summary)} · ${esc(relativeTime(utcDate(job.completed_at || job.started_at).toISOString()))}</summary>
+    ${!ok && job.error_message ? `<div class="scan-error">${esc(job.error_message)}</div>` : ""}
+    <ol class="scan-steps">${steps.map(st => `<li class="done"><span class="meta">${esc(st.at)}</span> ${esc(st.step)}</li>`).join("")}</ol>
+  </details>`;
+}
+
+function paintScanState(channelId){
+  const box = document.getElementById(`scan-status-${channelId}`);
+  if (box) box.innerHTML = scanStatusHTML(channelId);
+  const active = scanIsActive(socialJobs[channelId]);
+  document.querySelectorAll(`[data-scan-btn="${channelId}"]`).forEach(btn => {
+    btn.disabled = active;
+    btn.innerHTML = `${icon("scan-line")} ${active ? "Đang quét..." : "Quét ngay"}`;
+  });
+  const card = document.querySelector(`[data-scan-card="${channelId}"]`);
+  if (card) card.classList.toggle("scanning", active);
+  const banner = document.getElementById("scan-banner");
+  if (banner) banner.innerHTML = scanBannerHTML();
+}
+
+function scanBannerHTML(){
+  const live = Object.entries(socialJobs).filter(([, job]) => scanIsActive(job));
+  if (!live.length) return "";
+  return `<div class="scan-banner"><span class="scan-spinner" aria-hidden="true"></span>
+    Đang quét ${live.map(([ch, job]) => `<b>${esc(SCAN_NAMES[ch] || ch)}</b> (${esc((job.progress.at(-1) || {}).step || "...")})`).join(", ")}</div>`;
+}
+
+// Poll one job until it ends; a login pause waits for the login window, then re-scans.
+const scanWatchers = {};
+async function watchScanJob(channelId, onDone){
+  if (scanWatchers[channelId]) return;
+  scanWatchers[channelId] = true;
   try {
-    const res = await fetch("/api/social-leads/scan-now", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ channel_id: channelId })
-    });
-    const result = await res.json();
-    if (result.status === "login_required") {
-      if (await waitForScannerLogin(channelId, btnEl)) return await triggerSocialScan(channelId, btnEl);
-      return;
+    for (;;) {
+      paintScanState(channelId);
+      const job = socialJobs[channelId];
+      if (!scanIsActive(job)) break;
+      await new Promise(r => setTimeout(r, 1500));
+      if (job.status === "LOGIN_REQUIRED") {
+        const st = await (await fetch(`/api/social-leads/login-status?channel_id=${channelId}`)).json();
+        if (st.state === "connected") { delete scanWatchers[channelId]; return startScan(channelId, onDone); }
+        if (st.state === "failed") {
+          job.status = "FAILED"; job.error_message = `Đăng nhập chưa xong: ${st.message}`;
+          job.completed_at = new Date().toISOString().slice(0, 19).replace("T", " ");
+        }
+        continue;
+      }
+      const res = await fetch(`/api/social-leads/jobs/${job.id}`);
+      if (res.ok) socialJobs[channelId] = (await res.json()).job;
     }
-    if (result.status === "success") {
-      // 0 new leads needs a why (nothing matched? all already saved?) — the job's diagnostics say.
-      const why = !result.leads_found && result.error ? `\n\n${result.error.split(" | ").join("\n")}` : "";
-      alert(`Quét thành công! Tìm thấy ${result.leads_found} lead mới cho kênh ${channelId.toUpperCase()}${why}`);
-      await loadSocialScannerData();
-    } else if (result.status === "partial") {
-      alert(`Quét một phần: ${result.leads_found} lead đã xác minh. ${result.error || "Một số nguồn không đọc được."}`);
-      await loadSocialScannerData();
-    } else {
-      alert("Có lỗi xảy ra: " + (result.error || "Không thể quét"));
-    }
-  } catch(e) {
-    alert("Lỗi kết nối server: " + e);
   } finally {
-    if (btnEl) {
-      btnEl.disabled = false;
-      btnEl.innerHTML = `${icon("scan-line")} Quét ngay`;
-    }
+    delete scanWatchers[channelId];
   }
+  paintScanState(channelId);
+  if (onDone) onDone(socialJobs[channelId]);
 }
 
-let facebookPageData = {channel: null, leads: [], loading: false};
-
-async function loadFacebookPageData() {
+async function startScan(channelId, onDone){
   try {
-    const [channelsResponse, leadsResponse] = await Promise.all([
-      fetch("/api/social-leads/channels"),
-      fetch("/api/social-leads/leads?channel_id=facebook"),
-    ]);
-    const channels = await channelsResponse.json();
-    const leads = await leadsResponse.json();
-    facebookPageData.channel = (channels.channels || []).find(channel => channel.id === "facebook") || null;
-    facebookPageData.leads = leads.leads || [];
-    const container = document.getElementById("facebook-page-container");
-    if (container) container.innerHTML = renderFacebookPageHTML();
-  } catch (error) {
-    console.error("Failed to load Facebook Group page:", error);
+    const out = await (await fetch("/api/social-leads/scan-now", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({channel_id: channelId})})).json();
+    if (!out.job) throw new Error(out.error || "không bắt đầu được");
+    socialJobs[channelId] = out.job;
+  } catch (e) {
+    socialJobs[channelId] = {status: "FAILED", progress: [], error_message: "Không gửi được lệnh quét: " + e.message,
+                             started_at: new Date().toISOString().slice(0, 19).replace("T", " ")};
   }
+  return watchScanJob(channelId, onDone);
 }
+
+function triggerSocialScan(channelId){
+  return startScan(channelId, () => loadSocialScannerData());   // refresh counts + leads table
+}
+
+// The elapsed clock on running cards ticks without re-rendering anything else.
+setInterval(() => {
+  document.querySelectorAll("[data-scan-elapsed]").forEach(el => {
+    const job = socialJobs[el.dataset.scanElapsed];
+    if (scanIsActive(job)) el.textContent = scanElapsed(job);
+  });
+}, 1000);
 
 async function saveFacebookGroupConfig(scanAfterSave) {
   const source = document.getElementById("facebook-group-url")?.value.trim();
@@ -752,22 +807,13 @@ async function saveFacebookGroupConfig(scanAfterSave) {
   }
 }
 
-async function triggerFacebookGroupScan() {
-  const result = await (await fetch("/api/social-leads/scan-now", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({channel_id: "facebook"}),
-  })).json();
-  if (result.status === "login_required") {
-    if (await waitForScannerLogin("facebook", null)) return await triggerFacebookGroupScan();
-    return;
-  }
-  if (result.status !== "success" && result.status !== "partial") {
-    alert(result.error || "Facebook Group scan failed");
-    return;
-  }
-  alert(`${result.status === "partial" ? "Quét một phần" : "Quét thành công"}: ${result.leads_found} comment mới`);
-  await loadFacebookPageData();
+function triggerFacebookGroupScan() {
+  return startScan("facebook", job => {
+    if (job.status === "COMPLETED" || job.status === "PARTIAL")
+      alert(`${job.status === "PARTIAL" ? "Quét một phần" : "Quét thành công"}: ${job.leads_found_count} lead mới`);
+    else alert(job.error_message || "Facebook Group scan failed");
+    loadFacebookPageData();
+  });
 }
 
 function renderFacebookPageHTML() {
@@ -846,7 +892,7 @@ function renderSocialScannerHTML() {
       : ch.description;
 
     return `
-      <div class="social-card">
+      <div class="social-card ${scanIsActive(socialJobs[ch.id]) ? "scanning" : ""}" data-scan-card="${ch.id}">
         <div class="social-card-head">
           <div class="social-brand-info">
             <div class="social-icon-box">${socialChannelIcon(ch.id)}</div>
@@ -877,13 +923,12 @@ function renderSocialScannerHTML() {
         <div class="social-tags-wrap">${tagsHtml}</div>
 
         <div class="social-card-actions">
-          <button class="btn-scan-primary" onclick="triggerSocialScan('${ch.id}', this)">${icon("scan-line")} Quét ngay</button>
+          <button class="btn-scan-primary" data-scan-btn="${ch.id}" onclick="triggerSocialScan('${ch.id}')"
+            ${scanIsActive(socialJobs[ch.id]) ? "disabled" : ""}>${icon("scan-line")} ${scanIsActive(socialJobs[ch.id]) ? "Đang quét..." : "Quét ngay"}</button>
           <button class="btn-scan-secondary" onclick="openChannelConfigModal('${ch.id}')">⚙️ Cấu hình</button>
         </div>
 
-        <div class="social-card-footer">
-          <span>Cập nhật: ${esc(relativeTime(ch.last_scanned_at))}</span>
-        </div>
+        <div id="scan-status-${ch.id}">${scanStatusHTML(ch.id)}</div>
 
       </div>
     `;
@@ -898,6 +943,7 @@ function renderSocialScannerHTML() {
   
 
   return `
+    <div id="scan-banner">${scanBannerHTML()}</div>
     <div class="social-card-grid">${cardsHtml}</div>
   `;
 }
