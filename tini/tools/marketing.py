@@ -32,7 +32,10 @@ def make_tool() -> Tool:
             "affiliate_net_margin{margin,commission_rate}; ltv{aov,purchases_per_customer?,margin?}; "
             "payback{cac,monthly_margin_per_customer}. "
             "Với 'compare' (so hai kỳ), inputs={prev:{spend,orders,revenue}, curr:{...}}. "
-            "margin và commission_rate là tỷ lệ 0-1 (60 hiểu là 60%). Thiếu số thì trả lỗi nêu tên trường: hãy hỏi lại người dùng."
+            "margin và commission_rate là tỷ lệ 0-1 (60 hiểu là 60%). Không tự giả định biên lợi nhuận: thiếu margin thì hỏi người dùng, "
+            "và không kết luận lời/lỗ khi chưa có nó. Thiếu số khác thì tool trả lỗi nêu tên trường: hãy hỏi lại. "
+            "Ra kết quả thì nói số trước, rồi một câu đọc: so với ROAS hòa vốn (1/biên) và thay đổi so với kỳ trước; "
+            "tách đơn ads trả phí khỏi đơn affiliate."
         ),
         input_schema={
             "type": "object",

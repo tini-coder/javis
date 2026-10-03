@@ -74,5 +74,11 @@ def test_tool_is_registered(tmp_path):
 def test_soul_rule_and_skill_trigger():
     assert "calc_marketing_metrics" in DEFAULT_SOUL
     loader = SkillLoader([Path(__file__).resolve().parents[2] / "skills"])
-    for msg in ("báo cáo ads tháng 9, ROAS và CPA bao nhiêu", "ROAS hòa vốn nếu biên 60%, CPA 600k"):
+    for msg in (
+        "báo cáo ads tháng 9, ROAS và CPA bao nhiêu",
+        "phân tích chỉ số ads tháng 9 cho tôi",
+        "báo cáo ads tháng 9 của Zoom Javis",
+        "ROAS hòa vốn nếu biên 60%",
+        "tôi chạy quảng cáo lỗ hay lời",
+    ):
         assert "marketing-metrics" in [s.name for s in loader.match(msg)], msg

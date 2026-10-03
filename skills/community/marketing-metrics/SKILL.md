@@ -1,6 +1,6 @@
 ---
 name: marketing-metrics
-description: Marketing and digital-product metrics - ads report, ROAS, CPA, break-even ROAS, CVR, CTR, AOV, EPC, LTV, profit, affiliate commission and margin, month-over-month comparison. Use for "chi so ads", "bao cao ads thang", "chi phi moi don", "hoa hong affiliate", "hoa von", "ROAS bao nhieu", "co loi khong".
+description: Marketing and digital-product metrics - ads report, ROAS, CPA, break-even ROAS, CVR, CTR, AOV, EPC, LTV, profit, affiliate commission and margin, month-over-month comparison. Dùng cho "báo cáo ads tháng", "chỉ số quảng cáo", "chi phí mỗi đơn", "hoa hồng affiliate", "hòa vốn", "lời hay lỗ", "ROAS bao nhiêu".
 ---
 
 ## Instructions

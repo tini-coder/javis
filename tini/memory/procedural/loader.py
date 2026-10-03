@@ -11,8 +11,9 @@ Progressive disclosure, the part that matters:
      (capped), the rest are listed by name — there is no file-read tool to
      fetch them on demand, and adding one to every prompt costs more
 
-Choosing a skill: keyword overlap with the English description (below) never
-fires for a Vietnamese message, so when JEV is enabled the choice is a typed
+Choosing a skill: keyword overlap counts Unicode words, so a skill whose
+description includes Vietnamese phrases can match a Vietnamese message; an
+English-only description never fires for one, so when JEV is enabled the choice is a typed
 JEV question over the installed skills instead, with keywords as the fallback.
 """
 
@@ -148,10 +149,10 @@ class SkillLoader:
         the score in your head."""
         if self._scan_sig() != self._sig:   # a skill was added/edited — reload
             self.refresh()
-        msg_words = set(re.findall(r"[a-z0-9]{3,}", message.lower()))
+        msg_words = set(re.findall(r"\w{3,}", message.lower()))
         scored = []
         for skill in self.skills:
-            skill_words = set(re.findall(r"[a-z0-9]{3,}", (skill.name + " " + skill.description).lower()))
+            skill_words = set(re.findall(r"\w{3,}", (skill.name + " " + skill.description).lower()))
             overlap = len(msg_words & skill_words)
             if overlap >= 2:
                 scored.append((overlap, skill))
