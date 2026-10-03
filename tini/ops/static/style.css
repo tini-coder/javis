@@ -2,10 +2,11 @@
     /* let native UI (scrollbars, form controls) follow the active scheme,
        otherwise they stay light even in dark mode */
     color-scheme:light dark;
-    /* Warm paper + ink + orange: the tiniCoder YouTube brand (banner, thumbnails).
+    /* Accent colours follow the tiniCoder YouTube brand (banner, thumbnails):
        --accent is a deep orange so white text on it stays readable (4.5:1);
-       --accent-2 is the banner's yellow underline, for highlights only. */
-    --bg:#f7f3ec;--panel:#fffdf9;--line:#ebe4d8;--line2:#ddd4c5;
+       --accent-2 is the banner's yellow underline, for highlights only.
+       Surfaces stay the neutral greys. */
+    --bg:#fafaf9;--panel:#ffffff;--line:#e7e6e4;--line2:#d9d8d5;
     --ink:#1a1714;--ink2:#6b645b;--ink3:#a69d90;
     --accent:#d9480f;--accent-soft:#fdeee3;--accent-2:#f5b82e;
     --good:#1f7a4d;--good-soft:#e8f4ee;--bad:#c0392b;--bad-soft:#faeceb;
@@ -14,7 +15,7 @@
   .ui-icon{width:1em;height:1em;stroke-width:2;vertical-align:-.16em;flex:none}
   button .ui-icon,.save .ui-icon{vertical-align:-.18em}
   @media (prefers-color-scheme:dark){:root{
-    --bg:#141210;--panel:#1c1916;--line:#2b2621;--line2:#3a332c;
+    --bg:#101012;--panel:#18181b;--line:#26262a;--line2:#333338;
     --ink:#f2ece3;--ink2:#a89f93;--ink3:#6e665c;
     --accent:#ff7a2f;--accent-soft:#3a2416;--accent-2:#f5b82e;
     --good:#4cc38a;--good-soft:#12291d;--bad:#e5655a;--bad-soft:#331714;
