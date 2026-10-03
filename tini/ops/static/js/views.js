@@ -2570,19 +2570,26 @@ function crmLeadTrend() {   // leads per month, last 6 months, from crmLeadsList
 }
 
 function crmLeadTrendHTML() {
+  // One series over six months: a headline (this month + change) and quiet
+  // columns. Only the current month is labelled and drawn in full accent; the
+  // rest are tinted, and every column has a hover tooltip.
   const months = crmLeadTrend();
   const max = Math.max(1, ...months.map(m => m.count));
-  return `<div class="ov-card-head">
-      <span class="ov-title">Lead 6 tháng</span>
-      <span class="ov-sub">${months.at(-1).count} tháng này · ${months.at(-2).count} tháng trước</span>
-    </div>
-    <div class="ov-bars">${months.map(m => `
-      <div class="ov-bar" title="${m.label}: ${m.count} lead">
-        <span class="ov-bar-n">${m.count}</span>
-        <span class="ov-bar-fill" style="height:${Math.round(m.count / max * 100)}%"></span>
-        <span class="ov-bar-label">${m.label}</span>
+  const now = months.at(-1), prev = months.at(-2);
+  const delta = prev.count ? Math.round((now.count - prev.count) / prev.count * 100) : null;
+  const deltaText = delta === null ? (now.count ? "mới so với tháng trước" : "chưa có lead")
+    : `${delta >= 0 ? "↑" : "↓"} ${Math.abs(delta)}% so với ${prev.label}`;
+  const total = months.reduce((n, m) => n + m.count, 0);
+  return `<div class="lt-head"><span class="lt-title">Lead 6 tháng</span><span class="lt-total">${total} tổng</span></div>
+    <div class="lt-hero"><b>${now.count}</b><span>lead tháng này</span>
+      <span class="lt-delta ${delta === null ? "" : delta >= 0 ? "up" : "down"}">${esc(deltaText)}</span></div>
+    <div class="lt-chart" role="img" aria-label="Lead mỗi tháng: ${months.map(m => `${m.label} ${m.count}`).join(", ")}">
+      ${months.map((m, i) => `<div class="lt-col${i === months.length - 1 ? " now" : ""}" data-tip="${m.label}: ${m.count} lead">
+        ${i === months.length - 1 && m.count ? `<span class="lt-val">${m.count}</span>` : ""}
+        <span class="lt-bar" style="height:${m.count ? Math.max(4, Math.round(m.count / max * 100)) : 0}%"></span>
       </div>`).join("")}
-    </div>`;
+    </div>
+    <div class="lt-axis">${months.map(m => `<span>${m.label}</span>`).join("")}</div>`;
 }
 
 // "Agents chạy ngầm": the latest background-agent runs (spec 031), newest first,
@@ -2774,6 +2781,7 @@ function renderCrmOverviewHTML() {
             <div style="font-size:18px;font-weight:700;color:var(--ink);">$${Math.max((won + responded + contacted) * 250, 0).toLocaleString()}</div>
           </div>
         </section>
+        <section class="lt-card" id="crm-lead-trend">${crmLeadTrendHTML()}</section>
       </div>
       
       <div style="grid-column: 2; display:flex; flex-direction:column; gap:18px;">
@@ -2810,8 +2818,6 @@ function renderCrmOverviewHTML() {
         </section>
 
         ${next14DaysHTML}
-
-        <section class="ov-card" id="crm-lead-trend">${crmLeadTrendHTML()}</section>
       </div>
     </div>
   `;
