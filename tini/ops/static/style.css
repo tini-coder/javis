@@ -921,7 +921,8 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .social-card:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,0,0,.08);border-color:var(--line2)}
 .social-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .social-brand-info{display:flex;align-items:center;gap:12px}
-.social-icon-box{width:42px;height:42px;border-radius:10px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-size:20px;font-weight:700}
+/* Scan cards stay neutral; orange marks only hover, the running card and the nav. */
+.social-icon-box{width:42px;height:42px;border-radius:10px;background:var(--bg);color:var(--ink2);border:1px solid var(--line);display:grid;place-items:center;font-size:20px;font-weight:700}
 .social-title-area h3{font-size:16px;font-weight:700;margin:0;color:var(--ink)}
 .social-title-area p{font-size:12px;color:var(--ink3);margin:2px 0 0}
 .social-badges{display:flex;align-items:center;gap:6px}
@@ -934,15 +935,15 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .social-sub-metric{font-size:12px;color:var(--ink3);margin-top:6px}
 .social-chart-container{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
 .social-bars{display:flex;align-items:flex-end;gap:2px;height:42px;width:120px;padding:4px 0}
-.social-bar-col{flex:1;background:var(--accent);border-radius:2px 2px 0 0;opacity:.75;transition:opacity .15s ease}
-.social-bar-col:hover{opacity:1;background:var(--good)}
+.social-bar-col{flex:1;background:var(--ink3);border-radius:2px 2px 0 0;opacity:.55;transition:opacity .15s ease}
+.social-bar-col:hover{opacity:1;background:var(--accent)}
 .social-chart-label{font-size:10px;color:var(--ink3);font-family:var(--mono)}
 .social-tags-wrap{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
-.social-tag-chip{background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:500;padding:4px 10px;border-radius:6px;display:inline-flex;align-items:center;gap:4px}
+.social-tag-chip{background:var(--bg);color:var(--ink2);border:1px solid var(--line);font-size:12px;font-weight:500;padding:4px 10px;border-radius:6px;display:inline-flex;align-items:center;gap:4px}
 .social-tag-more{background:var(--bg);color:var(--ink2);border:1px solid var(--line);font-size:12px;font-weight:600;padding:4px 8px;border-radius:6px}
 .social-card-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
-.btn-scan-primary{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:10px;font-weight:600;font-size:13.5px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:background .15s ease,transform .1s ease}
-.btn-scan-primary:hover{background:#b93d0c}
+.btn-scan-primary{background:var(--ink);color:var(--panel);border:none;border-radius:10px;padding:10px;font-weight:600;font-size:13.5px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:background .15s ease,transform .1s ease}
+.btn-scan-primary:hover{background:var(--accent);color:#fff}
 .btn-scan-primary:active{transform:scale(.98)}
 .btn-scan-secondary{background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:10px;padding:10px;font-weight:600;font-size:13.5px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:background .15s ease}
 .btn-scan-secondary:hover{background:var(--panel);border-color:var(--ink3)}
