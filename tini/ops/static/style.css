@@ -2294,3 +2294,5 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .vault-switch input:checked + span::after{transform:translateX(14px)}
 .vault-switch input:focus-visible + span{outline:2px solid var(--accent);outline-offset:2px}
 .vault-graph-container.no-anim .vault-edge-flow{display:none}
+.social-tag-empty{font-size:12px;color:var(--ink3);cursor:pointer;padding:4px 0}
+.social-tag-empty:hover{color:var(--accent)}

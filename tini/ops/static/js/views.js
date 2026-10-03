@@ -886,13 +886,16 @@ function renderSocialScannerHTML() {
   
     
     // Segments tags
-    const segs = ch.segments || [];
+    // The card shows the keywords configured for this channel (Cấu hình), up
+    // to three, then "+N" with the rest in its tooltip.
+    let keywords = [];
+    try { keywords = JSON.parse(ch.target_keywords || "[]").map(k => String(k).trim()).filter(Boolean); } catch (e) { keywords = []; }
     const maxVisible = 3;
-    const visibleSegs = segs.slice(0, maxVisible);
-    const overflowCount = segs.length - maxVisible;
-    
-    const tagsHtml = visibleSegs.map(s => `<span class="social-tag-chip">${icon("folder")} ${esc(s.name)}</span>`).join("") +
-      (overflowCount > 0 ? `<span class="social-tag-more">+${overflowCount}</span>` : "");
+    const rest = keywords.slice(maxVisible);
+    const tagsHtml = keywords.length
+      ? keywords.slice(0, maxVisible).map(k => `<span class="social-tag-chip" title="Từ khoá">${icon("search")} ${esc(k)}</span>`).join("") +
+        (rest.length ? `<span class="social-tag-more" title="${esc(rest.join(", "))}">+${rest.length}</span>` : "")
+      : `<span class="social-tag-empty" onclick="openChannelConfigModal('${ch.id}')">Chưa đặt từ khoá · Cấu hình</span>`;
 
     // Activity distribution bars (24 hours)
     const act = ch.hourly_activity || [];
@@ -1288,6 +1291,9 @@ async function saveChannelConfig(channelId, triggerScanAfter) {
         ch.target_sources = JSON.stringify(rawSrcs);
       }
       closeChannelConfigModal();
+      // show the new keyword chips on the card right away
+      const scanPage = document.getElementById("social-scanner-view-container");
+      if (scanPage) scanPage.innerHTML = renderSocialScannerHTML();
       if (triggerScanAfter) {
         triggerSocialScan(channelId, null);
       } else {
