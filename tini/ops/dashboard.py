@@ -1360,6 +1360,12 @@ class Handler(BaseHTTPRequestHandler):
             stats = social_leads.get_crm_lead_stats(conn)
             conn.close()
             self._send_json(stats)
+        elif self.path.startswith("/api/social-leads/login-status"):
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.services.scanners import login
+            channel = parse_qs(urlparse(self.path).query).get("channel_id", [""])[0]
+            self._send_json(login.status(channel))
         elif self.path == "/api/crm/upcoming":
             from tini.ops.upcoming import upcoming
             conn, _ = self._db_user()

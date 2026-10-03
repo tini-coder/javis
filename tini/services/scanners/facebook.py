@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from tini.services.scanners.base import BaseSocialScanner, RawLead
+from tini.services.scanners.base import BaseSocialScanner, LoginRequired, RawLead
 
 logger = logging.getLogger(__name__)
 
@@ -220,7 +220,7 @@ def profile_path() -> Path:
     return Path(os.getenv("TINI_FACEBOOK_USER_DATA_DIR", ".tini/facebook-profile")).expanduser()
 
 
-class FacebookLoginRequired(RuntimeError):
+class FacebookLoginRequired(LoginRequired):
     """The browser profile has no Facebook session."""
 
 
@@ -324,11 +324,22 @@ async def _connect(timeout_s: int) -> str:
         try:
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             await page.goto("https://www.facebook.com/login", wait_until="domcontentloaded")
+            # Poll the COOKIE, not the page: logging in (e.g. "Sign in with Google")
+            # opens and closes tabs, and a page-bound wait dies with its tab.
             for _ in range(timeout_s):
                 if any(c["name"] == "c_user" for c in await ctx.cookies("https://www.facebook.com")):
-                    await page.wait_for_timeout(2_000)   # let Facebook finish writing the session
+                    await asyncio.sleep(2)   # let the site finish writing the session
                     return str(profile)
-                await page.wait_for_timeout(1_000)
+                if not ctx.pages:
+                    raise RuntimeError("closed")
+                await asyncio.sleep(1)
             raise RuntimeError("Hết thời gian chờ đăng nhập Facebook")
+        except Exception as exc:
+            if "closed" in str(exc).lower():   # the user closed the window
+                raise RuntimeError("Cửa sổ đã bị đóng trước khi đăng nhập Facebook xong") from None
+            raise
         finally:
-            await ctx.close()
+            try:
+                await ctx.close()
+            except Exception:  # noqa: BLE001 — already closed by the user
+                pass

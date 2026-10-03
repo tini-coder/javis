@@ -7,6 +7,7 @@
     tini connect youtube [client.json]      connect YouTube through browser OAuth
     tini connect facebook      log the social scanner's browser profile in to Facebook
     tini connect google-calendar  authorize Google Calendar (writes .tini/token.json)
+    tini connect linkedin      log the social scanner's browser profile in to LinkedIn
   tini voice                 talk to it (needs the [voice] extra)
   tini telegram              phone → laptop (needs TELEGRAM_BOT_TOKEN)
   tini discord               Discord → laptop (needs DISCORD_BOT_TOKEN)
@@ -67,6 +68,15 @@ def main() -> None:
             print(f"Google Calendar token saved at {connect_google_calendar(load_settings().home)}")
         except (RuntimeError, OSError, ValueError) as exc:
             print(f"Google Calendar connection failed: {exc}")
+            sys.exit(1)
+    elif args[0] == "connect" and len(args) >= 2 and args[1] in {"linkedin", "li"}:
+        from tini.services.scanners.linkedin import connect as connect_linkedin
+
+        print("Opening a browser - log in to LinkedIn there; it closes by itself once you're in.")
+        try:
+            print(f"LinkedIn session saved in {connect_linkedin()}")
+        except (RuntimeError, OSError) as exc:
+            print(f"LinkedIn connection failed: {exc}")
             sys.exit(1)
     elif args[0] == "connect" and len(args) >= 2 and args[1] in {"facebook", "fb"}:
         from tini.services.scanners.facebook import connect

@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from tini.services.lead_scoring import score_lead_intent
+from tini.services.scanners.base import LoginRequired
 from tini.services.scanners.facebook import FacebookScanner
 from tini.services.scanners.threads import ThreadsScanner
 from tini.services.scanners.tiktok import TikTokScanner
@@ -94,6 +95,12 @@ def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any
             "scanned_at": now_str,
             "error": job["error_message"] if job and job["error_message"] else "",
         }
+    except LoginRequired as exc:
+        # Logged out: open the login window now instead of only reporting it.
+        # The page polls /api/social-leads/login-status and re-scans when done.
+        from tini.services.scanners import login
+        return {"status": "login_required", "job_id": job_id, "channel_id": channel_id,
+                "error": str(exc), "login": login.start(channel_id)}
     except Exception as exc:
         return {
             "status": "error",

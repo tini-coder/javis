@@ -26,6 +26,11 @@ class RawLead:
     raw_metadata: dict = field(default_factory=dict)
 
 
+class LoginRequired(RuntimeError):
+    """The scanner's browser profile has no session for this site. The dashboard
+    answers it by opening a login window (scanners/login.py), not with an error."""
+
+
 class BaseSocialScanner(ABC):
     """Abstract base scanner adapter for social channels."""
 

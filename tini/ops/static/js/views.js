@@ -659,6 +659,23 @@ async function loadSocialScannerData() {
   }
 }
 
+// A scan that finds its browser profile logged out returns "login_required"; the
+// server has already opened a login window on this machine. Wait for the user to
+// log in there (poll), then run the scan again. Resolves true once logged in.
+async function waitForScannerLogin(channelId, btnEl) {
+  const name = channelId === "linkedin" ? "LinkedIn" : "Facebook";
+  alert(`Chưa đăng nhập ${name} cho scanner. Một cửa sổ đăng nhập vừa mở trên máy này: ` +
+        `hãy đăng nhập trong đó (để cửa sổ tự đóng). Đăng nhập xong sẽ tự quét lại.`);
+  if (btnEl) btnEl.innerHTML = `${icon("scan-line")} Chờ đăng nhập...`;
+  for (let i = 0; i < 165; i++) {            // ~5.5 min, a little past the window's 5 min
+    await new Promise(r => setTimeout(r, 2000));
+    const st = await (await fetch(`/api/social-leads/login-status?channel_id=${channelId}`)).json();
+    if (st.state === "connected") return true;
+    if (st.state === "failed") { alert(`Đăng nhập ${name} chưa xong: ${st.message}`); return false; }
+  }
+  return false;
+}
+
 async function triggerSocialScan(channelId, btnEl) {
   if (btnEl) {
     btnEl.disabled = true;
@@ -671,6 +688,10 @@ async function triggerSocialScan(channelId, btnEl) {
       body: JSON.stringify({ channel_id: channelId })
     });
     const result = await res.json();
+    if (result.status === "login_required") {
+      if (await waitForScannerLogin(channelId, btnEl)) return await triggerSocialScan(channelId, btnEl);
+      return;
+    }
     if (result.status === "success") {
       // 0 new leads needs a why (nothing matched? all already saved?) — the job's diagnostics say.
       const why = !result.leads_found && result.error ? `\n\n${result.error.split(" | ").join("\n")}` : "";
@@ -737,6 +758,10 @@ async function triggerFacebookGroupScan() {
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({channel_id: "facebook"}),
   })).json();
+  if (result.status === "login_required") {
+    if (await waitForScannerLogin("facebook", null)) return await triggerFacebookGroupScan();
+    return;
+  }
   if (result.status !== "success" && result.status !== "partial") {
     alert(result.error || "Facebook Group scan failed");
     return;

@@ -257,3 +257,53 @@ class LinkedInScanner(BaseSocialScanner):
         if self.last_errors and not leads:
             raise RuntimeError("LinkedIn scan failed: " + " | ".join(self.last_errors[:3]))
         return leads
+
+
+# --- logged-in browser profile (keyword search over posts) --------------------
+
+def profile_path():
+    import os
+    from pathlib import Path
+
+    return Path(os.getenv("TINI_LINKEDIN_USER_DATA_DIR", ".tini/linkedin-profile")).expanduser()
+
+
+def connect(timeout_s: int = 300) -> str:
+    """Open a VISIBLE browser on the scanner's LinkedIn profile so you log in
+    yourself; returns once LinkedIn sets its `li_at` session cookie."""
+    import asyncio
+
+    return asyncio.run(_connect(timeout_s))
+
+
+async def _connect(timeout_s: int) -> str:
+    import asyncio
+
+    from playwright.async_api import async_playwright
+
+    profile = profile_path()
+    profile.mkdir(parents=True, exist_ok=True)
+    async with async_playwright() as p:
+        ctx = await p.chromium.launch_persistent_context(str(profile), headless=False, locale="vi-VN")
+        try:
+            page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+            await page.goto("https://www.linkedin.com/login", wait_until="domcontentloaded")
+            # Poll the COOKIE, not the page: logging in (e.g. "Sign in with Google")
+            # opens and closes tabs, and a page-bound wait dies with its tab.
+            for _ in range(timeout_s):
+                if any(c["name"] == "li_at" for c in await ctx.cookies("https://www.linkedin.com")):
+                    await asyncio.sleep(2)   # let the site finish writing the session
+                    return str(profile)
+                if not ctx.pages:
+                    raise RuntimeError("closed")
+                await asyncio.sleep(1)
+            raise RuntimeError("Hết thời gian chờ đăng nhập LinkedIn")
+        except Exception as exc:
+            if "closed" in str(exc).lower():   # the user closed the window
+                raise RuntimeError("Cửa sổ đã bị đóng trước khi đăng nhập LinkedIn xong") from None
+            raise
+        finally:
+            try:
+                await ctx.close()
+            except Exception:  # noqa: BLE001 — already closed by the user
+                pass
