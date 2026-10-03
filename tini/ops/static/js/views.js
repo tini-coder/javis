@@ -2471,7 +2471,7 @@ async function openGmailMessage(messageId){
 // calendar events, workflow steps coming due, drafts waiting to be sent.
 let crmUpcoming = null;
 let crmUpcomingAt = 0;
-const UPCOMING_TAGS = {calendar: ["calendar", "#eef0fb", "#5e6ad2"], google: ["google", "#eef0fb", "#5e6ad2"],
+const UPCOMING_TAGS = {calendar: ["calendar", "var(--accent-soft)", "var(--accent)"], google: ["google", "var(--accent-soft)", "var(--accent)"],
                        workflow: ["workflow", "#eaf6ee", "#2f8a52"], draft: ["to send", "#faeceb", "#e5655a"]};
 function upcomingDayLabel(iso){
   const day = new Date(iso); if (isNaN(day)) return esc(iso);
@@ -2482,7 +2482,7 @@ function crmUpcomingRowsHTML(){
   if (!crmUpcoming) return `<div class="ov-empty">Đang tải...</div>`;
   if (!crmUpcoming.length) return `<div class="ov-empty">Chưa có gì. Lịch, workflow sắp chạy và tin nhắn nháp sẽ hiện ở đây.</div>`;
   return crmUpcoming.map(item => {
-    const [tag, bg, fg] = UPCOMING_TAGS[item.kind] || [item.kind, "#eef0fb", "#5e6ad2"];
+    const [tag, bg, fg] = UPCOMING_TAGS[item.kind] || [item.kind, "var(--accent-soft)", "var(--accent)"];
     const go = item.kind === "workflow" || item.kind === "draft" ? ` onclick="location.hash='#crm/workflows'"` : "";
     return `<div class="ov-item${go ? " link" : ""}"${go} title="${esc(item.detail || "")}">
       <span class="ov-when">${upcomingDayLabel(item.when)}</span>
@@ -2515,7 +2515,7 @@ function crmOverdueHTML(){
     <a class="ov-item link" href="${esc(i.url)}" target="_blank" rel="noopener">
       <span class="ov-when late">${i.days}d trễ</span>
       <span class="ov-main"><span class="ov-text">${esc(i.title)}</span>
-        <span class="ov-tag" style="background:${i.kind === "linear" ? "#eef0fb;color:#5e6ad2" : "#fdf1e6;color:#c05621"}">${i.kind === "linear" ? "linear" : "email"}</span>
+        <span class="ov-tag" style="background:${i.kind === "linear" ? "var(--accent-soft);color:var(--accent)" : "#fdf4dc;color:#a8670a"}">${i.kind === "linear" ? "linear" : "email"}</span>
         <span class="ov-meta">${esc(i.who)} · ${esc(i.detail)}</span></span>
     </a>`).join("");
   return `
@@ -2611,8 +2611,8 @@ function renderCrmOverviewHTML() {
       label: "Total Leads",
       value: total.toLocaleString(),
       delta: `${totalDelta >= 0 ? "↑" : "↓"} ${Math.abs(totalDelta).toFixed(1)}% this month`,
-      accent: "#5b63d9",
-      bg: "rgba(91,99,217,0.10)",
+      accent: "var(--accent)",
+      bg: "var(--accent-soft)",
       icon: "👥"
     },
     {
@@ -2642,11 +2642,12 @@ function renderCrmOverviewHTML() {
   ];
 
   const funnelStages = [
-    { name: "New Leads", value: newCount, fill: "#5e6ad2" },
-    { name: "Contacted", value: contacted, fill: "#5b9ef7" },
-    { name: "Qualified", value: responded, fill: "#60c7b1" },
-    { name: "Proposal", value: Math.max(Math.min(won + Math.max(contacted - responded, 0), 100), 0), fill: "#f3c76a" },
-    { name: "Won", value: won, fill: "#f1a4a4" }
+    // Warm scale to match the brand: orange -> amber -> yellow -> sand, won in green.
+    { name: "New Leads", value: newCount, fill: "#e8590c" },
+    { name: "Contacted", value: contacted, fill: "#f08c3b" },
+    { name: "Qualified", value: responded, fill: "#f5b82e" },
+    { name: "Proposal", value: Math.max(Math.min(won + Math.max(contacted - responded, 0), 100), 0), fill: "#c9a66b" },
+    { name: "Won", value: won, fill: "#2f9e6b" }
   ];
 
   const funnelWidths = [340, 280, 220, 160, 100];

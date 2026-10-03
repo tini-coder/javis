@@ -2,18 +2,21 @@
     /* let native UI (scrollbars, form controls) follow the active scheme,
        otherwise they stay light even in dark mode */
     color-scheme:light dark;
-    --bg:#fafaf9;--panel:#ffffff;--line:#e7e6e4;--line2:#d9d8d5;
-    --ink:#21201d;--ink2:#6f6e69;--ink3:#a3a29d;
-    --accent:#5e6ad2;--accent-soft:#eef0fb;
+    /* Warm paper + ink + orange: the tiniCoder YouTube brand (banner, thumbnails).
+       --accent is a deep orange so white text on it stays readable (4.5:1);
+       --accent-2 is the banner's yellow underline, for highlights only. */
+    --bg:#f7f3ec;--panel:#fffdf9;--line:#ebe4d8;--line2:#ddd4c5;
+    --ink:#1a1714;--ink2:#6b645b;--ink3:#a69d90;
+    --accent:#d9480f;--accent-soft:#fdeee3;--accent-2:#f5b82e;
     --good:#1f7a4d;--good-soft:#e8f4ee;--bad:#c0392b;--bad-soft:#faeceb;
     --mono:ui-monospace,'SF Mono',Menlo,monospace;
   }
   .ui-icon{width:1em;height:1em;stroke-width:2;vertical-align:-.16em;flex:none}
   button .ui-icon,.save .ui-icon{vertical-align:-.18em}
   @media (prefers-color-scheme:dark){:root{
-    --bg:#101012;--panel:#18181b;--line:#26262a;--line2:#333338;
-    --ink:#ececea;--ink2:#96959f;--ink3:#5f5e66;
-    --accent:#7c8aec;--accent-soft:#20223a;
+    --bg:#141210;--panel:#1c1916;--line:#2b2621;--line2:#3a332c;
+    --ink:#f2ece3;--ink2:#a89f93;--ink3:#6e665c;
+    --accent:#ff7a2f;--accent-soft:#3a2416;--accent-2:#f5b82e;
     --good:#4cc38a;--good-soft:#12291d;--bad:#e5655a;--bad-soft:#331714;
   }}
   *{box-sizing:border-box;margin:0}
@@ -937,8 +940,8 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .social-tag-chip{background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:500;padding:4px 10px;border-radius:6px;display:inline-flex;align-items:center;gap:4px}
 .social-tag-more{background:var(--bg);color:var(--ink2);border:1px solid var(--line);font-size:12px;font-weight:600;padding:4px 8px;border-radius:6px}
 .social-card-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
-.btn-scan-primary{background:#2563eb;color:#fff;border:none;border-radius:10px;padding:10px;font-weight:600;font-size:13.5px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:background .15s ease,transform .1s ease}
-.btn-scan-primary:hover{background:#1d4ed8}
+.btn-scan-primary{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:10px;font-weight:600;font-size:13.5px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:background .15s ease,transform .1s ease}
+.btn-scan-primary:hover{background:#b93d0c}
 .btn-scan-primary:active{transform:scale(.98)}
 .btn-scan-secondary{background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:10px;padding:10px;font-weight:600;font-size:13.5px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:background .15s ease}
 .btn-scan-secondary:hover{background:var(--panel);border-color:var(--ink3)}
@@ -959,7 +962,7 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .channel-pill.threads{background:#f3e8ff;color:#6b21a8}
 .channel-pill.google_maps{background:#ffedd5;color:#c2410c}
 .channel-pill.tiktok{background:#fce7f3;color:#be185d}
-.segment-tag-pill{background:#eff6ff;color:#2563eb;padding:4px 10px;border-radius:99px;font-size:11.5px;font-weight:500;display:inline-block}
+.segment-tag-pill{background:var(--accent-soft);color:var(--accent);padding:4px 10px;border-radius:99px;font-size:11.5px;font-weight:500;display:inline-block}
 
 .status-select.new{background:#eff6ff;color:#1d4ed8}
 .status-select.contacted{background:#fef3c7;color:#b45309}
@@ -1033,17 +1036,17 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
   align-items: center;
   gap: 5px;
   padding: 5px 12px;
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--accent-soft);
+  color: var(--accent);
   border-radius: 8px;
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
-  border: 1px solid #bfdbfe;
+  border: 1px solid #f6cfb5;
   transition: all 0.15s ease;
 }
 .post-link-btn:hover {
-  background: #2563eb;
+  background: var(--accent);
   color: #ffffff;
 }
 .btn-detail-view {
