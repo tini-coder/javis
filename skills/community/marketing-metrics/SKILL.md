@@ -29,7 +29,7 @@ call `calc_marketing_metrics` (one metric per call, or `compare` for two periods
 - Funnel leaks: low CTR is the ad, low CVR is the landing page or offer.
 
 More definitions and the vault layout (Products / Affiliate / Experiments) are
-in `references/`.
+in `references/`; copy-ready note templates are in `templates/`.
 
 ## Edge cases
 
