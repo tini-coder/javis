@@ -27,7 +27,8 @@ nào để một agent tự chạy định kỳ (quét lead, đọc inbox, theo 
 - Quan sát được: lịch sử mỗi lần chạy (trạng thái, mức, kết quả, đã gửi hay chưa).
 
 **Non-goals (lần này)**
-- Đẩy qua Telegram/Discord (gateway có sẵn — làm sau khi luồng dashboard ổn định).
+- Đẩy qua Discord/WhatsApp. (Telegram: cảnh báo **urgent** được đẩy tới TELEGRAM_ALLOWED_USER
+  khi đã cấu hình bot — xem FR-11.)
 - Agent **hành động** thay người dùng (gửi tin, sửa dữ liệu). Agent chỉ đọc và báo.
 - Lịch dạng cron đầy đủ.
 
@@ -55,6 +56,7 @@ nào để một agent tự chạy định kỳ (quét lead, đọc inbox, theo 
 | FR-8 | Chống trùng: cùng `agent_id` + cùng `TITLE` (chuẩn hoá) trong 24h → không gửi lại, lịch sử ghi `deduped`. |
 | FR-9 | Lịch sử chạy (`background_agent_runs`): thời gian, trạng thái, mức (agent / JEV / cuối), tiêu đề, kết quả rút gọn, `notified`. |
 | FR-10 | API: list / save / delete / run-now / runs; quyền `settings.read` / `settings.write`. |
+| FR-11 | Mức `urgent` còn được gửi qua Telegram (Bot API, stdlib) tới các id trong `TELEGRAM_ALLOWED_USER`; không có token hoặc không có id cho phép → không gửi. |
 
 ## 5. Safety & cost
 

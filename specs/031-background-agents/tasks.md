@@ -9,3 +9,4 @@
 - [x] T6 UI: `js/agents.js` panel on `#tools/subagents`
 - [x] T7 Evals: `evals/deterministic/test_background_agents.py`
 - [x] T8 Live check on the running dashboard
+- [x] T9 Urgent findings also pushed to Telegram (allowed users only)

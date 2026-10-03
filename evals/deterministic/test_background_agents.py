@@ -124,3 +124,17 @@ def test_mcp_write_tools_are_refused_by_name():
                "linear_list_issues", "search_web", "read_gmail_today", "trigger_lead_scan"]
     assert bg.allowed_tools(offered) == ["linear_list_issues", "search_web", "read_gmail_today",
                                          "trigger_lead_scan"]
+
+
+def test_telegram_push_only_to_allowed_users(monkeypatch):
+    """Urgent findings go to the phone, but only to TELEGRAM_ALLOWED_USER — never to "anyone"."""
+    from tini.gateway import telegram
+
+    sent = []
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "x")
+    monkeypatch.setenv("TELEGRAM_ALLOWED_USER", "")
+    assert telegram.push("hi", sender=sent.append) == 0 and sent == []
+    monkeypatch.setenv("TELEGRAM_ALLOWED_USER", "111,222")
+    assert telegram.push("hi", sender=sent.append) == 2 and sent == ["111", "222"]
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN")
+    assert telegram.push("hi", sender=sent.append) == 0

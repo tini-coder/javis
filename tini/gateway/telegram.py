@@ -33,6 +33,36 @@ def _allowed_ids() -> set[str]:
     return {p.strip() for p in os.getenv("TELEGRAM_ALLOWED_USER", "").split(",") if p.strip()}
 
 
+def push(text: str, sender=None) -> int:
+    """Send `text` to every TELEGRAM_ALLOWED_USER (a private chat's id is the
+    user's id). Used by background agents for urgent findings. Plain Bot API
+    over urllib — no extra needed, works whether or not the bot is polling.
+    With no token or no allowed users it sends nothing: pushing to "anyone"
+    is not a thing. Returns how many messages went out; never raises."""
+    import json
+    import urllib.request
+
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    users = sorted(_allowed_ids())
+    if not token or not users:
+        return 0
+
+    def http_send(chat_id: str) -> None:
+        body = json.dumps({"chat_id": chat_id, "text": text[:4000]}).encode()
+        req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body,
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=15).close()
+
+    sent = 0
+    for chat_id in users:
+        try:
+            (sender or http_send)(chat_id)
+            sent += 1
+        except Exception:  # noqa: BLE001 — a failed push must not break the agent run
+            pass
+    return sent
+
+
 def posture() -> str:
     """Who can reach this bot, printed at startup. A silent default is how an
     assistant ends up serving strangers without its owner noticing."""

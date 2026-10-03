@@ -2386,6 +2386,9 @@ def _background_hooks():
             "source": cfg["name"], "type": f"agent.{run['level']}", "entity_id": cfg["id"],
             "priority": {"urgent": "urgent", "warning": "high"}.get(run["level"], "normal"),
             "message": run["title"]})
+        if run["level"] == "urgent":   # urgent also reaches the phone, when Telegram is set up
+            from tini.gateway.telegram import push
+            push(f"[URGENT] {cfg['name']}: {run['title']}\n\n{run['result'][:3000]}")
 
     def judge(text: str):
         if not getattr(get_agent().settings, "jev_enabled", False):
