@@ -10,9 +10,25 @@ const gateBadge = g => !g ? "" :
 
 // A tool call renders as a status row (dot + one-line summary); the raw output
 // hides behind a disclosure so an ugly osascript error never floods the page.
+// browse_web's reply starts with a fixed header (tools/browser.py format_result);
+// parse it so the visited page shows as a browser card with its screenshot.
+function browseCard(x){
+  if (x.tool !== "browse_web" || typeof x.output !== "string") return "";
+  const m = x.output.match(/^Opened: (\S+)\nTitle: (.*)\nScreenshot: screens\/([\w.-]+\.jpg)/);
+  if (!m || !/^https?:\/\//.test(m[1])) return "";
+  const [, url, title, shot] = m;
+  return `<div class="browse-card">
+    <div class="browse-bar"><span class="browse-dots"><i></i><i></i><i></i></span>
+      <a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${esc(url)}</a></div>
+    <a href="/api/screens/${esc(shot)}" target="_blank" rel="noopener"><img src="/api/screens/${esc(shot)}" alt="${esc(title)}" loading="lazy"></a>
+    <div class="browse-title">${esc(title)}</div>
+  </div>`;
+}
+
 const toolRow = x => `<div class="tool ${x.status||"ok"}">
   <div class="tool-head"><span class="dot ${x.status||"ok"}"></span><code>${esc(x.tool)}</code>
     ${x.summary?`<span style="color:var(--ink2)">${esc(x.summary)}</span>`:""}</div>
+  ${browseCard(x)}
   ${x.output!==undefined?`<details><summary>args &amp; raw output</summary>
     <pre>${esc(x.tool)}(${esc(JSON.stringify(x.args,null,1))})\n\n${esc(x.output)}</pre>
   </details>`:""}

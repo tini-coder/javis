@@ -413,7 +413,7 @@ something, but nothing is over-promised (they report "coming soon", and the dash
 | Sub-Agents | `delegate_task` | **live** — delegates coding tasks to pi |
 | Graph workflows | [`tini/graph/`](tini/graph) | **live** behind `TINI_GRAPH_WORKFLOWS=1` — [triage-first turns](#graph-workflows--when-a-turn-needs-shape) |
 | Terminal tool | `run_command` | skeleton — needs a real sandbox + safety surface first |
-| Browser tool | `browse_web` | skeleton — `search_web` already covers read-only lookups |
+| Browser tool | `browse_web` | opens one page headless (Playwright, `[social-scan]`), returns its text, shows a screenshot in chat; read-only, public URLs only |
 | Cron Job | `schedule_task` | skeleton — `make brief` + a system cron line covers it today |
 
 The point of a teaching repo is a readable core; these come alive one at a time, tested.

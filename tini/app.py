@@ -112,7 +112,11 @@ class Tini:
                 "iterations": result.iterations,
                 "usage": result.usage,
                 "latency_ms": int((time.perf_counter() - t0) * 1000),
-                "tools": [{"tool": c["tool"], "status": _status(c["output"])}
+                # browse_web keeps its 3-line header so the screenshot card
+                # redraws when the thread is reopened.
+                "tools": [{"tool": c["tool"], "status": _status(c["output"]),
+                           **({"output": "\n".join(c["output"].split("\n")[:3])}
+                              if c["tool"] == "browse_web" else {})}
                           for c in result.tool_calls],
                 # which brain answered this turn — so a reopened thread (or a
                 # thread you switched models mid-way) shows it per card. A quick

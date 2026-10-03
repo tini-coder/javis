@@ -46,6 +46,7 @@ from tini.integrations import (
 )
 from tini.ops import auth, browser_agent, commands, compare_history, jev_arena
 from tini.ops.alerts import demo_alerts, handle_webhook_event, list_alerts, register_alert_listener, verify_webhook_auth
+from tini.tools.browser import screen_path
 from tini.ops.arena import (
     compare_clear,
     compare_delete_run,
@@ -189,7 +190,7 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None,
                    "reason": (triage or {}).get("reason", "")} if route else None),
         "tools": [{"tool": c["tool"], "args": c["args"], "output": c["output"],
                    "status": _tool_status(c["output"]),
-                   "summary": (c["output"] or "").split(". ")[0][:120]} for c in result.tool_calls],
+                   "summary": (c["output"] or "").split(". ")[0].split("\n")[0][:120]} for c in result.tool_calls],
         "consolidation": {"new_facts": cons["new_facts"]} if cons else None,
         "iterations": result.iterations,
         "usage": result.usage,
@@ -1569,10 +1570,20 @@ class Handler(BaseHTTPRequestHandler):
 
             rel = unquote(parse_qs(urlparse(self.path).query).get("path", [""])[0])
             self._send(json.dumps(reveal_path(rel)).encode(), "application/json")
+        elif self.path.startswith("/api/screens/"):
+            self._serve_screen(self.path)
         elif self.path.startswith("/static/"):
             self._serve_static(self.path)
         else:
             self._send((STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
+
+    def _serve_screen(self, path: str) -> None:  # browse_web screenshots (outbox/screens)
+        target = screen_path(load_settings().home, path.split("/api/screens/", 1)[1].split("?")[0])
+        if target is None:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self._send(target.read_bytes(), "image/jpeg")
 
     def _serve_static(self, path: str) -> None:  # the frontend files
         name = path.split("/static/", 1)[1].split("?")[0]
