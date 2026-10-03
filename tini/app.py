@@ -6,6 +6,8 @@ session → loop. If you want to understand the repo in one place, start here.
 
 from __future__ import annotations
 
+import os
+
 from tini.config import Settings, load_settings
 from tini.db import connect
 from tini.loop.agent import LoopResult, Observer, run_loop
@@ -164,8 +166,13 @@ class Tini:
         )
 
     def _automatic_specialist_context(self, user_message: str, notify) -> str:
-        """Run one clear specialist before the leader; ambiguity stays on the loop."""
-        if not self.settings.experimental:
+        """Run one clear specialist before the leader; ambiguity stays on the loop.
+
+        Off unless TINI_SPECIALIST_AUTOROUTE=1. Keyword routing sent "what's on my
+        calendar today" to the researcher (72s, invented events) while the leader
+        answers it with one tool call; the leader can still delegate on its own
+        through the sub-agent tools, and scheduled work lives in background agents."""
+        if not self.settings.experimental or os.getenv("TINI_SPECIALIST_AUTOROUTE", "") not in ("1", "true", "on"):
             return ""
         manager = getattr(self.tools, "subagent_manager", None)
         orchestrator = getattr(manager, "orchestrator", None)

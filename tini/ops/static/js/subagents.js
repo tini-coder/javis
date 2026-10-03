@@ -1,6 +1,7 @@
 // tini dashboard — native sub-agent control surface.
 
 let subagentSelected = null;
+let subagentAdvancedOpen = false;
 
 function subagentStatus(status){
   const cls = ["completed"].includes(status) ? "pass" : ["failed","timed_out","cancelled"].includes(status) ? "fail" : "live";
@@ -113,6 +114,14 @@ function subagentsView(d){
     subagentPollTimer = setTimeout(() => refreshSubagents(), 2000);
   }
 
+  // Everything below is the in-turn machinery (specialists the main agent can
+  // delegate to, manual spawns, their runs). Day to day, background agents above
+  // are what matters, so this is collapsed; the open state survives the 5s poll.
+  const runCount = (s.runs || []).length;
+  h += `<details class="subagent-advanced" ${subagentAdvancedOpen ? "open" : ""}
+      ontoggle="subagentAdvancedOpen = this.open">
+    <summary><b>Nâng cao: agent con trong lượt chat</b>
+      <span class="meta">${s.specialists.length} specialists · ${runCount} lượt chạy · agent chính tự giao việc khi cần</span></summary>`;
   h += `<section class="subagent-specialists">
     <div class="subagent-toolbar"><h2 style="margin:0">Specialists</h2><span class="meta">${s.specialists.length} registered capabilities</span></div>
     <div class="specialist-grid">${specialistCards(s)}</div>
@@ -155,7 +164,7 @@ function subagentsView(d){
     const spec = s.specialists.find(item => item.name === window.specialistConfigName);
     if (spec) h += specialistConfigModal(s, spec);
   }
-  return h + `</section></div>`;
+  return h + `</section></div></details>`;
 }
 
 function openSpecialistConfig(name){
