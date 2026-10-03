@@ -2689,7 +2689,7 @@ function renderCrmOverviewHTML() {
       </div>
       
       <div style="grid-column: 2; display:flex; flex-direction:column; gap:18px;">
-        <div style="display:flex; justify-content: flex-end; margin-top: 12px;">
+        <div style="display:flex; justify-content: center; margin-top: 12px;">
           <div style="display:flex;align-items:center;background:#f3f4f6;border-radius:8px;padding:4px;gap:4px;">
             <button type="button" onclick="setVaultGraphMode('galaxy')" id="btn-graph-mode-galaxy" style="border:none;background:#fff;color:#111827;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,0.05);transition:all 0.2s;">Galaxy</button>
             <button type="button" onclick="setVaultGraphMode('cosmos')" id="btn-graph-mode-cosmos" style="border:none;background:transparent;color:#6b7280;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Cosmos</button>

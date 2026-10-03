@@ -1261,11 +1261,10 @@ function renderVaultViewHTML() {
 
   return `
     <div class="vault-shell" style="border: none; background: transparent; overflow: visible;">
-      <div style="position: absolute; right: 16px; top: 16px; left: 16px; z-index: 10; display: flex; justify-content: space-between; pointer-events: none;">
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; pointer-events: auto; align-items: flex-start; margin-right: 40px;">
-          ${folderBtnsHtml}
-        </div>
-        <div style="pointer-events: auto;">
+      <!-- Settings stays over the graph's top-right corner; the folder filter
+           sits in its own row under the graph instead of covering it. -->
+      <div style="position: absolute; right: 16px; top: 16px; z-index: 10;">
+        <div>
           <button type="button" onclick="openLocalVaultFolder()" style="background:transparent; border:none; cursor:pointer; padding: 4px; display: flex; align-items: center; justify-content: center; border-radius: 6px; transition: background 0.2s; color: #6b7280;" title="Settings">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
@@ -1276,6 +1275,7 @@ function renderVaultViewHTML() {
       </div>
 
       <div id="vault-graph-svg-container" class="vault-graph-container"></div>
+      <div class="vault-folder-filters">${folderBtnsHtml}</div>
       <div id="vault-inspector-drawer" class="vault-inspector-drawer" style="display:none"></div>
     </div>
   `;

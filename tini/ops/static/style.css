@@ -2233,3 +2233,4 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .scan-status.cancelled summary{color:var(--ink3)}
 /* CRM overview: the vault graph is the page's centrepiece; give it room. */
 #crm-overview-container .vault-graph-container{height:clamp(560px,78vh,900px)}
+.vault-folder-filters{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:12px 16px 4px}
