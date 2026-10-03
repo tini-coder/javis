@@ -63,11 +63,10 @@ const gateSplit = s => {
 
 // --- Chat gateway: type here, watch the harness run (turns kept in memory)
 const CHAT = [];
-// The gate → tools → reply stage strip, shared by the live card and the
-// completed/replayed card so the markup can't drift. `live` lights stages up
-// (gate flips to done once decided, reply "on" once text streams); otherwise
-// every stage is done and the strip carries the .tele class (hidden by the
-// stats toggle). (.stages is flexbox, so inter-span whitespace is irrelevant.)
+// The graph → gate → tools → reply stage strip, shown only while a turn runs so
+// you can see where it is. A finished reply drops it (it read as noise above
+// every answer); the tools it called stay listed below, under the stats toggle.
+// (.stages is flexbox, so inter-span whitespace is irrelevant.)
 function stagesRow(t, live){
   const gateCls = live ? (t.gate ? "done" : "on") : "done";
   const replyCls = live ? (t.stream ? "on" : "") : "done";
@@ -102,9 +101,6 @@ const feedbackRow = () => `<div class="feedback-actions" style="margin-top:6px;d
 
 const chatTurnCard = t => `<div class="card">
   <button class="msg-copy" onclick="copyMsg(this)" data-text="${esc(t.reply)}" title="Copy reply">Copy</button>
-  ${(t.gate||t.graph)?`${stagesRow(t, false)}
-    <div class="meta tele" style="margin:0 0 6px">${esc((t.gate&&t.gate.reason)||(t.graph&&t.graph.reason)||"")}</div>`:""}
-  ${nodesRow(t)}
   ${(t.tools||[]).length?`<div class="tele">${(t.tools||[]).map(toolRow).join("")}</div>`:""}
   <div class="r" style="margin-top:8px">${renderMarkdown(t.reply)}</div>
   ${knowledgeCitations(t)}
