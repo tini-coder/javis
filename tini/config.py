@@ -130,6 +130,9 @@ class Settings:
     apple_tools: bool = field(
         default_factory=lambda: os.getenv("TINI_APPLE_TOOLS", "") in ("1", "true", "yes")
     )
+    # Markdown vault (e.g. Obsidian). When set, the agent can read and append
+    # monthly rows to <vault>/07 - Products/<product>/03-metrics.md. Unset = tool off.
+    vault: str = field(default_factory=lambda: os.getenv("TINI_VAULT", ""))
     # Read-only GitHub access through the `gh` CLI's own auth (no token here).
     # Off by default and deliberately so: every registered tool ships in every
     # prompt, and reading PRs is maintainer capability, not assistant capability.

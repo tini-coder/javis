@@ -15,6 +15,7 @@ from tini.tools import (
     memory_admin,
     messages,
     notes,
+    product_metrics,
     search,
     user_management,
 )
@@ -29,6 +30,8 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None, cl
     for tool in leads.make_tools(conn):
         registry.register(tool)
     registry.register(marketing.make_tool())
+    if getattr(settings, "vault", ""):
+        registry.register(product_metrics.make_tool(settings.vault))
     registry.register(
         calendar.make_tool(
             conn,
