@@ -15,6 +15,26 @@ let vaultFolderHues = new Map();
 let vaultNextHue = 15;
 let vaultGraphMode = 'galaxy';
 let vaultCosmosTheta = 0;
+let vaultFolderName = "";
+// Per-viewer graph preferences (the settings popup under the graph). Browser
+// storage is fine here: losing them only resets to galaxy + animation on.
+const VAULT_SETTINGS_KEY = "tini-vault-graph-settings";
+const VAULT_MODES = ["galaxy", "cosmos", "grid", "orbit"];
+const VAULT_COSMOS_ZOOM = 1.35;   // the sphere reads better a little closer
+let vaultSettings = {animate: true, defaultMode: "galaxy"};
+try { vaultSettings = {...vaultSettings, ...JSON.parse(localStorage.getItem(VAULT_SETTINGS_KEY) || "{}")}; } catch (e) { /* keep defaults */ }
+function saveVaultSettings(){
+  try { localStorage.setItem(VAULT_SETTINGS_KEY, JSON.stringify(vaultSettings)); } catch (e) { /* private mode: in-memory only */ }
+}
+
+// Zoom around the graph's centre: translate so the centre stays put at scale k.
+function vaultZoomCenter(k){
+  const box = document.getElementById("vault-graph-svg-container");
+  const w = box ? (box.clientWidth || 900) : 900, h = box ? (box.clientHeight || 640) : 640;
+  const x = w / 2 * (1 - k), y = h / 2 * (1 - k);
+  if (vaultSettings.animate) animateVaultZoomTo(x, y, k);
+  else { vaultZoomState = {x, y, k}; applyVaultTransform(); }
+}
 
 function setVaultGraphMode(mode) {
   if (vaultGraphMode === mode) return;
@@ -55,8 +75,11 @@ function setVaultGraphMode(mode) {
     });
     vaultCosmosTheta = 0;
     
-    animateVaultZoomTo(0, 0, 1.0);
-  } else if (mode === 'grid' && activeVaultGraph) {
+    vaultZoomCenter(VAULT_COSMOS_ZOOM);
+  } else if (vaultZoomState.k !== 1 && activeVaultGraph && !selectedVaultNodeId) {
+    vaultZoomCenter(1.0);
+  }
+  if (mode === 'grid' && activeVaultGraph) {
     const nodes = activeVaultGraph.nodes;
     // Sort nodes to group them by folder, and then by name
     const sorted = [...nodes].sort((a, b) => {
@@ -400,6 +423,7 @@ async function openLocalVaultFolder() {
   if (window.showDirectoryPicker) {
     try {
       const dirHandle = await window.showDirectoryPicker();
+      vaultFolderName = dirHandle.name;
       await saveVaultDirectoryHandle(dirHandle);
       const files = await readAllEntriesFromDirectory(dirHandle);
       if (!files.length) {
@@ -672,7 +696,7 @@ function startVaultGalaxyAnimation(width, height) {
       return;
     }
 
-    if (!selectedVaultNodeId) {
+    if (!selectedVaultNodeId && vaultSettings.animate) {
       const now = performance.now();
       // Randomly spawn brain waves if under limit
       if (Math.random() < 0.04 && vaultBrainWaves.length < 5 && links.length > 0) {
@@ -688,7 +712,7 @@ function startVaultGalaxyAnimation(width, height) {
     }
 
     if (vaultGraphMode === 'cosmos') {
-      vaultCosmosTheta += 0.0008;
+      if (vaultSettings.animate) vaultCosmosTheta += 0.0008;
       const cosT = Math.cos(vaultCosmosTheta);
       const sinT = Math.sin(vaultCosmosTheta);
       
@@ -718,7 +742,7 @@ function startVaultGalaxyAnimation(width, height) {
       const cy = height / 2;
       nodes.forEach(node => {
         if (node.orbitRadius !== undefined) {
-          node.orbitAngle += node.orbitSpeed;
+          if (vaultSettings.animate) node.orbitAngle += node.orbitSpeed;
           const targetX = cx + Math.cos(node.orbitAngle) * node.orbitRadius;
           const targetY = cy + Math.sin(node.orbitAngle) * node.orbitRadius;
           
@@ -729,7 +753,7 @@ function startVaultGalaxyAnimation(width, height) {
       });
     } else {
       // Very weak forces for idle galaxy movement, for super smooth drift
-      stepVaultSimulation(nodes, links, width, height, k, 0.008);
+      if (vaultSettings.animate) stepVaultSimulation(nodes, links, width, height, k, 0.008);
     }
     updateVaultGraphDOMPositions();
     vaultAnimationId = requestAnimationFrame(frame);
@@ -1170,10 +1194,13 @@ function renderVaultGraphCanvas() {
 
   attachVaultContainerEvents(container);
   applyVaultFiltersAndSelection();
+  container.classList.toggle("no-anim", !vaultSettings.animate);
   startVaultGalaxyAnimation(width, height);
   
-  // Trigger pop-out animation
-  animateVaultZoomTo(0, 0, 1.0);
+  // Pop-out animation (or straight to 1x when animation is off)
+  if (vaultSettings.animate) animateVaultZoomTo(0, 0, 1.0);
+  else { vaultZoomState = {x: 0, y: 0, k: 1}; applyVaultTransform(); }
+  if (vaultSettings.defaultMode !== vaultGraphMode) setVaultGraphMode(vaultSettings.defaultMode);
 }
 
 function renderVaultDrawer() {
@@ -1209,6 +1236,56 @@ function renderVaultDrawer() {
       <button class="save ghost vault-card-import" type="button" onclick="importVaultNoteToKnowledge('${esc(node.id)}')">Import to Knowledge</button>
     </div>
   `;
+}
+
+// --- settings popup (gear under the graph) -----------------------------------
+function vaultSettingsHTML(){
+  const files = activeVaultGraph ? `${activeVaultGraph.count} ghi chú` : "chưa chọn";
+  return `
+    <div class="vault-settings-head"><b>Cài đặt graph</b>
+      <button type="button" class="vault-card-close" onclick="toggleVaultSettings()" aria-label="Close">×</button></div>
+    <div class="vault-settings-row">
+      <div><div class="vault-settings-label">Thư mục</div>
+        <div class="vault-settings-hint">${esc(vaultFolderName || "vault")} · ${files}</div></div>
+      <button type="button" class="save ghost vault-card-import" onclick="openLocalVaultFolder()">Chọn folder...</button>
+    </div>
+    <label class="vault-settings-row">
+      <div><div class="vault-settings-label">Animation</div>
+        <div class="vault-settings-hint">Xoay, quỹ đạo, sóng sáng trên cạnh</div></div>
+      <span class="vault-switch"><input type="checkbox" ${vaultSettings.animate ? "checked" : ""}
+        onchange="setVaultAnimation(this.checked)"><span></span></span>
+    </label>
+    <div class="vault-settings-row">
+      <div><div class="vault-settings-label">Chế độ mặc định</div>
+        <div class="vault-settings-hint">Dùng khi mở graph</div></div>
+      <select onchange="setVaultDefaultMode(this.value)">${VAULT_MODES.map(m =>
+        `<option value="${m}" ${vaultSettings.defaultMode === m ? "selected" : ""}>${m[0].toUpperCase() + m.slice(1)}</option>`).join("")}</select>
+    </div>`;
+}
+function toggleVaultSettings(event){
+  if (event) event.stopPropagation();
+  const box = document.getElementById("vault-settings");
+  if (!box) return;
+  const open = box.style.display === "none";
+  box.style.display = open ? "block" : "none";
+  if (open) {
+    box.innerHTML = vaultSettingsHTML();
+    // close on the next click outside the popup
+    setTimeout(() => document.addEventListener("click", function away(e){
+      if (!box.contains(e.target)) { box.style.display = "none"; document.removeEventListener("click", away); }
+    }), 0);
+  }
+}
+function setVaultAnimation(on){
+  vaultSettings.animate = on; saveVaultSettings();
+  const box = document.getElementById("vault-graph-svg-container");
+  if (box) box.classList.toggle("no-anim", !on);
+  vaultBrainWaves = [];
+}
+function setVaultDefaultMode(mode){
+  if (!VAULT_MODES.includes(mode)) return;
+  vaultSettings.defaultMode = mode; saveVaultSettings();
+  setVaultGraphMode(mode);   // show it now, too
 }
 
 function renderVaultViewHTML() {
@@ -1262,13 +1339,14 @@ function renderVaultViewHTML() {
       <div id="vault-graph-svg-container" class="vault-graph-container"></div>
       <!-- Folder filter and the folder-picker (settings) share one row under the graph. -->
       <div class="vault-folder-filters">${folderBtnsHtml}
-        <button type="button" onclick="openLocalVaultFolder()" title="Change vault folder" aria-label="Change vault folder" style="background:transparent; border:none; cursor:pointer; padding: 4px; display: flex; align-items: center; justify-content: center; border-radius: 6px; transition: background 0.2s; color: #6b7280;" title="Settings">
+        <button type="button" onclick="toggleVaultSettings(event)" title="Graph settings" aria-label="Graph settings" style="background:transparent; border:none; cursor:pointer; padding: 4px; display: flex; align-items: center; justify-content: center; border-radius: 6px; transition: background 0.2s; color: #6b7280;" title="Settings">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
           </button>
       </div>
+      <div id="vault-settings" class="vault-settings" style="display:none"></div>
       <div id="vault-inspector-drawer" class="vault-inspector-drawer" style="display:none"></div>
     </div>
   `;
