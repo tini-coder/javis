@@ -96,10 +96,13 @@ function render(){
   }
   if (view === "roles" && (subChanged || !document.getElementById("role-list")?.dataset.loaded)) loadRoles();
   if (view === "users" && (subChanged || !document.getElementById("user-list")?.dataset.loaded)) loadUsers();
-  const sysNav = document.getElementById("nav-group-system");
-  if (sysNav) sysNav.style.display = (D.settings && D.settings.show_system === false) ? "none" : "block";
-  const arenaNav = document.getElementById("nav-group-arena");
-  if (arenaNav) arenaNav.style.display = (D.settings && D.settings.show_arena === false) ? "none" : "block";
+  // Nav group visibility: a class on <html> (set early from the cache in
+  // index.html <head>), updated here from the real settings and re-cached.
+  const groups = {system: !(D.settings && D.settings.show_system === false),
+                  arena: !(D.settings && D.settings.show_arena === false)};
+  document.documentElement.classList.toggle("hide-system", !groups.system);
+  document.documentElement.classList.toggle("hide-arena", !groups.arena);
+  try { localStorage.setItem("tini-nav-groups", JSON.stringify(groups)); } catch (e) { /* storage off */ }
   refreshIcons();
 
   document.getElementById("model").textContent = `${D.provider} · ${D.model}`;

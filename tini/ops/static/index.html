@@ -1,7 +1,17 @@
 <!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mini Agent</title>
-<link rel="stylesheet" href="/static/style.css"></head><body>
+<link rel="stylesheet" href="/static/style.css">
+<script>
+  // Hide nav groups the user switched off BEFORE the sidebar paints. The real
+  // setting arrives later with /api/data; main.js keeps this cache in step, so
+  // a hidden System/Arena group no longer flashes on every reload.
+  try {
+    const g = JSON.parse(localStorage.getItem("tini-nav-groups") || "{}");
+    if (g.system === false) document.documentElement.classList.add("hide-system");
+    if (g.arena === false) document.documentElement.classList.add("hide-arena");
+  } catch (e) { /* no storage: groups show until settings load */ }
+</script></head><body>
 <nav id="nav">
   <div>
     <div  class="brand">Mini Agent
