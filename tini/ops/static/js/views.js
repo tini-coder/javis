@@ -2779,10 +2779,14 @@ function renderCrmOverviewHTML() {
       <div style="grid-column: 2; display:flex; flex-direction:column; gap:18px;">
         <div style="display:flex; justify-content: center; margin-top: 12px;">
           <div style="display:flex;align-items:center;background:var(--bg);border-radius:8px;padding:4px;gap:4px;">
-            <button type="button" onclick="setVaultGraphMode('galaxy')" id="btn-graph-mode-galaxy" style="border:none;background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,0.05);transition:all 0.2s;">Galaxy</button>
-            <button type="button" onclick="setVaultGraphMode('cosmos')" id="btn-graph-mode-cosmos" style="border:none;background:transparent;color:var(--ink2);border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Cosmos</button>
-            <button type="button" onclick="setVaultGraphMode('grid')" id="btn-graph-mode-grid" style="border:none;background:transparent;color:var(--ink2);border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Grid</button>
-            <button type="button" onclick="setVaultGraphMode('orbit')" id="btn-graph-mode-orbit" style="border:none;background:transparent;color:var(--ink2);border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;">Orbit</button>
+            ${["galaxy", "cosmos", "grid", "orbit"].map(mode => {
+              // Active button = the mode the graph is in (or will open in: the saved default),
+              // not always Galaxy. setVaultGraphMode restyles these when the mode changes.
+              const current = (typeof activeVaultGraph !== "undefined" && activeVaultGraph) ? vaultGraphMode
+                : (typeof vaultSettings !== "undefined" ? vaultSettings.defaultMode : "galaxy");
+              const on = mode === current;
+              return `<button type="button" onclick="setVaultGraphMode('${mode}')" id="btn-graph-mode-${mode}" style="border:none;background:${on ? "var(--panel)" : "transparent"};color:${on ? "var(--ink)" : "var(--ink2)"};border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;${on ? "box-shadow:0 1px 2px rgba(0,0,0,0.05);" : ""}transition:all 0.2s;">${mode[0].toUpperCase() + mode.slice(1)}</button>`;
+            }).join("")}
           </div>
         </div>
         ${typeof renderVaultViewHTML === 'function' ? renderVaultViewHTML() : '<div class="card empty">Vault Graph not loaded</div>'}
