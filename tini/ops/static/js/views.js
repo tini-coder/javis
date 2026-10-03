@@ -2696,33 +2696,29 @@ function renderCrmOverviewHTML() {
     }
   ];
 
+  // Funnel: each band is a trapezoid whose top edge meets the band above, with
+  // its label inside, so no separate legend is needed. Text colour is a dark
+  // shade of each pastel fill (white on the strong blue top band).
   const funnelStages = [
-    // Linear's palette: indigo -> violet -> slate -> build yellow, won in plan green.
-    { name: "New Leads", value: newCount, fill: "#5e6ad2" },
-    { name: "Contacted", value: contacted, fill: "#7170ff" },
-    { name: "Qualified", value: responded, fill: "#7a7fad" },
-    { name: "Proposal", value: Math.max(Math.min(won + Math.max(contacted - responded, 0), 100), 0), fill: "#d4b144" },
-    { name: "Won", value: won, fill: "#68cc58" }
+    { name: "New Lead", value: newCount, fill: "#4c6ef5", ink: "#ffffff" },
+    { name: "Contacted", value: contacted, fill: "#c5dafb", ink: "#1e3a5f" },
+    { name: "Qualified", value: responded, fill: "#b9e4c9", ink: "#1e5631" },
+    { name: "Proposal", value: Math.max(Math.min(won + Math.max(contacted - responded, 0), 100), 0), fill: "#fbd38d", ink: "#7a4a0f" },
+    { name: "Won", value: won, fill: "#c9a9f2", ink: "#4c2a85" }
   ];
-
-  const funnelWidths = [340, 280, 220, 160, 100];
-  
-  const funnelLegendSvg = funnelStages.map((stage) => {
-    return `<div style="display:flex;align-items:center;gap:6px;"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${stage.fill}"></span><span style="font-size:11px;color:#4b5563;font-weight:600;">${esc(stage.name)}</span></div>`;
-  }).join("");
 
   const funnelSvg = funnelStages.map((stage, index) => {
     const value = Math.max(stage.value || 0, 0);
-    const width = funnelWidths[index] || 80;
-    const xCenter = 210;
-    const topY = index * 46;
-    const blockH = 40;
-    const left = xCenter - width / 2;
-
+    const xCenter = 130, bandH = 34, gap = 5, topW = 252, step = 16;   // step: half-width lost per band
+    const y = index * (bandH + gap);
+    const half = topW / 2 - index * step, halfBot = half - step * bandH / (bandH + gap);
+    const pts = [[xCenter - half, y], [xCenter + half, y], [xCenter + halfBot, y + bandH], [xCenter - halfBot, y + bandH]]
+      .map(([px, py]) => `${px.toFixed(1)},${py}`).join(" ");
     return `
       <g style="animation: funnelDropIn 0.5s ease-out backwards; animation-delay: ${index * 0.12}s;">
-        <rect x="${left}" y="${topY}" width="${width}" height="${blockH}" rx="6" fill="${stage.fill}" opacity="0.96" />
-        <text x="${xCenter}" y="${topY + 25}" text-anchor="middle" fill="#fff" font-size="15" font-weight="600" letter-spacing="0.05em">${value.toLocaleString()}</text>
+        <title>${esc(stage.name)}: ${value.toLocaleString()}</title>
+        <polygon points="${pts}" fill="${stage.fill}" stroke="${stage.fill}" stroke-width="4" stroke-linejoin="round" />
+        <text x="${xCenter}" y="${y + 21.5}" text-anchor="middle" fill="${stage.ink}" font-size="12" font-weight="500">${esc(stage.name)} (${value.toLocaleString()})</text>
       </g>
     `;
   }).join("");
@@ -2759,13 +2755,7 @@ function renderCrmOverviewHTML() {
         <section style="background:transparent;border:none;padding:12px 0;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
             <div style="font-size:12px;color:var(--ink2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Deals Pipeline</div>
-            <div style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;border:1px solid #e5e7eb;background:#f9fafb;color:#374151;font-size:12px;">
-              <span>All Pipelines</span>
-              <span>▾</span>
-            </div>
-          </div>
-          <div style="display:flex; justify-content:center; gap:12px; margin-bottom: 12px; flex-wrap:wrap; padding: 0 20px">
-            ${funnelLegendSvg}
+            
           </div>
           <style>
             @keyframes funnelDropIn {
@@ -2773,13 +2763,10 @@ function renderCrmOverviewHTML() {
               100% { opacity: 1; transform: translateY(0); }
             }
           </style>
-          <svg viewBox="0 0 420 230" width="100%" height="230" preserveAspectRatio="xMidYMin meet" aria-label="Deals pipeline chart" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+          <svg viewBox="0 -3 260 200" width="100%" style="display:block;max-width:360px;margin:0 auto;height:auto;" preserveAspectRatio="xMidYMin meet" aria-label="Deals pipeline chart" xmlns="http://www.w3.org/2000/svg">
             ${funnelSvg}
           </svg>
-          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:8px;border-top:1px solid var(--line);padding-top:14px;">
-            <div style="font-size:11px;color:var(--ink2);text-transform:uppercase;letter-spacing:0.06em;">Total Pipeline Value</div>
-            <div style="font-size:18px;font-weight:700;color:var(--ink);">$${Math.max((won + responded + contacted) * 250, 0).toLocaleString()}</div>
-          </div>
+          
         </section>
         <section class="lt-card" id="crm-lead-trend">${crmLeadTrendHTML()}</section>
       </div>
