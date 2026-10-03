@@ -3,7 +3,9 @@
   linear  open issues (not completed / canceled) whose dueDate is before today,
           read through the Linear MCP tool the agent already has registered
   email   Primary-inbox threads from a person (not a no-reply sender), 2-30 days
-          old, whose LAST message is theirs — you have not answered yet
+          old, whose LAST message is theirs — you have not answered yet — AND that
+          JEV (TypeSafe System One) judges to need a reply or an action from you.
+          An FYI, a receipt or a "thanks!" is unanswered but not overdue.
 
 Each source reports {ok, error} separately: a missing Gmail connection must not
 hide late Linear tasks. Results are cached for a few minutes because both are
@@ -22,6 +24,19 @@ from pathlib import Path
 
 CACHE_SECONDS = 300
 _cache: dict = {"at": 0.0, "value": None}
+JEV_EMAIL_QUESTION = {
+    "needs_action": {
+        "type": "choice",
+        "instructions": "This email is the latest message in a thread the recipient has not "
+                        "answered. Does the recipient need to reply or do something?",
+        "criteria": {
+            "yes": "Asks a question, requests something, waits on a decision, a document, "
+                   "a meeting time or a payment, or otherwise expects a response.",
+            "no": "FYI, announcement, receipt, newsletter, automated notice, thanks or "
+                  "acknowledgement; nothing is expected back.",
+        },
+    },
+}
 _NO_REPLY = re.compile(r"no-?reply|notifications?@|mailer-daemon|newsletter|updates@", re.IGNORECASE)
 
 
@@ -63,8 +78,40 @@ def unanswered_threads(threads: list[dict], me: str, now: datetime | None = None
             name = parseaddr(last.get("from", ""))[0] or sender
             out.append({"kind": "email", "title": msgs[0].get("subject") or "(no subject)", "who": name,
                         "detail": f"chưa trả lời · {sender}", "days": days,
-                        "url": f"https://mail.google.com/mail/u/0/#inbox/{thread['id']}"})
+                        "url": f"https://mail.google.com/mail/u/0/#inbox/{thread['id']}",
+                        "state": f"From: {last.get('from', '')}\nSubject: {last.get('subject', '')}\n"
+                                 f"Message: {last.get('snippet', '')}"})
     return sorted(out, key=lambda i: -i["days"])
+
+
+def needs_action(items: list[dict], judge: Callable[[str], tuple[bool, float | None]]) -> tuple[list[dict], int]:
+    """Keep the emails `judge` says need a reply/action. Returns (kept, failures).
+    Judged in parallel: one JEV call per email, ~0.5-1s each."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(item: dict):
+        try:
+            return item, judge(item["state"])
+        except Exception:  # noqa: BLE001 — an unjudged email is left out, and counted
+            return item, None
+
+    kept, failures = [], 0
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        for item, verdict in pool.map(one, items):
+            if verdict is None:
+                failures += 1
+            elif verdict[0]:
+                conf = f" ({verdict[1]:.0%})" if verdict[1] is not None else ""
+                kept.append({**{k: v for k, v in item.items() if k != "state"},
+                             "detail": f"JEV: cần trả lời{conf} · {item['detail'].split(' · ', 1)[-1]}"})
+    return kept, failures
+
+
+def jev_judge(state: str) -> tuple[bool, float | None]:
+    from tini.jev import evaluate_system_one
+
+    answer = evaluate_system_one(state, JEV_EMAIL_QUESTION)["answers"]["needs_action"]
+    return answer["value"] == "yes", answer.get("confidence")
 
 
 def _linear(call_tool: Callable[[str, dict], str] | None) -> tuple[list[dict], dict]:
@@ -77,7 +124,7 @@ def _linear(call_tool: Callable[[str, dict], str] | None) -> tuple[list[dict], d
         return [], {"ok": False, "error": f"Linear: {str(exc)[:160]}"}
 
 
-def _gmail(home: Path) -> tuple[list[dict], dict]:
+def _gmail(home: Path, judge=None) -> tuple[list[dict], dict]:
     from tini.ops import gmail
 
     if not gmail.get_status(home).get("connected"):
@@ -95,9 +142,17 @@ def _gmail(home: Path) -> tuple[list[dict], dict]:
             msgs = []
             for m in full.get("messages", []):
                 h = {x["name"].lower(): x["value"] for x in (m.get("payload") or {}).get("headers", [])}
-                msgs.append({"from": h.get("from", ""), "subject": h.get("subject", ""), "date": h.get("date", "")})
+                msgs.append({"from": h.get("from", ""), "subject": h.get("subject", ""), "date": h.get("date", ""),
+                             "snippet": m.get("snippet", "")})
             threads.append({"id": t["id"], "messages": msgs})
-        return unanswered_threads(threads, me)[:10], {"ok": True, "error": ""}
+        candidates = unanswered_threads(threads, me)
+        if not candidates:
+            return [], {"ok": True, "error": ""}
+        kept, failures = needs_action(candidates, judge or jev_judge)
+        if failures == len(candidates):
+            return [], {"ok": False, "error": "JEV không phân loại được email (kiểm tra TYPESAFE_API_KEY)"}
+        note = f"{failures} email chưa phân loại được" if failures else ""
+        return kept[:10], {"ok": not failures, "error": note}
     except Exception as exc:  # noqa: BLE001
         return [], {"ok": False, "error": f"Gmail: {str(exc)[:160]}"}
 

@@ -2743,7 +2743,7 @@ function renderCrmOverviewHTML() {
         <section class="ov-card">
           <div class="ov-card-head">
             <span class="ov-title">Cần xử lý</span>
-            <span class="ov-sub">việc trễ hạn · linear · email</span>
+            <span class="ov-sub">việc trễ · linear · email lọc bằng JEV</span>
           </div>
           <div id="crm-overdue">${crmOverdueHTML()}</div>
         </section>

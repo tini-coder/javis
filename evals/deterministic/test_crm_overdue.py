@@ -40,3 +40,30 @@ def test_threads_waiting_on_my_reply():
     assert [i["title"] for i in items] == ["Báo giá CRM"]
     assert items[0]["who"] == "Lan" and items[0]["days"] == 5
     assert items[0]["url"].endswith("#inbox/a")
+
+
+def test_only_emails_judged_to_need_action_are_kept():
+    from tini.ops.overdue import needs_action
+
+    threads = [
+        _thread("q", ("Lan <lan@client.vn>", "Báo giá", "Mon, 28 Sep 2026 08:00:00 +0000")),
+        _thread("t", ("Minh <minh@x.vn>", "Cảm ơn", "Mon, 28 Sep 2026 08:00:00 +0000")),
+    ]
+    candidates = unanswered_threads(threads, "me@tini.vn", NOW)
+    assert "Subject: Báo giá" in candidates[0]["state"] or "Subject: Báo giá" in candidates[1]["state"]
+    kept, failures = needs_action(candidates, lambda state: ("Báo giá" in state, 0.97))
+    assert [k["title"] for k in kept] == ["Báo giá"] and failures == 0
+    assert kept[0]["detail"].startswith("JEV: cần trả lời (97%)")
+    assert "state" not in kept[0], "the prompt text is not sent to the browser"
+
+
+def test_an_email_jev_cannot_judge_is_left_out_and_counted():
+    from tini.ops.overdue import needs_action
+
+    def flaky(state):
+        raise RuntimeError("JEV API HTTP 503")
+
+    candidates = unanswered_threads(
+        [_thread("q", ("Lan <lan@client.vn>", "Báo giá", "Mon, 28 Sep 2026 08:00:00 +0000"))], "me@tini.vn", NOW)
+    kept, failures = needs_action(candidates, flaky)
+    assert kept == [] and failures == 1
