@@ -1230,7 +1230,7 @@ class Handler(BaseHTTPRequestHandler):
         get_permissions = {
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
             "/api/radar": "settings.read", "/api/workflows": "settings.read",
-            "/api/crm/upcoming": "settings.read",
+            "/api/crm/upcoming": "settings.read", "/api/crm/overdue": "settings.read",
             "/api/jev-arena/suites": "settings.read", "/api/jev-arena/history": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
             "/api/roles": "admin.roles", "/api/users": "admin.roles",
@@ -1371,6 +1371,14 @@ class Handler(BaseHTTPRequestHandler):
             from tini.services.scanners import login
             channel = parse_qs(urlparse(self.path).query).get("channel_id", [""])[0]
             self._send_json(login.status(channel))
+        elif self.path.startswith("/api/crm/overdue"):
+            from tini.ops.overdue import overdue
+            agent = get_agent()
+            tools = getattr(agent.tools, "_tools", {})
+            # Linear lives behind the agent's MCP bridge; read it directly, not via a turn.
+            call = ((lambda name, args: tools[name].fn(**args))
+                    if "linear_list_issues" in tools else None)
+            self._send_json(overdue(load_settings().home, call, refresh="refresh=1" in self.path))
         elif self.path == "/api/crm/upcoming":
             from tini.ops.upcoming import upcoming
             conn, _ = self._db_user()

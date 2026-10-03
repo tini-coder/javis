@@ -2498,6 +2498,51 @@ async function loadCrmUpcoming(){
   if (count) count.textContent = `${crmUpcoming.length} tasks`;
 }
 
+// "Overdue Actions": late Linear tasks + emails you have not answered, from
+// GET /api/crm/overdue (tini/ops/overdue.py). Each source says why it is missing.
+let crmOverdue = null;
+let crmOverdueAt = 0;
+function crmOverdueHTML(){
+  loadCrmOverdue();
+  if (!crmOverdue) return `<div style="font-size:13px;color:#8b8a91">Đang kiểm tra Linear và Gmail...</div>`;
+  const items = crmOverdue.items || [];
+  const counts = {linear: items.filter(i => i.kind === "linear").length, email: items.filter(i => i.kind === "email").length};
+  const missing = Object.values(crmOverdue.sources || {}).filter(s => !s.ok).map(s => s.error);
+  const rows = items.slice(0, 6).map(i => `
+    <a href="${esc(i.url)}" target="_blank" rel="noopener" style="display:flex;gap:12px;text-decoration:none;">
+      <div style="color:${i.kind === "linear" ? "#5e6ad2" : "#ed8936"};margin-top:2px;font-size:10px;font-weight:800;font-family:monospace;width:34px;flex-shrink:0;">${i.kind === "linear" ? "LIN" : "MAIL"}</div>
+      <div style="flex:1;min-width:0;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+          <div style="font-size:14px;color:#111827;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(i.title)}</div>
+          <div style="font-size:11px;color:#e53e3e;font-weight:700;flex-shrink:0;">${i.days}d</div>
+        </div>
+        <div style="font-size:12.5px;color:#4a5568;line-height:1.5;">${esc(i.who)} · ${esc(i.detail)}</div>
+      </div>
+    </a>`).join("");
+  return `
+    <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:20px;">
+      <div style="font-size:42px;line-height:0.8;font-weight:800;color:${items.length ? "#e53e3e" : "#9ca3af"};letter-spacing:-0.04em;">${items.length}</div>
+      <div style="font-size:10px;line-height:1.2;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;padding-top:4px;">Overdue<br>Actions</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px;margin-bottom:16px;">
+      ${rows || `<div style="font-size:13px;color:#8b8a91">Không có việc nào trễ hạn.</div>`}
+      ${items.length > 6 ? `<div style="font-size:12px;color:#8b8a91">+${items.length - 6} việc khác</div>` : ""}
+    </div>
+    <div style="display:flex;gap:12px;font-size:10px;font-weight:700;color:#a0aec0;letter-spacing:0.08em;font-family:monospace;">
+      <span>${counts.linear} LINEAR</span><span>${counts.email} EMAIL</span>
+      <a href="#" onclick="event.preventDefault();loadCrmOverdue(true)" style="margin-left:auto;color:#a0aec0;">làm mới · ${esc(crmOverdue.checked_at || "")}</a>
+    </div>
+    ${missing.length ? `<div style="font-size:11.5px;color:#a0aec0;margin-top:8px;">${missing.map(esc).join(" · ")} — <a href="#connections" style="color:#5e6ad2;">Connections</a></div>` : ""}`;
+}
+async function loadCrmOverdue(refresh = false){
+  if (!refresh && Date.now() - crmOverdueAt < 60000) return;   // re-renders are frequent
+  crmOverdueAt = Date.now();
+  try { crmOverdue = await (await fetch("/api/crm/overdue" + (refresh ? "?refresh=1" : ""))).json(); }
+  catch (e) { crmOverdue = {items: [], sources: {x: {ok: false, error: "Không tải được"}}}; }
+  const box = document.getElementById("crm-overdue");
+  if (box) box.innerHTML = crmOverdueHTML();
+}
+
 function renderCrmOverviewHTML() {
   const total = Number(crmLeadStatsData.total || 0);
   const newCount = Number(crmLeadStatsData.new || 0);
@@ -2709,81 +2754,10 @@ function renderCrmOverviewHTML() {
               NEEDS KANE
             </div>
             <div style="font-size:10px;color:#9ca3af;font-weight:600;letter-spacing:0.05em;text-transform:lowercase;font-family:monospace;">
-              pipeline · overdue
+              linear · email
             </div>
           </div>
-          <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:20px;">
-            <div style="font-size:42px;line-height:0.8;font-weight:800;color:#e53e3e;letter-spacing:-0.04em;">3</div>
-            <div style="font-size:10px;line-height:1.2;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;padding-top:4px;">
-              Overdue<br>Actions
-            </div>
-          </div>
-          
-          <div style="display:flex;flex-direction:column;gap:16px;margin-bottom:24px;">
-            <!-- Item 1 -->
-            <div style="display:flex;gap:12px;">
-              <div style="color:#ed8936;margin-top:2px;">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
-              </div>
-              <div style="flex:1;">
-                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
-                  <div style="font-size:14px;color:#111827;font-weight:700;">
-                    Rob M. <span style="font-size:10px;font-weight:600;color:#a0aec0;font-family:monospace;margin-left:4px;">warm</span>
-                  </div>
-                  <div style="font-size:11px;color:#718096;font-weight:600;">2d</div>
-                </div>
-                <div style="font-size:13px;color:#4a5568;line-height:1.5;">
-                  Call rebooked for Tuesday 22.09; the one-page brief is still to send - a brief, not a re-pitch.
-                </div>
-              </div>
-            </div>
-            <!-- Item 2 -->
-            <div style="display:flex;gap:12px;">
-              <div style="color:#ed8936;margin-top:2px;">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
-              </div>
-              <div style="flex:1;">
-                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
-                  <div style="font-size:14px;color:#111827;font-weight:700;">
-                    Kartick S. <span style="font-size:10px;font-weight:600;color:#a0aec0;font-family:monospace;margin-left:4px;">dm</span>
-                  </div>
-                  <div style="font-size:11px;color:#718096;font-weight:600;">1d</div>
-                </div>
-                <div style="font-size:13px;color:#4a5568;line-height:1.5;">
-                  Two-week check-in: CV / capability deck has been with them since 04.09, no update since.
-                </div>
-              </div>
-            </div>
-            <!-- Item 3 -->
-            <div style="display:flex;gap:12px;">
-              <div style="color:#ed8936;margin-top:2px;">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
-              </div>
-              <div style="flex:1;">
-                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
-                  <div style="font-size:14px;color:#111827;font-weight:700;">
-                    Demo pipeline seed <span style="font-size:10px;font-weight:600;color:#a0aec0;font-family:monospace;margin-left:4px;">cold</span>
-                  </div>
-                  <div style="font-size:11px;color:#718096;font-weight:600;">1d</div>
-                </div>
-                <div style="font-size:13px;color:#4a5568;line-height:1.5;">
-                  Cold sequence rewrite: last batch's reply rate was flat - rework the hook before the next send.
-                </div>
-              </div>
-            </div>
-          </div>
-          
-          <!-- Progress bar -->
-          <div style="display:flex;height:4px;gap:4px;margin-bottom:8px;">
-            <div style="flex:1;background:#ed8936;border-radius:2px;"></div>
-            <div style="flex:1;background:#e2e8f0;border-radius:2px;"></div>
-            <div style="flex:1;background:#e2e8f0;border-radius:2px;"></div>
-          </div>
-          <div style="display:flex;gap:12px;font-size:10px;font-weight:700;color:#a0aec0;letter-spacing:0.08em;font-family:monospace;">
-            <span>1 WARM</span>
-            <span>1 DM</span>
-            <span>1 COLD</span>
-          </div>
+          <div id="crm-overdue">${crmOverdueHTML()}</div>
         </section>
 
         ${next14DaysHTML}
