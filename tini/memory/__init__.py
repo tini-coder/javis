@@ -130,8 +130,12 @@ class Memory:
 
     # ---- procedural
     def matching_skills(self, message: str) -> str:
-        matched = self.skills.match(message)
-        return "\n\n".join(f"### {s.name}\n{s.body}" for s in matched)
+        from tini.memory.procedural.loader import references_for
+
+        matched = self.skills.select(message, jev=bool(getattr(self.settings, "jev_enabled", False)))
+        return "\n\n".join(
+            "\n\n".join(filter(None, (f"### {s.name}\n{s.body}", references_for(s, message))))
+            for s in matched)
 
     # ---- write paths
     def log_chat(self, user_message: str, reply: str, session_id: str = "default",
