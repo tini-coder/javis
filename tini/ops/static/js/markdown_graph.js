@@ -67,7 +67,7 @@ function setVaultGraphMode(mode) {
     
     const container = document.getElementById("vault-graph-svg-container");
     const width = container ? (container.clientWidth || 900) : 900;
-    const height = 640;
+    const height = container ? (container.clientHeight || 640) : 640;
     
     const cols = Math.ceil(Math.sqrt(nodes.length * 1.5)); // slightly wider than tall
     const paddingX = 85;
@@ -519,7 +519,7 @@ function selectVaultNode(nodeId) {
     if (node) {
       const container = document.getElementById("vault-graph-svg-container");
       const cw = container ? (container.clientWidth || 900) : 900;
-      const ch = 640;
+      const ch = container ? (container.clientHeight || 640) : 640;
       const targetK = 1.4; 
       const targetX = cw / 2 - node.x * targetK;
       const targetY = ch / 2 - node.y * targetK;
@@ -967,7 +967,7 @@ function toggleVaultActiveFolder(folder) {
       
       const container = document.getElementById("vault-graph-svg-container");
       const cw = container ? (container.clientWidth || 900) : 900;
-      const ch = 640;
+      const ch = container ? (container.clientHeight || 640) : 640;
       
       // Calculate target scale to fit the bounding box with padding
       const pad = 120;
@@ -983,7 +983,7 @@ function toggleVaultActiveFolder(folder) {
     // optional: zoom out to fit all if untoggled
     const container = document.getElementById("vault-graph-svg-container");
     const cw = container ? (container.clientWidth || 900) : 900;
-    const ch = 640;
+    const ch = container ? (container.clientHeight || 640) : 640;
     animateVaultZoomTo(0, 0, 1.0); // Simple reset to center
   }
 }
@@ -1094,7 +1094,8 @@ function renderVaultGraphCanvas() {
   if (!container || !activeVaultGraph) return;
 
   const width = container.clientWidth || 900;
-  const height = 640;
+  // Layout and centring follow the box's real height (CSS sets it per page).
+  const height = container.clientHeight || 640;
   const { nodes, links } = activeVaultGraph;
 
   // If SVG already exists, we only update filters, because animation loop is active
