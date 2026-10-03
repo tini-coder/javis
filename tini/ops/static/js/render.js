@@ -8,8 +8,6 @@ const secs = ms => ms==null ? "—" : (ms/1000).toFixed(1)+"s";
 const gateBadge = g => !g ? "" :
   `<span class="badge ${g.decision==="retrieve"?"retrieve":""}">gate · ${esc(g.decision)}</span><span class="meta" style="margin:0">${esc(g.reason||"")}</span>`;
 
-// A tool call renders as a status row (dot + one-line summary); the raw output
-// hides behind a disclosure so an ugly osascript error never floods the page.
 // browse_web's reply starts with a fixed header (tools/browser.py format_result);
 // parse it so the visited page shows as a browser card with its screenshot.
 function browseCard(x){
@@ -17,15 +15,14 @@ function browseCard(x){
   const m = x.output.match(/^Opened: (\S+)\nTitle: (.*)\nScreenshot: screens\/([\w.-]+\.jpg)/);
   if (!m || !/^https?:\/\//.test(m[1])) return "";
   const [, url, title, shot] = m;
-  return `<div class="browse-card">
-    <div class="browse-bar"><span class="browse-dots"><i></i><i></i><i></i></span>
-      <a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${esc(url)}</a></div>
-    <a href="/api/screens/${esc(shot)}" target="_blank" rel="noopener"><img src="/api/screens/${esc(shot)}" alt="${esc(title)}" loading="lazy"></a>
-    <div class="browse-title">${esc(title)}</div>
-  </div>`;
+  return `<a class="browse-card" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}">
+    <img src="/api/screens/${esc(shot)}" alt="${esc(title)}" loading="lazy">
+    <span class="browse-url">${esc(url.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</span></a>`;
 }
 
-const toolRow = x => `<div class="tool ${x.status||"ok"}">
+// A tool call renders as a status row (dot + one-line summary); the raw output
+// hides behind a disclosure so an ugly osascript error never floods the page.
+const toolRow = x => `<div class="tool ${x.status||"ok"}${browseCard(x) ? " tool-browse" : ""}">
   <div class="tool-head"><span class="dot ${x.status||"ok"}"></span><code>${esc(x.tool)}</code>
     ${x.summary?`<span style="color:var(--ink2)">${esc(x.summary)}</span>`:""}</div>
   ${browseCard(x)}
