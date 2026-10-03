@@ -2312,7 +2312,7 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .bg-editor-actions{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
 
 /* CRM overview: "Lead 6 tháng" column chart (views.js crmLeadTrendHTML) */
-.lt-card{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.lt-card{margin-top:22px;padding:14px 14px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
 .lt-head{display:flex;justify-content:space-between;align-items:baseline}
 .lt-title{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
 .lt-total{font-size:11px;color:var(--ink3)}
