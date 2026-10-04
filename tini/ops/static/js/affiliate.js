@@ -9,7 +9,10 @@ let affMonth = "";          // "" = all time, else YYYY-MM
 async function loadAffiliate(){
   try {
     const r = await fetch("/api/affiliate" + (affMonth ? `?month=${encodeURIComponent(affMonth)}` : ""));
-    affData = await r.json();
+    // A server started before this route existed answers any unknown GET with the HTML shell.
+    if (!(r.headers.get("content-type") || "").includes("json"))
+      affData = {error: "server chưa có route /api/affiliate. Khởi động lại dashboard (make dashboard) rồi tải lại trang."};
+    else affData = await r.json();
   } catch (e) { affData = {error: String(e)}; }
   const box = document.getElementById("affiliate-container");
   if (box) box.innerHTML = renderAffiliateHTML();
