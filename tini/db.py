@@ -658,6 +658,28 @@ def _seed_social_channels(conn: sqlite3.Connection) -> None:
         channels
     )
 
+    # Public-feed channels (scanners/feeds.py). The keywords and sources are starting points:
+    # tune them on the Scan page. Measured 2026-10-04: exact phrases such as "alternative to
+    # zapier" or "looking for crm" matched nothing on HN or GitHub in 30 days, loose words
+    # matched only noise, so these are the phrases that returned a few real posts. Voz feeds
+    # carry titles only, so they score less reliably.
+    feed_channels = [
+        ("rss", "RSS & Diễn đàn", "RSS", "Đọc RSS: cảnh báo F5Bot/Syften, box Voz, blog. Không cần đăng nhập",
+         '["khóa học", "lộ trình", "học lập trình", "tư vấn phần mềm", "chatbot", "automation", "n8n", "AI agent"]',
+         '["https://voz.vn/f/lap-trinh-cntt.91/index.rss", "https://voz.vn/f/phan-mem.13/index.rss", '
+         '"https://voz.vn/f/tuyen-dung-tim-viec.95/index.rss"]'),
+        ("hn", "Hacker News", "HN", "Bài viết và bình luận Hacker News theo từ khóa (API Algolia, không cần key)",
+         '["n8n", "chatbot for", "looking for a developer", "hire a developer"]', "[]"),
+        ("github", "GitHub Issues", "GH", "Issue đang mở theo từ khóa (API GitHub; GITHUB_TOKEN để tăng hạn mức)",
+         '["looking for a developer", "hire a developer", "n8n consultant", "looking for an automation"]', "[]"),
+    ]
+    conn.executemany(
+        """INSERT OR IGNORE INTO social_channels
+           (id, name, icon, description, last_scanned_at, status, target_keywords, target_sources)
+           VALUES (?, ?, ?, ?, NULL, 'ACTIVE', ?, ?)""",
+        feed_channels,
+    )
+
     # Seed segments if empty
     seg_check = conn.execute("SELECT COUNT(*) FROM lead_segments").fetchone()[0]
     if seg_check == 0:

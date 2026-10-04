@@ -631,6 +631,9 @@ function socialChannelIcon(channelId) {
     threads: "at-sign",
     google_maps: "map-pin",
     tiktok: "music-2",
+    rss: "rss",
+    hn: "newspaper",
+    github: "github",
   };
   return icon(icons[channelId] || "message-circle", channelId || "social channel");
 }

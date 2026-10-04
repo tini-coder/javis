@@ -12,6 +12,7 @@ from tini.db import connect
 from tini.services.lead_intent import score_lead
 from tini.services.scanners.base import BaseSocialScanner, RawLead
 from tini.services.scanners.facebook import FacebookScanner
+from tini.services.scanners.feeds import GitHubScanner, HackerNewsScanner, RssScanner
 from tini.services.scanners.linkedin import LinkedInScanner
 from tini.services.scanners.threads import ThreadsScanner
 from tini.services.scanners.tiktok import TikTokScanner
@@ -23,6 +24,10 @@ SCANNER_REGISTRY: Dict[str, Type[BaseSocialScanner]] = {
     "linkedin": LinkedInScanner,
     "threads": ThreadsScanner,
     "tiktok": TikTokScanner,
+    # Public feeds and APIs: no login, nothing to get banned (scanners/feeds.py).
+    "rss": RssScanner,
+    "hn": HackerNewsScanner,
+    "github": GitHubScanner,
 }
 
 
