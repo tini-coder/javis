@@ -967,6 +967,9 @@ function renderSocialScannerHTML() {
 }
 
 let crmLeadStatsData = { total: 0, new: 0, contacted: 0, responded: 0, won: 0 };
+// Overview loading state (js/overview_fx.js plays it): skeleton until the stats arrive,
+// count-up on the first visit only.
+let crmStatsLoaded = false, crmOverviewPlayed = false, crmOverviewShownAt = 0;
 let crmLeadsList = [];
 let crmSearchQuery = "";
 let crmStatusFilter = "all";
@@ -1111,14 +1114,32 @@ async function loadCrmLeadsData() {
 
     const container = document.getElementById("crm-leads-container");
     if (container) container.innerHTML = renderCrmLeadsHTML();
-    
+
     // Do not wipe crm-overview-container here, as it contains the live Vault Graph;
-    // repaint only the lead-trend card, which is drawn before the leads arrive.
+    // repaint only the cards that depend on the leads: stats, funnel and the trend card.
+    await finishCrmOverviewLoading();
     const trend = document.getElementById("crm-lead-trend");
     if (trend) trend.innerHTML = crmLeadTrendHTML();
   } catch(e) {
     console.error("Failed to load CRM leads data:", e);
+    await finishCrmOverviewLoading();   // show zeros rather than a skeleton that never ends
   }
+}
+
+// Swap the overview's skeleton for real numbers. The first time, hold the skeleton for a
+// beat so it reads as a loading state instead of a flash, then let overview_fx.js count up.
+async function finishCrmOverviewLoading() {
+  const first = !crmStatsLoaded;
+  if (first && crmOverviewShownAt) {
+    const wait = 550 - (Date.now() - crmOverviewShownAt);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  }
+  crmStatsLoaded = true;
+  const summary = document.getElementById("crm-ov-summary");
+  const funnel = document.getElementById("crm-ov-funnel");
+  if (summary) summary.innerHTML = crmOverviewSummaryHTML();
+  if (funnel) funnel.innerHTML = crmFunnelHTML();
+  if (summary || funnel) fxPlayOverview();
 }
 
 async function changeLeadStatus(leadId, newStatus) {
@@ -2634,7 +2655,8 @@ async function loadCrmAgentRuns(){
   crmAgentRunsTimer = setTimeout(() => { if (document.getElementById("crm-agent-runs")) loadCrmAgentRuns(); }, 30500);
 }
 
-function renderCrmOverviewHTML() {
+// What the overview's stat cards and funnel show, from the loaded stats.
+function crmOverviewModel() {
   const total = Number(crmLeadStatsData.total || 0);
   const newCount = Number(crmLeadStatsData.new || 0);
   const contacted = Number(crmLeadStatsData.contacted || 0);
@@ -2642,29 +2664,14 @@ function renderCrmOverviewHTML() {
   const won = Number(crmLeadStatsData.won || 0);
   const openDeals = Math.max(contacted + responded, 0);
   const totalContacts = Math.max(contacted + responded, 0);
-
-  const next14DaysHTML = `
-    <section class="ov-card">
-      <div class="ov-card-head">
-        <span class="ov-title">14 ngày tới</span>
-        <span id="crm-upcoming-count" class="ov-badge">${crmUpcoming ? crmUpcoming.length : "..."}</span>
-      </div>
-      <div id="crm-upcoming" class="ov-list">${crmUpcomingRowsHTML()}</div>
-    </section>
-  `;
-  loadCrmUpcoming();
-
   const trendValues = crmLeadTrend();
-
-
   const previousTotal = trendValues.length > 1 ? trendValues[trendValues.length - 2].count : total;
   const totalDelta = previousTotal > 0 ? ((total - previousTotal) / previousTotal) * 100 : (total > 0 ? 100 : 0);
-  const totalDeltaLabel = `${totalDelta >= 0 ? "+" : ""}${totalDelta.toFixed(1)}%`;
 
   const statCards = [
     {
       label: "Total Leads",
-      value: total.toLocaleString(),
+      to: total,
       delta: `${totalDelta >= 0 ? "↑" : "↓"} ${Math.abs(totalDelta).toFixed(1)}% this month`,
       accent: "var(--accent)",
       bg: "var(--accent-soft)",
@@ -2672,7 +2679,7 @@ function renderCrmOverviewHTML() {
     },
     {
       label: "Total Contacts",
-      value: totalContacts.toLocaleString(),
+      to: totalContacts,
       delta: "↑ 8.1% this month",
       accent: "#3aa98b",
       bg: "rgba(58,169,139,0.12)",
@@ -2680,7 +2687,7 @@ function renderCrmOverviewHTML() {
     },
     {
       label: "Open Deals",
-      value: openDeals.toLocaleString(),
+      to: openDeals,
       delta: "↑ 15.3% this month",
       accent: "#d9a441",
       bg: "rgba(217,164,65,0.15)",
@@ -2688,7 +2695,8 @@ function renderCrmOverviewHTML() {
     },
     {
       label: "Revenue (This Month)",
-      value: `$${Math.max((won + Math.max(openDeals, 0)) * 650, 0).toLocaleString()}`,
+      to: Math.max((won + Math.max(openDeals, 0)) * 650, 0),
+      prefix: "$",
       delta: "↑ 20.4% this month",
       accent: "#7a5cf3",
       bg: "rgba(122,92,243,0.10)",
@@ -2706,24 +2714,92 @@ function renderCrmOverviewHTML() {
     { name: "Proposal", value: Math.max(Math.min(won + Math.max(contacted - responded, 0), 100), 0), fill: "#fbd38d", ink: "#7a4a0f" },
     { name: "Won", value: won, fill: "#c9a9f2", ink: "#4c2a85" }
   ];
+  return { statCards, funnelStages };
+}
 
-  const funnelSvg = funnelStages.map((stage, index) => {
+// True while the page should still play its first-visit count-up.
+const crmOverviewPlaying = () => crmStatsLoaded && !crmOverviewPlayed && !FX_REDUCED;
+
+// A number the count-up animates: starts at 0 and is driven by overview_fx.js, or is final.
+function crmFxNum(to, i, prefix = "") {
+  if (!crmOverviewPlaying()) return `${prefix}${to.toLocaleString()}`;
+  return `<span class="fx-num" data-to="${to}" data-prefix="${prefix}" data-delay="${i * 90}">${prefix}0</span>`;
+}
+
+function crmOverviewSummaryHTML() {
+  const loading = !crmStatsLoaded;
+  const playing = crmOverviewPlaying();
+  if (loading) crmOverviewShownAt = crmOverviewShownAt || Date.now();
+  return crmOverviewModel().statCards.map((card, i) => `
+    <div ${playing ? `class="fx-card" style="--i:${i};` : `style="`}background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;box-shadow:0 8px 18px rgba(15,23,42,0.03);" ${loading ? 'aria-busy="true"' : ""}>
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div style="font-size:10.5px;color:var(--ink2);font-weight:600;letter-spacing:0.02em;">${esc(card.label)}</div>
+        <div style="display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:${card.bg};color:${card.accent};font-size:13px;line-height:1;flex-shrink:0;">${card.icon}</div>
+      </div>
+      <div style="margin-top:10px;font-size:22px;line-height:1.1;font-weight:700;color:var(--ink);letter-spacing:-0.04em;">${loading ? `<span class="fx-skel">${card.prefix || ""}00,000</span>` : crmFxNum(card.to, i, card.prefix || "")}</div>
+      <div style="margin-top:6px;display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--good);font-weight:600;">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border-radius:50%;background:rgba(31,122,77,0.12);font-size:8px;${loading ? "visibility:hidden" : ""}">↗</span>
+        ${loading ? '<span class="fx-skel sm">↑ 00.0% this month</span>' : esc(card.delta)}
+      </div>
+    </div>
+  `).join("");
+}
+
+function crmFunnelHTML() {
+  const loading = !crmStatsLoaded;
+  const playing = crmOverviewPlaying();
+  if (loading) crmOverviewShownAt = crmOverviewShownAt || Date.now();
+  const xCenter = 130, bandH = 34, gap = 5, topW = 252, step = 16;   // step: half-width lost per band
+  const bands = crmOverviewModel().funnelStages.map((stage, index) => {
     const value = Math.max(stage.value || 0, 0);
-    const xCenter = 130, bandH = 34, gap = 5, topW = 252, step = 16;   // step: half-width lost per band
     const y = index * (bandH + gap);
     const half = topW / 2 - index * step, halfBot = half - step * bandH / (bandH + gap);
     const pts = [[xCenter - half, y], [xCenter + half, y], [xCenter + halfBot, y + bandH], [xCenter - halfBot, y + bandH]]
       .map(([px, py]) => `${px.toFixed(1)},${py}`).join(" ");
+    const attrs = playing ? `class="fx-band" style="--i:${index};--c:${stage.fill}"` : "";
+    if (loading) return `
+      <g>
+        <polygon class="fx-ghost" points="${pts}" stroke="var(--line)" stroke-width="4" stroke-linejoin="round" />
+        <text x="${xCenter}" y="${y + 21.5}" text-anchor="middle" fill="var(--ink3)" font-size="12" font-weight="500">${esc(stage.name)}</text>
+      </g>`;
     return `
-      <g style="animation: funnelDropIn 0.5s ease-out backwards; animation-delay: ${index * 0.12}s;">
+      <g ${attrs}>
         <title>${esc(stage.name)}: ${value.toLocaleString()}</title>
         <polygon points="${pts}" fill="${stage.fill}" stroke="${stage.fill}" stroke-width="4" stroke-linejoin="round" />
-        <text x="${xCenter}" y="${y + 21.5}" text-anchor="middle" fill="${stage.ink}" font-size="12" font-weight="500">${esc(stage.name)} (${value.toLocaleString()})</text>
-      </g>
-    `;
+        <text x="${xCenter}" y="${y + 21.5}" text-anchor="middle" fill="${stage.ink}" font-size="12" font-weight="500" style="font-variant-numeric:tabular-nums">${esc(stage.name)} (${playing ? `<tspan class="fx-num" data-to="${value}" data-delay="${index * 130 + 250}">0</tspan>` : value.toLocaleString()})</text>
+      </g>`;
   }).join("");
+  const sweep = `<defs>
+      <linearGradient id="fxSweep" gradientUnits="userSpaceOnUse" x1="-260" y1="0" x2="0" y2="0">
+        <stop offset="0" stop-color="var(--line)"/><stop offset=".5" stop-color="var(--accent-soft)"/><stop offset="1" stop-color="var(--line)"/>
+        <animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="520 0" dur="1.5s" repeatCount="indefinite"/>
+      </linearGradient>
+      <linearGradient id="fxScanGrad" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="var(--accent)" stop-opacity="0"/><stop offset=".5" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/>
+      </linearGradient>
+    </defs>`;
+  const scan = loading || playing
+    ? `<rect class="fx-scan${loading ? " loop" : ""}" x="0" y="-3" width="260" height="2" fill="url(#fxScanGrad)" style="filter:drop-shadow(0 0 4px var(--accent))" />` : "";
+  return `<svg viewBox="0 -3 260 200" width="100%" style="display:block;max-width:360px;margin:0 auto;height:auto;" preserveAspectRatio="xMidYMin meet" aria-label="Deals pipeline chart" ${loading ? 'aria-busy="true"' : ""} xmlns="http://www.w3.org/2000/svg">
+    ${sweep}${bands}${scan}
+  </svg>`;
+}
 
-  const pipelineTotal = funnelStages.reduce((sum, stage) => sum + stage.value, 0);
+function renderCrmOverviewHTML() {
+  const next14DaysHTML = `
+    <section class="ov-card">
+      <div class="ov-card-head">
+        <span class="ov-title">14 ngày tới</span>
+        <span id="crm-upcoming-count" class="ov-badge">${crmUpcoming ? crmUpcoming.length : "..."}</span>
+      </div>
+      <div id="crm-upcoming" class="ov-list">${crmUpcomingRowsHTML()}</div>
+    </section>
+  `;
+  loadCrmUpcoming();
+
+  // First visit with data: count-up and funnel reveal run once the markup is in the DOM.
+  if (crmOverviewPlaying()) setTimeout(fxPlayOverview, 80);
+
 
   return `
     <div style="display:grid;grid-template-columns:minmax(220px,5fr) minmax(0,13fr) minmax(280px,6fr);gap:24px; padding:4px 0 0;">
@@ -2735,21 +2811,7 @@ function renderCrmOverviewHTML() {
         
         <section style="background:transparent;border:none;padding:12px 0;display:flex; flex-direction:column;">
           <div style="font-size:12px;color:var(--ink2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:16px;">Summary</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-            ${statCards.map((card) => `
-              <div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;box-shadow:0 8px 18px rgba(15,23,42,0.03);">
-                <div style="display:flex;align-items:center;justify-content:space-between;">
-                  <div style="font-size:10.5px;color:var(--ink2);font-weight:600;letter-spacing:0.02em;">${esc(card.label)}</div>
-                  <div style="display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:${card.bg};color:${card.accent};font-size:13px;line-height:1;flex-shrink:0;">${card.icon}</div>
-                </div>
-                <div style="margin-top:10px;font-size:22px;line-height:1.1;font-weight:700;color:var(--ink);letter-spacing:-0.04em;">${esc(card.value)}</div>
-                <div style="margin-top:6px;display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--good);font-weight:600;">
-                  <span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border-radius:50%;background:rgba(31,122,77,0.12);font-size:8px;">↗</span>
-                  ${esc(card.delta)}
-                </div>
-              </div>
-            `).join("")}
-          </div>
+          <div id="crm-ov-summary" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">${crmOverviewSummaryHTML()}</div>
         </section>
 
         <section style="background:transparent;border:none;padding:12px 0;">
@@ -2757,15 +2819,7 @@ function renderCrmOverviewHTML() {
             <div style="font-size:12px;color:var(--ink2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Deals Pipeline</div>
             
           </div>
-          <style>
-            @keyframes funnelDropIn {
-              0% { opacity: 0; transform: translateY(-10px); }
-              100% { opacity: 1; transform: translateY(0); }
-            }
-          </style>
-          <svg viewBox="0 -3 260 200" width="100%" style="display:block;max-width:360px;margin:0 auto;height:auto;" preserveAspectRatio="xMidYMin meet" aria-label="Deals pipeline chart" xmlns="http://www.w3.org/2000/svg">
-            ${funnelSvg}
-          </svg>
+          <div id="crm-ov-funnel">${crmFunnelHTML()}</div>
           
         </section>
         <section class="lt-card" id="crm-lead-trend">${crmLeadTrendHTML()}</section>
