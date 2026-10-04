@@ -248,19 +248,21 @@ def get_channel_leads(conn: sqlite3.Connection, channel_id: Optional[str] = None
 
 
 def get_crm_lead_stats(conn: sqlite3.Connection) -> Dict[str, int]:
-    """Calculate the 5 KPI summary numbers for CRM Lead Management top tiles directly from actual DB rows."""
-    total = conn.execute("SELECT COUNT(*) FROM social_leads").fetchone()[0] or 0
-    new_count = conn.execute("SELECT COUNT(*) FROM social_leads WHERE status = 'NEW'").fetchone()[0] or 0
-    contacted = conn.execute("SELECT COUNT(*) FROM social_leads WHERE status = 'CONTACTED'").fetchone()[0] or 0
-    responded = conn.execute("SELECT COUNT(*) FROM social_leads WHERE status = 'RESPONDED'").fetchone()[0] or 0
-    won = conn.execute("SELECT COUNT(*) FROM social_leads WHERE status = 'WON'").fetchone()[0] or 0
+    """The KPI tiles' numbers, counted from real leads only: the mock-up rows flagged is_demo are left out."""
+    def count(status: str | None = None) -> int:
+        sql = "SELECT COUNT(*) FROM social_leads WHERE COALESCE(is_demo, 0) = 0"
+        args: tuple = ()
+        if status:
+            sql += " AND status = ?"
+            args = (status,)
+        return conn.execute(sql, args).fetchone()[0] or 0
 
     return {
-        "total": total,
-        "new": new_count,
-        "contacted": contacted,
-        "responded": responded,
-        "won": won,
+        "total": count(),
+        "new": count("NEW"),
+        "contacted": count("CONTACTED"),
+        "responded": count("RESPONDED"),
+        "won": count("WON"),
     }
 
 

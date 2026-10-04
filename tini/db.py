@@ -573,6 +573,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "UPDATE social_leads SET is_demo = 1 WHERE channel_id = 'linkedin' "
         "AND external_post_id IS NULL AND is_demo = 0"
     )
+    conn.executemany(
+        "UPDATE social_leads SET is_demo = 1 WHERE author_name = ? AND content_snippet = ? "
+        "AND external_post_id IS NULL AND is_demo = 0",
+        SAMPLE_LEAD_KEYS,
+    )
     source_cols = {r[1] for r in conn.execute("PRAGMA table_info(knowledge_sources)").fetchall()}
     if "pending_version_id" not in source_cols:
         conn.execute("ALTER TABLE knowledge_sources ADD COLUMN pending_version_id TEXT")
@@ -608,6 +613,19 @@ def _migrate(conn: sqlite3.Connection) -> None:
             "INSERT INTO knowledge_access_migrations(name) VALUES ('seed_existing_role_groups')"
         )
     conn.commit()
+
+
+# The UI mock-up rows connect() inserts into an empty leads table. They are illustrations,
+# not leads: _migrate() flags them is_demo=1 (by author + text, so a real lead is never
+# touched) and the stats, the agent's list_leads and the dashboard treat them accordingly.
+SAMPLE_LEAD_KEYS = [
+    ("Nguyễn Minh", "Đang hỏi mua căn 2PN Vinhomes Grand Park, ngân sách 3.2 tỷ"),
+    ("Trần Thu Hà", "Trưởng phòng Nhân sự đang tìm phần mềm quản lý tuyển dụng cho công ty 200 nhân sự"),
+    ("Lê Hoàng Phúc", "Hỏi khoá học tiếng Anh giao tiếp cho con lớp 6, khu vực Cầu Giấy"),
+    ("Cơ sở Fine Dining An Nhiên", "Nhà hàng cao cấp Quận 1 — tiềm năng cung cấp suất ăn & rượu vang"),
+    ("Phạm Quốc Dũng", "Cần báo giá gói bảo hiểm sức khoẻ cho gia đình 4 người, quyến quyền lợi cao"),
+    ("Đỗ Thảo Ngân", "Tìm xưởng gia công mỹ phẩm handmade số lượng nhỏ để khởi nghiệp"),
+]
 
 
 def connect(home: Path, check_same_thread: bool = True) -> sqlite3.Connection:

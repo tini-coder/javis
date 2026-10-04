@@ -1102,6 +1102,18 @@ if (typeof window !== "undefined" && !window._crmPopoverListenerAttached) {
   });
 }
 
+// "HIGH (85/100)" only for a lead that was actually scored. A missing score is shown as
+// unscored: it used to default to HIGH / 85, and because the default used a falsy-or, a real
+// score of 0 was shown as 85 too.
+function crmIntentBadge(lead, withFlame = false) {
+  const hasScore = lead.intent_score !== null && lead.intent_score !== undefined && lead.intent_level;
+  if (!hasScore) return `<span class="intent-badge" title="Chưa được chấm điểm">Chưa chấm</span>`;
+  const level = String(lead.intent_level).toUpperCase();
+  const label = withFlame ? `${icon("flame")} ${esc(level)} (${esc(String(lead.intent_score))}/100)`
+                          : `${esc(level)} · ${esc(String(lead.intent_score))}/100`;
+  return `<span class="intent-badge intent-${level.toLowerCase()}" title="Intent score">${label}</span>`;
+}
+
 async function loadCrmLeadsData() {
   try {
     const sres = await fetch("/api/crm/leads/stats");
@@ -1365,8 +1377,6 @@ function openLeadDetailModal(leadId) {
   else if (lead.channel_id === "tiktok") { chIcon = `${socialChannelIcon("tiktok")} TikTok`; }
 
   const postUrl = getLeadPostUrl(lead);
-  const intentLevel = lead.intent_level || "HIGH";
-  const intentScore = lead.intent_score || 85;
 
   modalEl.innerHTML = `
     <div class="crm-modal-back" onclick="if(event.target===this) closeLeadDetailModal()">
@@ -1377,10 +1387,10 @@ function openLeadDetailModal(leadId) {
               ${(lead.author_name || "L")[0]}
             </div>
             <div>
-              <h3>${esc(lead.author_name)}</h3>
+              <h3>${esc(lead.author_name)}${lead.is_demo ? ' <span class="pill" title="Dữ liệu mẫu, không tính vào thống kê">demo</span>' : ""}</h3>
               <div style="display:flex;gap:6px;align-items:center;margin-top:2px">
                 <span class="channel-pill ${lead.channel_id}">${chIcon}</span>
-                <span class="intent-badge intent-${intentLevel.toLowerCase()}">${icon("flame")} ${intentLevel} (${intentScore}/100)</span>
+                ${crmIntentBadge(lead, true)}
               </div>
             </div>
           </div>
@@ -1562,7 +1572,7 @@ function renderCrmLeadsHTML() {
       <tr>
         <td style="color:var(--ink3);font-size:12px">${idx + 1}</td>
         <td>
-          <b style="font-size:13.5px;color:var(--ink);display:block">${esc(l.author_name)}</b>
+          <b style="font-size:13.5px;color:var(--ink);display:block">${esc(l.author_name)}${l.is_demo ? ' <span class="pill" title="Dữ liệu mẫu, không tính vào thống kê">demo</span>' : ""}</b>
 
         </td>
         <td>
@@ -1574,7 +1584,7 @@ function renderCrmLeadsHTML() {
         </td>
         <td>${contactHtml}</td>
         <td>${statusSelect}</td>
-        <td><span class="intent-badge intent-${String(l.intent_level || 'MEDIUM').toLowerCase()}" title="Intent score">${esc(l.intent_level || 'MEDIUM')} · ${esc(String(l.intent_score ?? 0))}/100</span></td>
+        <td>${crmIntentBadge(l)}</td>
         <td>
           <div class="crm-action-col">
             <div class="crm-action-menu-wrap ${actionMenuOpen ? 'open' : ''}">
@@ -2665,14 +2675,20 @@ function crmOverviewModel() {
   const openDeals = Math.max(contacted + responded, 0);
   const totalContacts = Math.max(contacted + responded, 0);
   const trendValues = crmLeadTrend();
-  const previousTotal = trendValues.length > 1 ? trendValues[trendValues.length - 2].count : total;
-  const totalDelta = previousTotal > 0 ? ((total - previousTotal) / previousTotal) * 100 : (total > 0 ? 100 : 0);
+  const previousTotal = trendValues.length > 1 ? trendValues[trendValues.length - 2].count : 0;
+  const pct = (part, whole) => whole > 0 ? Math.round((part / whole) * 100) : 0;
 
+  // Every number here is computed from the leads table. There is no revenue or month-over-month
+  // history for contacts and deals, so those cards show shares of the real counts instead.
+  // `trend` set = a real change vs last month (arrow shown); otherwise a neutral note.
+  const monthDelta = previousTotal > 0 ? ((total - previousTotal) / previousTotal) * 100 : null;
   const statCards = [
     {
       label: "Total Leads",
       to: total,
-      delta: `${totalDelta >= 0 ? "↑" : "↓"} ${Math.abs(totalDelta).toFixed(1)}% this month`,
+      delta: monthDelta === null ? `${newCount.toLocaleString()} new, not contacted`
+        : `${Math.abs(monthDelta).toFixed(1)}% vs last month`,
+      trend: monthDelta === null ? "" : monthDelta >= 0 ? "up" : "down",
       accent: "var(--accent)",
       bg: "var(--accent-soft)",
       icon: "👥"
@@ -2680,7 +2696,7 @@ function crmOverviewModel() {
     {
       label: "Total Contacts",
       to: totalContacts,
-      delta: "↑ 8.1% this month",
+      delta: `${responded.toLocaleString()} replied`,
       accent: "#3aa98b",
       bg: "rgba(58,169,139,0.12)",
       icon: "👤"
@@ -2688,16 +2704,15 @@ function crmOverviewModel() {
     {
       label: "Open Deals",
       to: openDeals,
-      delta: "↑ 15.3% this month",
+      delta: `${pct(openDeals, total)}% of all leads`,
       accent: "#d9a441",
       bg: "rgba(217,164,65,0.15)",
       icon: "$"
     },
     {
-      label: "Revenue (This Month)",
-      to: Math.max((won + Math.max(openDeals, 0)) * 650, 0),
-      prefix: "$",
-      delta: "↑ 20.4% this month",
+      label: "Won Deals",
+      to: won,
+      delta: `${pct(won, total)}% win rate`,
       accent: "#7a5cf3",
       bg: "rgba(122,92,243,0.10)",
       icon: "↗"
@@ -2744,8 +2759,8 @@ function crmOverviewSummaryHTML() {
         <div style="display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:${card.bg};color:${card.accent};font-size:13px;line-height:1;flex-shrink:0;">${card.icon}</div>
       </div>
       <div style="margin-top:10px;font-size:22px;line-height:1.1;font-weight:700;color:var(--ink);letter-spacing:-0.04em;">${loading ? `<span class="fx-skel">${card.prefix || ""}00,000</span>` : crmFxNum(card.to, i, card.prefix || "")}</div>
-      <div style="margin-top:6px;display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--good);font-weight:600;">
-        <span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border-radius:50%;background:rgba(31,122,77,0.12);font-size:8px;${loading ? "visibility:hidden" : ""}">↗</span>
+      <div style="margin-top:6px;display:flex;align-items:center;gap:4px;font-size:10.5px;color:${card.trend === "up" ? "var(--good)" : card.trend === "down" ? "var(--bad)" : "var(--ink2)"};font-weight:600;">
+        ${card.trend ? `<span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border-radius:50%;background:${card.trend === "up" ? "rgba(31,122,77,0.12)" : "var(--bad-soft)"};font-size:8px;${loading ? "visibility:hidden" : ""}">${card.trend === "up" ? "↗" : "↘"}</span>` : ""}
         ${loading ? '<span class="fx-skel sm">↑ 00.0% this month</span>' : esc(card.delta)}
       </div>
     </div>

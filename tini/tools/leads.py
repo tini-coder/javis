@@ -17,6 +17,7 @@ def make_tools(conn: sqlite3.Connection) -> List[Tool]:
 
     def list_leads(channel_id: str = "all", limit: int = 20) -> str:
         leads = social_leads.get_channel_leads(conn, channel_id=channel_id, limit=limit)
+        leads = [lead for lead in leads if not lead.get("is_demo")]   # mock-up rows are not leads
         return json.dumps(leads, ensure_ascii=False)
 
     def trigger_lead_scan(channel_id: str) -> str:
