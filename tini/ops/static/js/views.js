@@ -2720,6 +2720,13 @@ function crmOverviewModel() {
 // True while the page should still play its first-visit count-up.
 const crmOverviewPlaying = () => crmStatsLoaded && !crmOverviewPlayed && !FX_REDUCED;
 
+// Right column: hidden while the stats load, then revealed in a parallax by fxPlayOverview.
+// A column already revealed (or reduced motion) gets no class and renders plainly.
+function crmOverviewColClass() {
+  if (FX_REDUCED || crmOverviewPlayed) return "";
+  return crmStatsLoaded ? " fx-par" : " fx-par-wait";
+}
+
 // A number the count-up animates: starts at 0 and is driven by overview_fx.js, or is final.
 function crmFxNum(to, i, prefix = "") {
   if (!crmOverviewPlaying()) return `${prefix}${to.toLocaleString()}`;
@@ -2774,14 +2781,9 @@ function crmFunnelHTML() {
         <stop offset="0" stop-color="var(--line)"/><stop offset=".5" stop-color="var(--accent-soft)"/><stop offset="1" stop-color="var(--line)"/>
         <animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="520 0" dur="1.5s" repeatCount="indefinite"/>
       </linearGradient>
-      <linearGradient id="fxScanGrad" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stop-color="var(--accent)" stop-opacity="0"/><stop offset=".5" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/>
-      </linearGradient>
     </defs>`;
-  const scan = loading || playing
-    ? `<rect class="fx-scan${loading ? " loop" : ""}" x="0" y="-3" width="260" height="2" fill="url(#fxScanGrad)" style="filter:drop-shadow(0 0 4px var(--accent))" />` : "";
   return `<svg viewBox="0 -3 260 200" width="100%" style="display:block;max-width:360px;margin:0 auto;height:auto;" preserveAspectRatio="xMidYMin meet" aria-label="Deals pipeline chart" ${loading ? 'aria-busy="true"' : ""} xmlns="http://www.w3.org/2000/svg">
-    ${sweep}${bands}${scan}
+    ${sweep}${bands}
   </svg>`;
 }
 
@@ -2841,7 +2843,7 @@ function renderCrmOverviewHTML() {
         ${typeof renderVaultViewHTML === 'function' ? renderVaultViewHTML() : '<div class="card empty">Vault Graph not loaded</div>'}
       </div>
 
-      <div class="ov-col">
+      <div class="ov-col${crmOverviewColClass()}">
         <section class="ov-card">
           <div class="ov-card-head">
             <span class="ov-title">Cần xử lý</span>

@@ -18,7 +18,7 @@ def test_script_is_loaded_and_views_use_its_hooks():
 
 def test_count_up_plays_once_and_respects_reduced_motion():
     fx = _read("js", "overview_fx.js")
-    assert "if (!crmStatsLoaded || crmOverviewPlayed) return;" in fx      # not before data, not twice
+    assert "if (!crmStatsLoaded) return;" in fx and "if (crmOverviewPlayed) return;" in fx   # not before data, not twice
     assert "crmOverviewPlayed = true;" in fx
     assert "prefers-reduced-motion" in fx and "FX_REDUCED" in fx
     views = _read("js", "views.js")
@@ -30,3 +30,10 @@ def test_loader_never_leaves_the_skeleton_up_on_failure():
     views = _read("js", "views.js")
     catch = views[views.index("Failed to load CRM leads data"):]
     assert "finishCrmOverviewLoading()" in catch[:200]
+
+
+def test_right_column_waits_then_reveals_and_funnel_has_no_scan_line():
+    fx, views = _read("js", "overview_fx.js"), _read("js", "views.js")
+    assert "fx-par-wait" in fx and "fx-par" in fx and "crmOverviewColClass()" in views
+    assert 'classList.remove("fx-par-wait")' in fx                  # a failed load must not hide the column forever
+    assert "fx-scan" not in fx and "fx-scan" not in views
