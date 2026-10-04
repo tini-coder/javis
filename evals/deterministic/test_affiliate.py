@@ -167,3 +167,11 @@ def test_partnerstack_sync_errors_are_plain(conn, monkeypatch):
     monkeypatch.setattr(aff.urllib.request, "urlopen", denied)
     with pytest.raises(aff.AffiliateError, match="rejected the key"):
         aff.sync_partnerstack(conn)
+
+
+def test_partnerstack_empty_answer_says_what_it_saw(conn, monkeypatch):
+    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
+    _fake_pages(monkeypatch, [{"status": 200, "data": {"results": [{"x": 1}]}}])
+    out = aff.sync_partnerstack(conn)
+    assert out["programs_synced"] == 0
+    assert "'results'" in out["note"] and "do not assume" in out["note"]

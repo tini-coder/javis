@@ -67,7 +67,7 @@ PS_STATUS = {"active": "joined", "application-pending": "watching", "program-wai
              "application-denied": "dropped", "removed": "dropped"}
 
 
-def _partnerstack_pages(key: str, max_pages: int = 20):
+def _partnerstack_pages(key: str, seen: dict, max_pages: int = 20):
     """Yield every partnership the key can see, following the starting_after cursor."""
     after = ""
     for _ in range(max_pages):
@@ -75,8 +75,11 @@ def _partnerstack_pages(key: str, max_pages: int = 20):
         req = urllib.request.Request(f"{PS_API}?{urllib.parse.urlencode(query)}",
                                      headers={"Authorization": f"Bearer {key}", "User-Agent": "tini-agent"})
         with urllib.request.urlopen(req, timeout=20) as resp:
-            data = (json.loads(resp.read()).get("data") or {})
+            body = json.loads(resp.read())
+        data = body.get("data") or {}
         items = data.get("items") or []
+        seen.setdefault("shape", f"top-level keys {sorted(body)[:6]}, data keys "
+                                 f"{sorted(data)[:6] if isinstance(data, dict) else type(data).__name__}")
         yield from items
         if not data.get("has_more") or not items:
             return
@@ -95,8 +98,9 @@ def sync_partnerstack(conn: sqlite3.Connection) -> dict[str, Any]:
     if not key:
         raise AffiliateError("PARTNERSTACK_API_KEY is not set (partner API key from your PartnerStack account)")
     programs = links = 0
+    seen: dict = {}
     try:
-        for item in _partnerstack_pages(key):
+        for item in _partnerstack_pages(key, seen):
             company = item.get("company") or {}
             name = company.get("name") or ""
             slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
@@ -121,8 +125,13 @@ def sync_partnerstack(conn: sqlite3.Connection) -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         raise AffiliateError(f"PartnerStack unreachable or sent unreadable data ({exc})") from None
     conn.commit()
-    return {"programs_synced": programs, "links_synced": links,
-            "next": "Clicks and earnings are not imported; add them with action=record."}
+    out = {"programs_synced": programs, "links_synced": links,
+           "next": "Clicks and earnings are not imported; add them with action=record."}
+    if not programs:
+        out["note"] = ("PartnerStack answered but returned no partnerships the tool could read "
+                       f"({seen.get('shape', 'no response')}). Either the account has none yet, or the "
+                       "response is shaped differently than documented; do not assume which.")
+    return out
 
 
 def track_program(conn: sqlite3.Connection, slug: str, name: str = "", url: str = "",
