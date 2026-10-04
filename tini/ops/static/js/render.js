@@ -210,7 +210,9 @@ function renderChatLog(){
       : m.pending ? streamingCard(m)
       : m.historical ? historicalCard(m)
       : chatTurnCard(m)).join("") : "";
-  return `${body}${alertBanner}`;
+  // Alerts come first: they predate the conversation, and anything appended
+  // after them (new chat turns) must land below, at the scrolled-to end.
+  return `${alertBanner}${body}`;
 }
 
 function syncChatLogs(){

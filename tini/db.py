@@ -162,6 +162,43 @@ CREATE TABLE IF NOT EXISTS social_leads (
     is_demo INTEGER DEFAULT 0
 );
 
+-- Affiliate: programs being watched/joined, the links we publish, monthly numbers per link.
+-- A link can point at the content it lives in (content_ref) and the lead it was sent to (lead_id).
+CREATE TABLE IF NOT EXISTS affiliate_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    url TEXT DEFAULT '',
+    reward_type TEXT DEFAULT '',
+    reward_value TEXT DEFAULT '',
+    reward_duration TEXT DEFAULT '',
+    cookie_days INTEGER,
+    tags TEXT DEFAULT '[]',
+    status TEXT DEFAULT 'watching',  -- 'watching', 'joined', 'dropped'
+    notes TEXT DEFAULT '',
+    synced_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS affiliate_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    program_id INTEGER NOT NULL REFERENCES affiliate_programs(id),
+    label TEXT NOT NULL,
+    url TEXT DEFAULT '',
+    content_ref TEXT DEFAULT '',
+    lead_id INTEGER REFERENCES social_leads(id),
+    created_at TEXT DEFAULT (datetime('now')),
+    UNIQUE(program_id, label)
+);
+
+CREATE TABLE IF NOT EXISTS affiliate_stats (
+    link_id INTEGER NOT NULL REFERENCES affiliate_links(id),
+    month TEXT NOT NULL,  -- 'YYYY-MM'
+    clicks INTEGER DEFAULT 0,
+    conversions INTEGER DEFAULT 0,
+    earnings REAL DEFAULT 0,
+    PRIMARY KEY (link_id, month)
+);
+
 -- Knowledge source brain: user-managed source records and immutable versions
 CREATE TABLE IF NOT EXISTS knowledge_groups (
     id TEXT PRIMARY KEY,

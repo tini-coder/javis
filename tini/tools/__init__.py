@@ -52,6 +52,11 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None, cl
     # ("find the World Cup games left and add them to my calendar").
     registry.register(search.make_tool())
 
+    if getattr(settings, "affiliate", False):
+        from tini.tools import affiliate
+
+        registry.register(affiliate.make_tool(conn))
+
     if getattr(settings, "youtube", False):
         from tini.tools import youtube
 
