@@ -37,3 +37,29 @@ def test_logged_out_is_a_login_required_so_the_dashboard_opens_the_window():
 def test_keyword_scan_needs_keywords():
     with pytest.raises(RuntimeError, match="từ khóa"):
         LinkedInScanner().scan_channel(keywords=[], source_urls=[], limit=10)
+
+
+PAGE = """<meta property="og:description" content="Cần phần mềm CRM cho shop">
+<meta property="og:url" content="https://www.linkedin.com/posts/a_x-activity-7300000000000000000-ab">
+<meta name="author" content="An">"""
+
+
+def _logged_out(self, keywords, limit):
+    raise LinkedInLoginRequired("logged out")
+
+
+def test_logged_out_falls_back_to_exa_urls_when_key_is_set(monkeypatch):
+    from tini.services.scanners import discover
+    monkeypatch.setenv("EXA_API_KEY", "k")
+    monkeypatch.setattr(LinkedInScanner, "_scan_posts", _logged_out)
+    monkeypatch.setattr(discover, "exa_post_urls", lambda kw, domain, limit: [
+        "https://www.linkedin.com/posts/a_x-activity-7300000000000000000-ab", "https://www.linkedin.com/in/someone"])
+    leads = LinkedInScanner(fetcher=lambda url: PAGE).scan_channel(["CRM"], [], 5)
+    assert len(leads) == 1 and leads[0].raw_metadata["source_verified"]
+
+
+def test_logged_out_without_exa_key_still_asks_for_login(monkeypatch):
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    monkeypatch.setattr(LinkedInScanner, "_scan_posts", _logged_out)
+    with pytest.raises(LoginRequired):
+        LinkedInScanner().scan_channel(["CRM"], [], 5)

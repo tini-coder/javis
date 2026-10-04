@@ -24,6 +24,7 @@ from datetime import datetime
 from html.parser import HTMLParser
 from urllib.parse import quote, urlparse
 
+from tini.services.scanners import discover
 from tini.services.scanners.base import BaseSocialScanner, LoginRequired, RawLead
 
 LOGIN_HINT = "Profile LinkedIn của scanner chưa đăng nhập. Chạy `tini connect linkedin` để đăng nhập một lần."
@@ -88,7 +89,7 @@ class LinkedInScanner(BaseSocialScanner):
         explicit_id = metadata.get("linkedin:post_id") or metadata.get("post:id")
         if explicit_id:
             return explicit_id.strip()
-        match = re.search(r"(?:activity|urn:li:activity:)(\d{6,})", url)
+        match = re.search(r"activity[-:](\d{6,})", url)
         if match:
             return match.group(1)
         raise ValueError("LinkedIn source did not expose a stable post ID")
@@ -148,8 +149,30 @@ class LinkedInScanner(BaseSocialScanner):
         if limit <= 0:
             return []
         if not sources:
-            return self._scan_posts(active_keywords, limit)
+            try:
+                return self._scan_posts(active_keywords, limit)
+            except LinkedInLoginRequired:
+                if not discover.available():
+                    raise
+                self.progress("Chưa đăng nhập LinkedIn, tìm bài công khai qua Exa")
+                urls = self._discover(active_keywords, limit)
+                if not urls:
+                    raise
+                return self._scan_sources(urls, active_keywords, limit)
+        return self._scan_sources(sources, active_keywords, limit)
 
+    def _discover(self, keywords: list[str], limit: int) -> list[str]:
+        urls: list[str] = []
+        for kw in keywords[:3]:
+            try:
+                found = discover.exa_post_urls(kw, "linkedin.com", limit)
+            except Exception as exc:  # noqa: BLE001 — discovery is best-effort
+                self.last_errors.append(f"exa \"{kw}\": {exc}")
+                continue
+            urls += [u for u in found if u not in urls and ("/posts/" in u or "/feed/update/" in u)]
+        return urls[:limit]
+
+    def _scan_sources(self, sources: list[str], active_keywords: list[str], limit: int) -> list[RawLead]:
         leads: list[RawLead] = []
         for url in sources:
             try:
