@@ -20,6 +20,8 @@ from typing import Any
 
 from tini.ops import marketing_metrics as mm
 
+# The directory's public JSON API (list.affitor.com/api/v1) was retired in favour of a
+# web marketplace; AFFITOR_API_URL points search at a replacement if one exists.
 API = "https://list.affitor.com/api/v1/programs"
 STATUSES = ("watching", "joined", "dropped")
 
@@ -41,10 +43,14 @@ def search_directory(query: str, limit: int = 5, recurring: bool = False,
     headers = {"User-Agent": "tini-agent"}
     if os.getenv("AFFITOR_API_KEY"):
         headers["Authorization"] = f"Bearer {os.environ['AFFITOR_API_KEY']}"
-    req = urllib.request.Request(f"{API}?{urllib.parse.urlencode(params)}", headers=headers)
+    req = urllib.request.Request(f"{os.getenv('AFFITOR_API_URL') or API}?{urllib.parse.urlencode(params)}", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read())
+    except ValueError:  # 200 but HTML: the endpoint moved, there is no JSON to read
+        return {"error": "Affitor directory no longer serves a JSON API (list.affitor.com now redirects to the "
+                "affitor.com/marketplace web page). Look the program up with search_web, confirm the terms on its "
+                "own affiliate page, then save them with action=track."}
     except Exception as exc:  # offline, rate-limited, bad key: say so, don't guess
         return {"error": f"Affitor directory unreachable ({exc}). Enter terms by hand with action=track."}
     keep = ("slug", "name", "url", "reward_type", "reward_value", "reward_duration", "cookie_days", "tags")

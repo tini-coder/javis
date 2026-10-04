@@ -80,6 +80,19 @@ def test_directory_failure_is_reported_not_invented(monkeypatch):
     assert "unreachable" in aff.search_directory("ai video")["error"]
 
 
+def test_directory_returning_html_says_the_api_moved(monkeypatch):
+    class Page:
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            return b"<!DOCTYPE html><html>"
+    monkeypatch.setattr(aff.urllib.request, "urlopen", lambda *a, **k: Page())
+    err = aff.search_directory("ai video")["error"]
+    assert "no longer serves a JSON API" in err and "action=track" in err
+
+
 def test_tool_wrapper_returns_json_errors(conn):
     t = tool.make_tool(conn)
     assert json.loads(t.fn("report"))["links"] == []
