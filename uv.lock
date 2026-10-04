@@ -5965,6 +5965,11 @@ youtube = [
     { name = "google-auth-oauthlib" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "tini-agent", extra = ["social-scan"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = ">=0.40" },
@@ -6004,6 +6009,9 @@ requires-dist = [
     { name = "zep-cloud", marker = "extra == 'arena'", specifier = ">=2.0" },
 ]
 provides-extras = ["eval", "tracing", "telegram", "gcal", "youtube", "discord", "whatsapp", "voice", "voice-neural", "supabase", "arena", "notion", "mcp", "social-scan", "dev"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "tini-agent", extras = ["social-scan"] }]
 
 [[package]]
 name = "tldextract"

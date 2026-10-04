@@ -900,9 +900,9 @@ function renderSocialScannerHTML() {
     // Activity distribution bars (24 hours)
     const act = ch.hourly_activity || [];
     const maxAct = Math.max(...act, 1);
-    const barsHtml = act.map(v => {
+    const barsHtml = act.map((v, i) => {
       const hPct = Math.round((v / maxAct) * 100);
-      return `<div class="social-bar-col" style="height:${Math.max(10, hPct)}%" title="${v} leads"></div>`;
+      return `<div class="social-bar-col" style="height:${Math.max(10, hPct)}%;--i:${i}" title="${v} leads"></div>`;
     }).join("");
 
     const channelDescription = ch.id === "threads"

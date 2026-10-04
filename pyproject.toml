@@ -124,6 +124,11 @@ dev = [
     "ruff==0.16.0",
 ]
 
+# Local `uv sync` keeps the social scanner's Playwright: extras are dropped by a
+# plain sync, but the default `dev` group is not.
+[dependency-groups]
+dev = ["tini-agent[social-scan]"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
