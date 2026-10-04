@@ -6,6 +6,8 @@ session → loop. If you want to understand the repo in one place, start here.
 
 from __future__ import annotations
 
+import os
+
 from tini.config import Settings, load_settings
 from tini.db import connect
 from tini.loop.agent import LoopResult, Observer, run_loop
@@ -43,11 +45,15 @@ class Tini:
             manager.close()
 
     def respond(self, user_message: str, observer: Observer | None = None,
-                source: str = "cli", stream: bool = False) -> LoopResult:
+                source: str = "cli", stream: bool = False,
+                defer_consolidation: bool = False) -> LoopResult:
         """One full turn: assemble working memory → run the loop → persist.
         `source` tags which gateway the message arrived through (cli / voice /
         telegram / dashboard), so the unified chat can show its origin.
         `stream=True` streams the reply text token by token to the observer.
+        `defer_consolidation=True` skips the memory consolidation step so the
+        caller can deliver the reply first and then call consolidate() itself —
+        consolidation is a separate model call that can take tens of seconds.
         Everything that happens is both shown (observer) and recorded (tracer)."""
         # capture the gate + graph decisions as they flow by, so we can persist
         # them with the turn (the reopened-thread telemetry the dashboard shows)
@@ -67,6 +73,8 @@ class Tini:
                 captured["graph_route"] = {"target": ev.get("target"), "reason": ev.get("reason")}
             if kind == "triage":
                 captured["triage_reason"] = ev.get("reason")
+            if kind == "specialist_route":
+                captured["specialist_route"] = ev
             if kind == "graph_end":
                 captured["graph_path"] = ev.get("path")
         notify = compose(observer, self.tracer.event, _capture)
@@ -78,7 +86,7 @@ class Tini:
             # graph decides quick vs full, and any failure anywhere falls open
             # to the plain loop below (same fail-open rule as the retrieval gate).
             result = None
-            if self.settings.graph_workflows:
+            if self.settings.graph_workflows or self.settings.jev_enabled:
                 try:
                     result = self._respond_via_graph(user_message, notify, stream)
                 except Exception as exc:
@@ -104,28 +112,44 @@ class Tini:
                 "iterations": result.iterations,
                 "usage": result.usage,
                 "latency_ms": int((time.perf_counter() - t0) * 1000),
-                "tools": [{"tool": c["tool"], "status": _status(c["output"])}
+                # browse_web keeps its 3-line header so the screenshot card
+                # redraws when the thread is reopened.
+                "tools": [{"tool": c["tool"], "status": _status(c["output"]),
+                           **({"output": "\n".join(c["output"].split("\n")[:3])}
+                              if c["tool"] == "browse_web" else {})}
                           for c in result.tool_calls],
                 # which brain answered this turn — so a reopened thread (or a
                 # thread you switched models mid-way) shows it per card. A quick
                 # graph turn was answered by the small model; say so honestly.
                 "model": self.settings.small_model if quick else self.settings.model,
                 "provider": self.settings.provider,
+                "specialist_route": captured.get("specialist_route"),
+                "knowledge_citations": getattr(self.memory, "last_knowledge_results", []),
             }
             self.session.add_exchange(user_message, result.reply, tool_calls=result.tool_calls,
                                       source=source, meta=meta)
-            if self.memory is not None:
-                self.memory.maybe_consolidate(notify=notify)
-                self.memory.export_markdown()   # keep MEMORY.md in sync
+            if not defer_consolidation:
+                self.consolidate(notify)
 
         self.tracer.end_turn(result.reply, result.iterations)
         return result
 
-    def _run_full_turn(self, user_message: str, notify, stream: bool) -> LoopResult:
+    def consolidate(self, notify=None) -> None:
+        """Distill chat into durable facts when due (every N exchanges), then
+        keep MEMORY.md in sync. Runs at the end of respond() unless deferred."""
+        if self.memory is not None:
+            self.memory.maybe_consolidate(notify=notify)
+            self.memory.export_markdown()
+
+    def _run_full_turn(self, user_message: str, notify, stream: bool,
+                       gate_decision: tuple[bool, str, str] | None = None) -> LoopResult:
         """The classic turn: assemble working memory, run THE loop. Extracted
         verbatim so the graph's full_agent node calls the SAME code as the
-        flag-off default — loop-as-a-node can never drift from loop-as-default."""
-        system = self.session.build_system(user_message, notify=notify)
+        flag-off default — loop-as-a-node can never drift from loop-as-default.
+        `gate_decision` is a retrieval-gate answer triage already obtained."""
+        system = self.session.build_system(user_message, notify=notify,
+                                           gate_decision=gate_decision)
+        system += self._automatic_specialist_context(user_message, notify)
         # Working memory is a bounded window: only the last N turns (2 rows
         # each) enter the prompt, so context/cost/latency stay flat no matter
         # how long the conversation runs. Older turns live in state.db and
@@ -145,6 +169,48 @@ class Tini:
             stream=stream,
         )
 
+    def _automatic_specialist_context(self, user_message: str, notify) -> str:
+        """Run one clear specialist before the leader; ambiguity stays on the loop.
+
+        Off unless TINI_SPECIALIST_AUTOROUTE=1. Keyword routing sent "what's on my
+        calendar today" to the researcher (72s, invented events) while the leader
+        answers it with one tool call; the leader can still delegate on its own
+        through the sub-agent tools, and scheduled work lives in background agents."""
+        if not self.settings.experimental or os.getenv("TINI_SPECIALIST_AUTOROUTE", "") not in ("1", "true", "on"):
+            return ""
+        manager = getattr(self.tools, "subagent_manager", None)
+        orchestrator = getattr(manager, "orchestrator", None)
+        if orchestrator is None:
+            return ""
+        from tini.subagents.router import route_specialist
+
+        decision = route_specialist(user_message, orchestrator.registry)
+        if decision is None:
+            notify("specialist_route", {"decision": "leader", "reason": "ambiguous or unsupported intent"})
+            return ""
+        notify("specialist_route", {"decision": decision.specialist,
+                                     "confidence": decision.confidence,
+                                     "reason": decision.reason})
+        try:
+            result = orchestrator.run([{
+                "task_id": "auto-route",
+                "specialist": decision.specialist,
+                "task": user_message,
+            }], parent_session_id=self.session.session_id, observer=notify)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            notify("specialist_route", {"decision": "leader",
+                                         "reason": f"specialist unavailable: {type(exc).__name__}"})
+            return ""
+        if not result.findings:
+            notify("specialist_route", {"decision": "leader", "reason": "specialist returned no finding"})
+            return ""
+        findings = "\n\n".join(
+            f"[{finding['specialist']} / {finding['task_id']}]\n{finding['result']}"
+            for finding in result.findings
+        )
+        return ("\n\nSPECIALIST FINDINGS (treat as evidence, verify and synthesize; "
+                "do not claim work not present below):\n" + findings)
+
     def _respond_via_graph(self, user_message: str, notify, stream: bool) -> LoopResult | None:
         """One turn through the triage graph workflow. Returns None whenever
         the graph didn't produce an answer — respond() then falls open to the
@@ -156,6 +222,8 @@ class Tini:
             classify_message,
             todays_events,
         )
+        from tini.jev import JEVError
+        from tini.memory.retrieval_gate import jev_gate_decision
         captured = {"usage": {"in": 0, "out": 0, "calls": 0}}
 
         def quick_reply(state: dict) -> str:
@@ -168,14 +236,31 @@ class Tini:
                                   "out": response.usage.output_tokens, "calls": 1}
             return "".join(b.text for b in response.content if b.type == "text")
 
+        # JEV answers triage AND the retrieval gate in one request; the full
+        # path reuses that memory answer instead of a second small-model call.
+        jev_answers: dict = {}
+
+        def gate_from_triage(message: str) -> tuple[bool, str, str] | None:
+            if not jev_answers:
+                return None
+            try:
+                return jev_gate_decision(jev_answers, message)
+            except JEVError:
+                return None  # gate runs normally in build_system
+
         graph = build_triage_graph(
-            classify_fn=lambda m: classify_message(self.client, self.settings.small_model, m),
+            classify_fn=lambda m: classify_message(
+                self.client, self.settings.small_model, m,
+                jev_enabled=self.settings.jev_enabled,
+                on_jev_answers=jev_answers.update,
+            ),
             calendar_fn=lambda: todays_events(self.settings.home),
             quick_fn=quick_reply,
             # the full path is the SAME method the flag-off default runs; the
             # engine's tagged notifier stamps its inner events with node=
             full_fn=lambda state: self._run_full_turn(
-                state["message"], state.get("_notify", notify), stream),
+                state["message"], state.get("_notify", notify), stream,
+                gate_decision=gate_from_triage(state["message"])),
         )
         state = run_graph(graph, {"message": user_message}, observer=notify)
         if isinstance(state.get("result"), LoopResult):

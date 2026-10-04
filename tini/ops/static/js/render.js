@@ -8,11 +8,24 @@ const secs = ms => ms==null ? "—" : (ms/1000).toFixed(1)+"s";
 const gateBadge = g => !g ? "" :
   `<span class="badge ${g.decision==="retrieve"?"retrieve":""}">gate · ${esc(g.decision)}</span><span class="meta" style="margin:0">${esc(g.reason||"")}</span>`;
 
+// browse_web's reply starts with a fixed header (tools/browser.py format_result);
+// parse it so the visited page shows as a browser card with its screenshot.
+function browseCard(x){
+  if (x.tool !== "browse_web" || typeof x.output !== "string") return "";
+  const m = x.output.match(/^Opened: (\S+)\nTitle: (.*)\nScreenshot: screens\/([\w.-]+\.jpg)/);
+  if (!m || !/^https?:\/\//.test(m[1])) return "";
+  const [, url, title, shot] = m;
+  return `<a class="browse-card" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}">
+    <img src="/api/screens/${esc(shot)}" alt="${esc(title)}" loading="lazy">
+    <span class="browse-url">${esc(url.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</span></a>`;
+}
+
 // A tool call renders as a status row (dot + one-line summary); the raw output
 // hides behind a disclosure so an ugly osascript error never floods the page.
-const toolRow = x => `<div class="tool ${x.status||"ok"}">
+const toolRow = x => `<div class="tool ${x.status||"ok"}${browseCard(x) ? " tool-browse" : ""}">
   <div class="tool-head"><span class="dot ${x.status||"ok"}"></span><code>${esc(x.tool)}</code>
     ${x.summary?`<span style="color:var(--ink2)">${esc(x.summary)}</span>`:""}</div>
+  ${browseCard(x)}
   ${x.output!==undefined?`<details><summary>args &amp; raw output</summary>
     <pre>${esc(x.tool)}(${esc(JSON.stringify(x.args,null,1))})\n\n${esc(x.output)}</pre>
   </details>`:""}
@@ -28,7 +41,8 @@ function histItem(m){
                       graph:m.meta.graph,
                       tools:m.meta.tools, iterations:m.meta.iterations,
                       latency_ms:m.meta.latency_ms, model:m.meta.model,
-                      provider:m.meta.provider, usage:m.meta.usage};
+                      provider:m.meta.provider, usage:m.meta.usage,
+                      knowledge_citations:m.meta.knowledge_citations};
   return {role:"tini", reply:m.content, historical:true};
 }
 
@@ -62,11 +76,10 @@ const gateSplit = s => {
 
 // --- Chat gateway: type here, watch the harness run (turns kept in memory)
 const CHAT = [];
-// The gate → tools → reply stage strip, shared by the live card and the
-// completed/replayed card so the markup can't drift. `live` lights stages up
-// (gate flips to done once decided, reply "on" once text streams); otherwise
-// every stage is done and the strip carries the .tele class (hidden by the
-// stats toggle). (.stages is flexbox, so inter-span whitespace is irrelevant.)
+// The graph → gate → tools → reply stage strip, shown only while a turn runs so
+// you can see where it is. A finished reply drops it (it read as noise above
+// every answer); the tools it called stay listed below, under the stats toggle.
+// (.stages is flexbox, so inter-span whitespace is irrelevant.)
 function stagesRow(t, live){
   const gateCls = live ? (t.gate ? "done" : "on") : "done";
   const replyCls = live ? (t.stream ? "on" : "") : "done";
@@ -84,6 +97,12 @@ const usageFooter = t => t.usage
   ? `<div class="meta">usage · ${t.provider?`${esc(t.provider)} · `:""}${Number(t.usage.in||0).toLocaleString()} in / ${Number(t.usage.out||0).toLocaleString()} out (${t.usage.calls||0} LLM call${t.usage.calls===1?"":"s"})</div>`
   : "";
 
+const knowledgeCitations = t => (t.knowledge_citations || []).length
+  ? `<div class="meta" style="margin-top:8px"><b>Sources</b>${t.knowledge_citations.map(c =>
+      `<div style="margin-top:4px"><a class="reveal" href="#knowledge" title="Open knowledge sources">${esc(c.source_title)}</a>`
+      + ` · ${esc(c.location || "supporting passage")}: ${esc(c.passage_text)}</div>`).join("")}</div>`
+  : "";
+
 // The per-turn telemetry footer: seconds · iterations · model · consolidation.
 const teleFooter = t => `<div class="meta tele">${secs(t.latency_ms)} · ${t.iterations??"?"} iter${
   t.model?` · ${esc(t.model)}`:""}${t.consolidation?` · consolidated ${t.consolidation.new_facts} fact(s)`:""}</div>`;
@@ -95,11 +114,9 @@ const feedbackRow = () => `<div class="feedback-actions" style="margin-top:6px;d
 
 const chatTurnCard = t => `<div class="card">
   <button class="msg-copy" onclick="copyMsg(this)" data-text="${esc(t.reply)}" title="Copy reply">Copy</button>
-  ${(t.gate||t.graph)?`${stagesRow(t, false)}
-    <div class="meta tele" style="margin:0 0 6px">${esc((t.gate&&t.gate.reason)||(t.graph&&t.graph.reason)||"")}</div>`:""}
-  ${nodesRow(t)}
   ${(t.tools||[]).length?`<div class="tele">${(t.tools||[]).map(toolRow).join("")}</div>`:""}
   <div class="r" style="margin-top:8px">${renderMarkdown(t.reply)}</div>
+  ${knowledgeCitations(t)}
   ${feedbackRow()}
   ${usageFooter(t)}
   ${teleFooter(t)}
@@ -144,14 +161,56 @@ const historicalCard = m => `<div class="card">
   ${feedbackRow()}
 </div>`;
 
+function renderAlertBanner(){
+  if (!D || !Array.isArray(D.alerts)) return "";
+  const alerts = D.alerts.filter((alert, index, arr) => {
+    const key = JSON.stringify({
+      source: alert?.source,
+      event_type: alert?.event_type,
+      priority: alert?.priority,
+      summary: alert?.summary || alert?.payload?.subject || alert?.payload?.message,
+      occurred_at: alert?.occurred_at || alert?.payload?.timestamp || alert?.payload?.time,
+    });
+    return arr.findIndex(item => JSON.stringify({
+      source: item?.source,
+      event_type: item?.event_type,
+      priority: item?.priority,
+      summary: item?.summary || item?.payload?.subject || item?.payload?.message,
+      occurred_at: item?.occurred_at || item?.payload?.timestamp || item?.payload?.time,
+    }) === key) === index;
+  });
+  if (!alerts.length) return "";
+  return alerts.map(alert => {
+    const summary = alert.summary || alert.payload?.subject || alert.payload?.message || alert.event_type || "New alert";
+    const source = alert.source || "source";
+    const priority = (alert.priority || "normal").toUpperCase();
+    const isHigh = alert.priority === "high" || alert.priority === "urgent" || alert.priority === "critical";
+    const tone = isHigh ? "#fff1f2" : "#f3f4f6";
+    const border = isHigh ? "#fca5a5" : "#d1d5db";
+    const tagColor = isHigh ? "#b91c1c" : "#374151";
+    return `<div class="card alert-banner" style="border-color:${border};background:${tone};margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:${tagColor};font-weight:700">${esc(source)} · ${esc(priority)}</div>
+        <button class="btn-fb" onclick="this.parentElement.parentElement.remove()" style="cursor:pointer;background:none;border:1px solid ${border};border-radius:6px;padding:2px 7px;font-size:11px;color:${tagColor};">Dismiss</button>
+      </div>
+      <div style="font-size:13px;font-weight:650;color:#111827;margin-top:8px;">${esc(summary)}</div>
+      <div style="font-size:11px;color:#4b5563;margin-top:6px;">
+        ${esc(alert.route && alert.route.severity ? `severity: ${alert.route.severity}` : "new event")}
+      </div>
+    </div>`;
+  }).join("");
+}
+
 function renderChatLog(){
-  if (!CHAT.length)
+  const alertBanner = renderAlertBanner();
+  if (!CHAT.length && !alertBanner)
     return `<div class="empty" style="padding:6px 2px">Message Tini here from any tab. Open Overview to watch it flow through the harness, or the Gateway tab to see every channel's messages together.</div>`;
-  return CHAT.map(m => m.role==="user"
+  const body = CHAT.length ? CHAT.map(m => m.role==="user"
       ? `<div class="bubble">${esc(m.text)}</div>`
       : m.pending ? streamingCard(m)
       : m.historical ? historicalCard(m)
-      : chatTurnCard(m)).join("");
+      : chatTurnCard(m)).join("") : "";
+  return `${body}${alertBanner}`;
 }
 
 function syncChatLogs(){
@@ -197,13 +256,39 @@ function applyStreamEvent(pending, ev){
     (pending.tools = pending.tools || []).push({
       tool: ev.tool, args: ev.args, output: ev.output,
       status: (ev.output||"").toLowerCase().startsWith("error") ? "error" : "ok",
-      summary: (ev.output || "").split(". ")[0].slice(0,120)});
+      summary: (ev.output || "").split(". ")[0].split("\n")[0].slice(0,120)});
     pending.stream = "";   // a new assistant turn begins after the tool result
   } else if (ev.kind === "done"){
     pending.pending = false; pending.stream = "";
-    if (ev.error) pending.reply = "Error: " + ev.error;
-    else Object.assign(pending, ev);   // reply, tools, gate, iterations, latency_ms, consolidation
+    if (ev.error){ pending.reply = chatErrorText(ev.error); pending.failed = true; }
+    else {
+      Object.assign(pending, ev);   // reply, tools, gate, iterations, latency_ms, consolidation
+      // The turn landed in ev.session_id. If the dock was following its own
+      // thread, follow the server there too, or the next live poll reloads the
+      // old thread and the reply vanishes from the dock.
+      if (ev.session_id && ev.session_id !== SESSION && (!liveView || liveView === SESSION)){
+        if (liveView) liveView = ev.session_id;
+        SESSION = ev.session_id;
+      }
+    }
   }
+}
+
+// A provider error string is long JSON; say what happened and what to do.
+function chatErrorText(err){
+  const e = String(err || "");
+  if (/RateLimitError|\b429\b/.test(e))
+    return "Lỗi: model đã hết hạn mức (HTTP 429). Đợi quota reset hoặc đổi model, rồi gửi lại. Chi tiết: " + e.slice(0, 200);
+  return "Lỗi: " + e;
+}
+// A failed turn never reaches chat_log, so the next history poll would replace
+// CHAT with the server's copy and the message would vanish. `unsaved` items are
+// kept across that reload (see loadThreadInto) until a turn succeeds.
+function markUnsaved(userItem, pending){
+  userItem.unsaved = true; pending.unsaved = true;
+}
+function clearUnsaved(){
+  for (let i = CHAT.length - 1; i >= 0; i--) if (CHAT[i].unsaved) CHAT.splice(i, 1);
 }
 
 async function sendChat(fromInput){
@@ -215,7 +300,8 @@ async function sendChat(fromInput){
     return;
   }
   input.value = "";
-  CHAT.push({role:"user", text});
+  const userItem = {role:"user", text};
+  CHAT.push(userItem);
   const pending = {role:"tini", pending:true, stream:"", started: Date.now()};
   CHAT.push(pending);
   syncChatLogs();
@@ -230,6 +316,8 @@ async function sendChat(fromInput){
       pending.reply = error.error === "permission_denied"
         ? "Bạn chưa được cấp quyền sử dụng chat. Vui lòng liên hệ quản trị viên để được cấp quyền chat.use."
         : "Không thể gửi tin nhắn: " + (error.error || `HTTP ${res.status}`);
+      markUnsaved(userItem, pending);
+      clearInterval(ticker);
       syncChatLogs();
       return;
     }
@@ -247,9 +335,18 @@ async function sendChat(fromInput){
         syncChatLogs();
       }
     }
-  } catch(e){ Object.assign(pending, {pending:false, reply:"Error: "+e}); }
+  } catch(e){ Object.assign(pending, {pending:false, failed:true, reply:chatErrorText(e)}); }
   clearInterval(ticker);
-  if (pending.pending) pending.pending = false;   // stream ended without a 'done'
+  if (pending.pending){   // stream ended without a 'done'
+    pending.pending = false; pending.failed = true;
+    pending.reply = pending.reply || pending.stream || "Lỗi: kết nối bị ngắt trước khi có câu trả lời.";
+  }
+  if (pending.failed){
+    markUnsaved(userItem, pending);
+    if (!input.value) input.value = text;   // one keypress to retry
+  } else {
+    clearUnsaved();   // usually the retry of that failure — drop the stale copy
+  }
   syncChatLogs();
   input.focus();
 }

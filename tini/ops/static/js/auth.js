@@ -81,11 +81,19 @@ VIEWS.users = function(){
 async function loadRoles(){
   if (activeView !== "roles") return;
   const box = document.getElementById("role-list"); if (!box) return;
-  const data = await (await fetch("/api/roles")).json();
+  const [data, groupsData] = await Promise.all([
+    (await fetch("/api/roles")).json(),
+    (await fetch("/api/knowledge/groups")).json()
+  ]);
+  const groups = groupsData.groups || [];
   box.innerHTML = (data.roles || []).map(role => `<fieldset style="margin:14px 0;padding:12px"><legend>${esc(role.name)}</legend>
     <label class="fld">Description<input id="role-desc-${role.id}" value="${esc(role.description||"")}"></label>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px">${Object.entries(data.permissions||{}).map(([key,label]) =>
       `<label><input type="checkbox" data-role="${role.id}" data-perm="${key}" ${(role.permissions||"").split(",").includes(key)?"checked":""}> ${esc(label)}</label>`).join("")}</div>
+    <div class="role-group-permissions"><b>Knowledge groups</b><div class="meta">Choose which groups this role may view.</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px;margin-top:6px">${groups.map(group =>
+        `<label><input type="checkbox" data-role="${role.id}" data-group="${esc(group.id)}" ${(role.group_ids||[]).includes(group.id)?"checked":""}> ${esc(group.name)}</label>`).join("") || `<span class="meta">No groups created.</span>`}</div>
+    </div>
     <button class="save" onclick="saveRole(${role.id},'${esc(role.name)}')">Save role</button></fieldset>`).join("");
   box.dataset.loaded = "1";
 }
@@ -101,8 +109,9 @@ async function loadUsers(){
 }
 async function saveRole(id, name){
   const permissions = [...document.querySelectorAll(`input[data-role="${id}"]:checked`)].map(x=>x.dataset.perm);
+  const group_ids = [...document.querySelectorAll(`input[data-role="${id}"][data-group]:checked`)].map(x=>x.dataset.group);
   const description = document.getElementById(`role-desc-${id}`).value;
-  const r = await (await fetch("/api/roles", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id,name,description,permissions})})).json();
+  const r = await (await fetch("/api/roles", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id,name,description,permissions,group_ids})})).json();
   if (r.error) alert(r.error); else loadRoles();
 }
 async function createUser(event){

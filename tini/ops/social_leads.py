@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from tini.services.lead_scoring import score_lead_intent
+from tini.services.scanners.base import LoginRequired
 from tini.services.scanners.facebook import FacebookScanner
 from tini.services.scanners.threads import ThreadsScanner
 from tini.services.scanners.tiktok import TikTokScanner
@@ -53,6 +55,10 @@ def get_social_channels_summary(conn: sqlite3.Connection) -> List[Dict[str, Any]
             segments.append(seg_dict)
         
         segments.sort(key=lambda x: x["lead_count"], reverse=True)
+        # Latest job: lets the page resume showing a scan after a reload, and
+        # say how the last one ended without a popup.
+        ch["last_job"] = _job_row(conn.execute(
+            "SELECT * FROM scan_jobs WHERE channel_id = ? ORDER BY id DESC LIMIT 1", (ch_id,)).fetchone())
         ch["segments"] = segments
         ch["active_segments_count"] = len(segments)
         ch["active_campaigns_count"] = len(segments)
@@ -80,21 +86,144 @@ def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any
 
     try:
         from tini.services.scanners.worker import process_scan_job
-        new_count = process_scan_job(conn, job_id, channel_id, limit=10)
+        new_count = process_scan_job(conn, job_id, channel_id, limit=30)
+        job = conn.execute(
+            "SELECT status, error_message FROM scan_jobs WHERE id = ?", (job_id,)
+        ).fetchone()
+        job_status = job["status"] if job else "COMPLETED"
 
         return {
-            "status": "success",
+            "status": "partial" if job_status == "PARTIAL" else "success",
             "job_id": job_id,
             "channel_id": channel_id,
             "leads_found": new_count,
             "scanned_at": now_str,
+            "error": job["error_message"] if job and job["error_message"] else "",
         }
+    except LoginRequired as exc:
+        # Logged out: open the login window now instead of only reporting it.
+        # The page polls /api/social-leads/login-status and re-scans when done.
+        from tini.services.scanners import login
+        return {"status": "login_required", "job_id": job_id, "channel_id": channel_id,
+                "error": str(exc), "login": login.start(channel_id)}
     except Exception as exc:
         return {
             "status": "error",
             "job_id": job_id,
             "error": str(exc)
         }
+
+
+# --- background scans (the dashboard's "Quét ngay") ---------------------------
+# A scan takes 30-60s. Running it inside the HTTP request left the page with no
+# sign of life, so people walked away. The dashboard now starts the job on a
+# thread and polls get_scan_job(); every step lands in scan_jobs.progress.
+
+ACTIVE = ("RUNNING", "LOGIN_REQUIRED")
+_cancel: dict[int, "threading.Event"] = {}   # job_id -> set by cancel_scan_job()
+
+
+class ScanCancelled(BaseException):
+    """Raised from the progress reporter once the user pressed cancel. A
+    BaseException on purpose: scanners skip a failing source with `except
+    Exception` and carry on, which must not swallow a cancel."""
+
+
+def _job_row(row: sqlite3.Row | None) -> Dict[str, Any] | None:
+    if row is None:
+        return None
+    job = dict(row)
+    job["progress"] = json.loads(job.get("progress") or "[]")
+    return job
+
+
+def get_scan_job(conn: sqlite3.Connection, job_id: int) -> Dict[str, Any] | None:
+    return _job_row(conn.execute("SELECT * FROM scan_jobs WHERE id = ?", (job_id,)).fetchone())
+
+
+def _report(conn: sqlite3.Connection, job_id: int, step: str) -> None:
+    row = conn.execute("SELECT progress FROM scan_jobs WHERE id = ?", (job_id,)).fetchone()
+    steps = json.loads((row["progress"] if row else None) or "[]")
+    steps.append({"at": datetime.now().strftime("%H:%M:%S"), "step": step})
+    conn.execute("UPDATE scan_jobs SET progress = ? WHERE id = ?",
+                 (json.dumps(steps[-40:], ensure_ascii=False), job_id))
+    conn.commit()
+
+
+def cancel_scan_job(conn: sqlite3.Connection, job_id: int) -> Dict[str, Any] | None:
+    """Stop a scan. A running one stops at its next reported step (its browser
+    closes on the way out); one with no live thread — waiting for a login, or
+    orphaned by a restart — is closed here and now."""
+    job = get_scan_job(conn, job_id)
+    if job is None or job["status"] not in ACTIVE:
+        return job
+    event = _cancel.get(job_id)
+    if event is not None and job["status"] == "RUNNING":
+        event.set()
+        _report(conn, job_id, "Đang huỷ...")
+    else:
+        conn.execute("UPDATE scan_jobs SET status = 'CANCELLED', completed_at = datetime('now') "
+                     "WHERE id = ?", (job_id,))
+        _report(conn, job_id, "Đã huỷ")
+    return get_scan_job(conn, job_id)
+
+
+def start_scan_job(home, channel_id: str) -> Dict[str, Any]:
+    """Start a scan on a background thread and return its job row at once. A
+    channel already scanning returns that job instead of starting a second."""
+    from tini.db import connect
+
+    conn = connect(home)
+    try:
+        running = conn.execute(
+            "SELECT * FROM scan_jobs WHERE channel_id = ? AND status = 'RUNNING' "
+            "AND started_at >= datetime('now', '-15 minutes') ORDER BY id DESC LIMIT 1",
+            (channel_id,)).fetchone()
+        if running:
+            return _job_row(running)
+        job_id = conn.execute(
+            "INSERT INTO scan_jobs (channel_id, trigger_type, status, started_at, progress) "
+            "VALUES (?, 'MANUAL', 'RUNNING', datetime('now'), '[]')", (channel_id,)).lastrowid
+        conn.commit()
+        _report(conn, job_id, "Bắt đầu quét")
+        job = get_scan_job(conn, job_id)
+    finally:
+        conn.close()
+
+    cancelled = _cancel.setdefault(job_id, threading.Event())
+
+    def work() -> None:
+        from tini.services.scanners.worker import process_scan_job
+
+        wconn = connect(home)   # a sqlite handle belongs to the thread that opened it
+
+        def report(step: str) -> None:
+            # Every step is a cancel point: scanners report often (each batch of
+            # posts read), so a cancel lands within seconds.
+            if cancelled.is_set():
+                raise ScanCancelled()
+            _report(wconn, job_id, step)
+
+        try:
+            process_scan_job(wconn, job_id, channel_id, limit=30, report=report)
+        except ScanCancelled:
+            wconn.execute("UPDATE scan_jobs SET status = 'CANCELLED', completed_at = datetime('now') "
+                          "WHERE id = ?", (job_id,))
+            _report(wconn, job_id, "Đã huỷ")
+        except LoginRequired as exc:
+            from tini.services.scanners import login
+            login.start(channel_id)
+            wconn.execute("UPDATE scan_jobs SET status = 'LOGIN_REQUIRED', error_message = ? WHERE id = ?",
+                          (str(exc), job_id))
+            _report(wconn, job_id, "Cần đăng nhập: đã mở cửa sổ đăng nhập trên máy này")
+        except Exception as exc:  # noqa: BLE001 — worker already marked the job FAILED
+            _report(wconn, job_id, f"Lỗi: {str(exc)[:200]}")
+        finally:
+            _cancel.pop(job_id, None)
+            wconn.close()
+
+    threading.Thread(target=work, daemon=True, name=f"scan-{channel_id}").start()
+    return job
 
 
 def get_channel_leads(conn: sqlite3.Connection, channel_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
@@ -140,6 +269,13 @@ def update_lead_status(conn: sqlite3.Connection, lead_id: int, new_status: str) 
     conn.execute("UPDATE social_leads SET status = ? WHERE id = ?", (new_status, lead_id))
     conn.commit()
     return True
+
+
+def delete_lead(conn: sqlite3.Connection, lead_id: int) -> bool:
+    """Permanently delete one CRM lead and report whether it existed."""
+    cursor = conn.execute("DELETE FROM social_leads WHERE id = ?", (lead_id,))
+    conn.commit()
+    return cursor.rowcount > 0
 
 
 def update_channel_config(

@@ -161,3 +161,42 @@ def test_the_gate_is_exactly_one_model_call():
     assert len(calls) == 1
     assert calls[0]["model"] == "small-model", "the gate must use the SMALL model, not the big one"
     assert calls[0]["max_tokens"] >= 600, "reasoning models need room before the JSON"
+
+
+# ---------- JEV: the same question as a typed choice, failing open to the LLM
+
+
+def test_jev_gate_answers_without_calling_the_small_model(monkeypatch):
+    from tini.memory import retrieval_gate
+
+    monkeypatch.setattr(retrieval_gate, "evaluate_system_one", lambda s, q: {
+        "answers": {"memory": {"type": "choice", "value": "retrieve"}}})
+    retrieve, query, reason = should_retrieve(
+        ScriptedClient([]), "small-model", "when am I meeting Alex?", jev_enabled=True)
+    assert (retrieve, query, reason) == (True, "when am I meeting Alex?", "JEV")
+
+
+def test_jev_gate_failure_falls_back_to_the_llm_gate_without_leaking(monkeypatch):
+    from tini.memory import retrieval_gate
+
+    def fail(state, questions):
+        raise retrieval_gate.JEVError("TYPESAFE_API_KEY=must-not-leak")
+
+    monkeypatch.setattr(retrieval_gate, "evaluate_system_one", fail)
+    client = ScriptedClient([response([text_block(
+        '{"retrieve": false, "query": "", "reason": "general"}')])])
+    retrieve, _query, reason = should_retrieve(
+        client, "small-model", "what is 2+2?", jev_enabled=True)
+    assert retrieve is False
+    assert reason == "JEV fallback (JEVError); general"
+    assert "must-not-leak" not in reason
+
+
+def test_invalid_jev_memory_choice_is_rejected():
+    from tini.jev import JEVError
+    from tini.memory.retrieval_gate import jev_gate_decision
+
+    with pytest.raises(JEVError):
+        jev_gate_decision({"memory": {"value": "maybe"}}, "hi")
+    with pytest.raises(JEVError):
+        jev_gate_decision({}, "hi")

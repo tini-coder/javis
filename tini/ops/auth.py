@@ -43,6 +43,7 @@ TOOL_PERMISSIONS: dict[str, str] = {
     "search_web": "tools.web.use",
     "read_apple_calendar": "tools.apple.use",
     "read_apple_mail": "tools.apple.use",
+    "read_gmail_today": "tools.apple.use",
     "create_reminder": "tools.apple.use",
     "create_note": "tools.apple.use",
     "gh_read": "tools.github.read",
@@ -100,7 +101,7 @@ def current_user(conn, token: str | None) -> dict | None:
             _sessions.pop(token, None)
             return None
     row = conn.execute(
-        "SELECT u.id, u.username, r.name AS role, r.permissions "
+        "SELECT u.id, u.username, u.role_id, r.name AS role, r.permissions "
         "FROM auth_users u JOIN auth_roles r ON r.id=u.role_id "
         "WHERE u.id=? AND u.active=1", (user_id,)
     ).fetchone()
@@ -155,21 +156,49 @@ def public_user(user: dict | None) -> dict | None:
 
 
 def roles(conn) -> list[dict]:
-    return [dict(row) for row in conn.execute(
+    result = [dict(row) for row in conn.execute(
         "SELECT id,name,description,permissions FROM auth_roles ORDER BY name"
     ).fetchall()]
+    for role in result:
+        role["group_ids"] = [row[0] for row in conn.execute(
+            "SELECT group_id FROM auth_role_knowledge_groups WHERE role_id=? ORDER BY group_id",
+            (role["id"],),
+        ).fetchall()]
+    return result
 
 
-def save_role(conn, role_id: int | None, name: str, description: str, permissions: list[str]) -> dict:
+def save_role(conn, role_id: int | None, name: str, description: str,
+              permissions: list[str], group_ids: list[str] | None = None) -> dict:
     clean = sorted(set(permissions) & PERMISSIONS.keys())
+    group_ids = sorted(set(group_ids or []))
+    valid_groups = {row[0] for row in conn.execute("SELECT id FROM knowledge_groups").fetchall()}
+    group_ids = [group_id for group_id in group_ids if group_id in valid_groups]
     if role_id:
         conn.execute("UPDATE auth_roles SET name=?,description=?,permissions=? WHERE id=?",
                      (name.strip(), description.strip(), ",".join(clean), role_id))
     else:
-        conn.execute("INSERT INTO auth_roles(name,description,permissions) VALUES(?,?,?)",
+        cursor = conn.execute("INSERT INTO auth_roles(name,description,permissions) VALUES(?,?,?)",
                      (name.strip(), description.strip(), ",".join(clean)))
+        role_id = cursor.lastrowid
+    conn.execute("DELETE FROM auth_role_knowledge_groups WHERE role_id=?", (role_id,))
+    conn.executemany(
+        "INSERT INTO auth_role_knowledge_groups(role_id, group_id) VALUES (?, ?)",
+        [(role_id, group_id) for group_id in group_ids],
+    )
     conn.commit()
     return {"ok": True}
+
+
+def visible_group_ids(conn, user: dict | None) -> set[str] | None:
+    """Return allowed group IDs, or None when the user can see every group."""
+    if has(user, "admin.roles"):
+        return None
+    if not user or not has(user, "memory.read"):
+        return set()
+    return {row[0] for row in conn.execute(
+        "SELECT group_id FROM auth_role_knowledge_groups WHERE role_id=?",
+        (user["role_id"],),
+    ).fetchall()}
 
 
 def _audit(conn, actor_id: int | None, action: str, target_id: int | None, result: str) -> None:

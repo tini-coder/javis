@@ -1,0 +1,94 @@
+{
+  "workflow": "companion",
+  "specName": "Knowledge View Modes",
+  "branch": "subagent",
+  "classification": {
+    "projectedFiles": 3,
+    "projectedTasks": 4,
+    "scopeSignal": "smaller",
+    "verdict": "simple"
+  },
+  "size": "simple",
+  "intent": "Let operators switch the knowledge page between the existing table and an Obsidian-like grouped map.",
+  "expectations": [
+    "No backend, schema, or retrieval behavior changes.",
+    "The table remains the default view."
+  ],
+  "currentStep": "implement",
+  "status": "implemented",
+  "history": [
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T001",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T04:41:31.731Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T002",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T04:41:31.991Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T003",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T04:41:32.266Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T004",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T04:41:32.539Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-09-16T04:41:32.672Z"
+    }
+  ],
+  "telemetryInstanceId": "f73ec3a8-6398-4d8c-a0ba-4370396b1541",
+  "currentTask": "T004",
+  "task_summaries": {
+    "T001": {
+      "status": "DONE",
+      "did": "Added table/map knowledge view state and grouped map renderer.",
+      "files": [
+        "tini/ops/static/js/views.js"
+      ]
+    },
+    "T002": {
+      "status": "DONE",
+      "did": "Added responsive Obsidian-like map and segmented view toggle styles.",
+      "files": [
+        "tini/ops/static/style.css"
+      ]
+    },
+    "T003": {
+      "status": "DONE",
+      "did": "Added deterministic regression coverage for both render modes and source visibility.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T004": {
+      "status": "DONE",
+      "did": "Ran focused tests, JavaScript syntax checks, diagnostics, and diff hygiene validation.",
+      "files": [
+        "tini/ops/static/js/views.js",
+        "tini/ops/static/style.css",
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    }
+  }
+}

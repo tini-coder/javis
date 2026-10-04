@@ -1,0 +1,552 @@
+{
+  "workflow": "companion",
+  "specName": "Knowledge Group Access",
+  "branch": "subagent",
+  "classification": {
+    "projectedFiles": 8,
+    "projectedTasks": 14,
+    "scopeSignal": "larger",
+    "verdict": "normal"
+  },
+  "size": "normal",
+  "intent": "Provide administrator-managed knowledge groups and enforce per-role group visibility across the dashboard and agent retrieval.",
+  "expectations": [
+    "No nested groups, per-user overrides, or new identity providers.",
+    "The existing table/map presentation remains unchanged apart from visibility filtering."
+  ],
+  "currentStep": "implement",
+  "status": "implemented",
+  "history": [
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T001",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:07.467Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T002",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:07.711Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T003",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:08.067Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T004",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:08.338Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T005",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:08.577Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T006",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:27.556Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T007",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:27.780Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T008",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:28.098Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T009",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:28.381Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T010",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:28.626Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T011",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:28.975Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T012",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:56.099Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T013",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:56.420Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T014",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:30:56.671Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-09-16T08:30:56.821Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T015",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:40:13.513Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T016",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:40:13.714Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T017",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T08:40:13.902Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T018",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:00:07.824Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T019",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:00:08.047Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T020",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:00:08.280Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T021",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:00:08.564Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T022",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:00:08.799Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T023",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:00:09.044Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T024",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:06:44.914Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T025",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:06:45.221Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T026",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:06:45.484Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T027",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:12:08.952Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T028",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T09:12:09.206Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T029",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T10:08:35.712Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T030",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T10:08:35.953Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T031",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T10:08:36.226Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T033",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T10:08:36.466Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T034",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-16T10:15:40.505Z"
+    }
+  ],
+  "telemetryInstanceId": "f6993e30-ed8e-450d-8a6c-12234d3f54b9",
+  "currentTask": "T034",
+  "task_summaries": {
+    "T001": {
+      "status": "DONE",
+      "did": "Added role-group join schema and one-time compatibility seeding for existing groups.",
+      "files": [
+        "tini/db.py"
+      ]
+    },
+    "T002": {
+      "status": "DONE",
+      "did": "Added role group grant persistence, loading, and visible-group resolution helpers.",
+      "files": [
+        "tini/ops/auth.py"
+      ]
+    },
+    "T003": {
+      "status": "DONE",
+      "did": "Added role-aware source/group queries and group update operations.",
+      "files": [
+        "tini/memory/knowledge/store.py"
+      ]
+    },
+    "T004": {
+      "status": "DONE",
+      "did": "Filtered direct search and agent retrieval by authenticated role group visibility.",
+      "files": [
+        "tini/memory/knowledge/search.py",
+        "tini/memory/__init__.py",
+        "tini/runtime/session.py"
+      ]
+    },
+    "T005": {
+      "status": "DONE",
+      "did": "Applied visibility checks to knowledge reads, source mutations, group CRUD, search, and role API payloads.",
+      "files": [
+        "tini/ops/dashboard.py"
+      ]
+    },
+    "T006": {
+      "status": "DONE",
+      "did": "Added role-group allow/deny regression coverage and preserved existing knowledge tests.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T007": {
+      "status": "DONE",
+      "did": "Added administrator group create, edit, remove, and source-count controls.",
+      "files": [
+        "tini/ops/static/js/views.js"
+      ]
+    },
+    "T008": {
+      "status": "DONE",
+      "did": "Added responsive styles and role-page group grant presentation.",
+      "files": [
+        "tini/ops/static/js/auth.js",
+        "tini/ops/static/style.css"
+      ]
+    },
+    "T009": {
+      "status": "DONE",
+      "did": "Covered role grant filtering, admin bypass, and denied search behavior in deterministic tests.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T010": {
+      "status": "DONE",
+      "did": "Extended role API persistence with transactional group grant replacement.",
+      "files": [
+        "tini/ops/auth.py",
+        "tini/ops/dashboard.py"
+      ]
+    },
+    "T011": {
+      "status": "DONE",
+      "did": "Added per-role group grant checkboxes and save behavior.",
+      "files": [
+        "tini/ops/static/js/auth.js"
+      ]
+    },
+    "T012": {
+      "status": "DONE",
+      "did": "Kept table/map views and source actions backed by the role-filtered knowledge payload and group selector.",
+      "files": [
+        "tini/ops/static/js/views.js",
+        "tini/ops/dashboard.py"
+      ]
+    },
+    "T013": {
+      "status": "DONE",
+      "did": "Verified ungrouped sources, source lifecycle authorization, and retrieval user propagation.",
+      "files": [
+        "tini/memory/knowledge/store.py",
+        "tini/ops/dashboard.py",
+        "tini/runtime/session.py"
+      ]
+    },
+    "T014": {
+      "status": "DONE",
+      "did": "Ran 29 focused deterministic tests, Python compilation, JavaScript syntax checks, diagnostics, and diff hygiene.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py",
+        "evals/deterministic/test_auth.py",
+        "evals/deterministic/test_dashboard_routes.py"
+      ]
+    },
+    "T015": {
+      "status": "DONE",
+      "did": "Replaced inline group controls with a Manage Group popup beside Add source, including edit/create controls and document counts.",
+      "files": [
+        "tini/ops/static/js/views.js",
+        "tini/ops/static/style.css"
+      ]
+    },
+    "T016": {
+      "status": "DONE",
+      "did": "Rejected deletion of groups with active documents and added deterministic coverage.",
+      "files": [
+        "tini/memory/knowledge/store.py",
+        "tini/ops/dashboard.py",
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T017": {
+      "status": "DONE",
+      "did": "Ran 29 focused tests, JavaScript syntax, Python compilation, diagnostics, and diff checks.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T018": {
+      "status": "DONE",
+      "did": "Added backward-compatible expires_at and pending_version_id source schema migration.",
+      "files": [
+        "tini/db.py",
+        "tini/memory/knowledge/upload.py"
+      ]
+    },
+    "T019": {
+      "status": "DONE",
+      "did": "Prepared pending versions without replacing the active version until successful promotion.",
+      "files": [
+        "tini/memory/knowledge/store.py",
+        "tini/memory/knowledge/preparation.py"
+      ]
+    },
+    "T020": {
+      "status": "DONE",
+      "did": "Excluded expired sources from search/retrieval and exposed lifecycle metadata through APIs.",
+      "files": [
+        "tini/memory/knowledge/search.py",
+        "tini/ops/dashboard.py"
+      ]
+    },
+    "T021": {
+      "status": "DONE",
+      "did": "Added expiration input and active/pending version and expiry displays to Knowledge UI.",
+      "files": [
+        "tini/ops/static/js/views.js",
+        "tini/ops/static/style.css"
+      ]
+    },
+    "T022": {
+      "status": "DONE",
+      "did": "Added expiration and failed-version fallback regression tests.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T023": {
+      "status": "DONE",
+      "did": "Ran 31 focused tests, Python compilation, JavaScript syntax, diagnostics, and diff validation.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py",
+        "evals/deterministic/test_auth.py",
+        "evals/deterministic/test_dashboard_routes.py"
+      ]
+    },
+    "T024": {
+      "status": "DONE",
+      "did": "Replaced source alert detail with editable modal showing metadata, versions, expiry, and preparation history.",
+      "files": [
+        "tini/ops/static/js/views.js",
+        "tini/ops/static/js/views.js",
+        "tini/ops/static/style.css"
+      ]
+    },
+    "T025": {
+      "status": "DONE",
+      "did": "Allowed JSON source metadata/content edits through the existing POST endpoint and retained remove action handling.",
+      "files": [
+        "tini/ops/dashboard.py"
+      ]
+    },
+    "T026": {
+      "status": "DONE",
+      "did": "Added source modal contract assertions and ran 31 focused tests plus syntax, diagnostics, and diff checks.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T027": {
+      "status": "DONE",
+      "did": "Changed the default knowledge document list mode from Table to Map while preserving the explicit Table toggle.",
+      "files": [
+        "tini/ops/static/js/views.js"
+      ]
+    },
+    "T028": {
+      "status": "DONE",
+      "did": "Verified source detail popup group and expiry controls plus default Map regression coverage.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T029": {
+      "status": "DONE",
+      "did": "Added Google Drive source identity, revision, MIME, modified-time, sync-time, and error metadata with migrations.",
+      "files": [
+        "tini/db.py",
+        "tini/memory/knowledge/store.py"
+      ]
+    },
+    "T030": {
+      "status": "DONE",
+      "did": "Added read-only Drive OAuth, export/download handling, idempotent revision sync, and pending-version promotion.",
+      "files": [
+        "tini/memory/knowledge/google_drive.py",
+        "tini/memory/knowledge/preparation.py"
+      ]
+    },
+    "T031": {
+      "status": "DONE",
+      "did": "Added deterministic Drive revision, idempotency, and group-preservation coverage.",
+      "files": [
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T033": {
+      "status": "DONE",
+      "did": "Added authenticated dashboard sync by Google Drive file ID with group and expiry controls.",
+      "files": [
+        "tini/ops/dashboard.py",
+        "evals/deterministic/test_knowledge_sources.py"
+      ]
+    },
+    "T034": {
+      "status": "DONE",
+      "did": "Registered Google Drive in Connections with enable toggle, OAuth client path, health probe, and logo.",
+      "files": [
+        "tini/integrations.py",
+        "tini/memory/knowledge/google_drive.py",
+        "tini/ops/static/logos/connections/google_drive.svg"
+      ]
+    }
+  }
+}

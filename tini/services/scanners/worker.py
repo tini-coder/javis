@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 from datetime import datetime
@@ -11,6 +12,7 @@ from tini.db import connect
 from tini.services.lead_scoring import score_lead_intent
 from tini.services.scanners.base import BaseSocialScanner, RawLead
 from tini.services.scanners.facebook import FacebookScanner
+from tini.services.scanners.linkedin import LinkedInScanner
 from tini.services.scanners.threads import ThreadsScanner
 from tini.services.scanners.tiktok import TikTokScanner
 
@@ -18,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 SCANNER_REGISTRY: Dict[str, Type[BaseSocialScanner]] = {
     "facebook": FacebookScanner,
+    "linkedin": LinkedInScanner,
     "threads": ThreadsScanner,
     "tiktok": TikTokScanner,
 }
@@ -28,8 +31,11 @@ def process_scan_job(
     job_id: int,
     channel_id: str,
     limit: int = 20,
+    report=None,
 ) -> int:
-    """Execute a scanning job, process leads through intent scoring, and persist to DB."""
+    """Execute a scanning job, process leads through intent scoring, and persist to DB.
+    `report(step)` receives human-readable progress ("Đã đọc 12/30 bài") as it happens."""
+    report = report or (lambda step: None)
     logger.info(f"Starting ScanJob #{job_id} for channel '{channel_id}'...")
 
     # Update job status to RUNNING
@@ -60,8 +66,13 @@ def process_scan_job(
             keywords = ["phần mềm", "CRM", "Lead Scanner", "AI", "Website"]
 
         # Select scanner adapter
-        scanner_cls = SCANNER_REGISTRY.get(channel_id, FacebookScanner)
+        scanner_cls = SCANNER_REGISTRY.get(channel_id)
+        if scanner_cls is None:
+            raise RuntimeError(f"No scanner configured for channel '{channel_id}'")
         scanner = scanner_cls()
+        scanner.progress = report   # scanners that know their own steps narrate them
+        report(f"Nguồn: {len(source_urls) or 'tìm theo'} {'nguồn' if source_urls else 'từ khóa'}"
+               f" · {len(keywords)} từ khóa")
 
         # Run scanner pipeline (Crawlee + Playwright or fallback)
         raw_leads: List[RawLead] = scanner.scan_channel(
@@ -70,10 +81,15 @@ def process_scan_job(
             limit=limit,
         )
 
+        report(f"Đã thu {len(raw_leads)} kết quả khớp từ khóa, đang chấm điểm và lưu")
         inserted_count = 0
+        duplicates = 0
         current_hour = datetime.now().hour
 
         for r_lead in raw_leads:
+            if channel_id in {"facebook", "linkedin"} and not r_lead.raw_metadata.get("source_verified"):
+                raise RuntimeError(f"{channel_id.title()} scanner returned an unverified result")
+
             # Deduplication check by external_post_id & author
             exists = conn.execute(
                 "SELECT COUNT(*) FROM social_leads WHERE external_post_id = ? AND channel_id = ?",
@@ -81,12 +97,16 @@ def process_scan_job(
             ).fetchone()[0]
 
             if exists > 0:
+                duplicates += 1
                 continue
 
             # Run intent scoring
             scored = score_lead_intent(r_lead.content_snippet)
             phone = r_lead.phone_number or scored.phone_number
             email = r_lead.email or scored.email
+            posted_at = r_lead.posted_at.isoformat() if r_lead.posted_at else None
+            source_metadata = json.dumps(r_lead.raw_metadata, ensure_ascii=False)
+            source_verified = int(bool(r_lead.raw_metadata.get("source_verified")))
 
             # Get default segment ID if any
             seg_row = conn.execute(
@@ -99,8 +119,9 @@ def process_scan_job(
                 """INSERT INTO social_leads 
                    (channel_id, segment_id, external_post_id, external_author_id, author_name, 
                     author_profile_url, post_url, content_snippet, ai_reason, phone_number, email, 
-                    intent_score, intent_level, status, posted_at, scanned_at) 
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', datetime('now'), datetime('now'))""",
+                    intent_score, intent_level, status, posted_at, scanned_at,
+                    source_verified, source_metadata, is_demo)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', ?, datetime('now'), ?, ?, 0)""",
                 (
                     channel_id,
                     segment_id,
@@ -115,6 +136,9 @@ def process_scan_job(
                     email,
                     scored.intent_score,
                     scored.intent_level,
+                    posted_at,
+                    source_verified,
+                    source_metadata,
                 ),
             )
             inserted_count += 1
@@ -139,12 +163,21 @@ def process_scan_job(
                 (channel_id, current_hour, inserted_count),
             )
 
+        source_errors = getattr(scanner, "last_errors", [])
+        source_diagnostics = list(getattr(scanner, "last_scan_diagnostics", []))
+        if raw_leads:
+            # "0 new" is ambiguous on its own: nothing matched, or all already saved?
+            source_diagnostics.append(f"{len(raw_leads)} matched, {duplicates} already saved, "
+                                      f"{inserted_count} new")
+        job_status = "PARTIAL" if source_errors else "COMPLETED"
+        report(f"Xong: {inserted_count} lead mới, {duplicates} đã có từ trước")
+
         # Complete job
         conn.execute(
             """UPDATE scan_jobs 
-               SET status = 'COMPLETED', leads_found_count = ?, completed_at = datetime('now') 
+               SET status = ?, leads_found_count = ?, error_message = ?, completed_at = datetime('now')
                WHERE id = ?""",
-            (inserted_count, job_id),
+            (job_status, inserted_count, " | ".join(source_errors + source_diagnostics)[:1000], job_id),
         )
         conn.commit()
         logger.info(f"ScanJob #{job_id} completed successfully. {inserted_count} new leads added.")

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "linkedin-scraper": {
+      "baseUrl": "http://localhost:3000/mcp",
+      "lifecycle": "keep-alive"
+    }
+  }
+}

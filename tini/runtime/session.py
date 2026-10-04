@@ -24,13 +24,25 @@ Rules:
   what time it is.
 - When the user asks what's on their calendar (a day, a week, "yesterday"), use
   list_events — you CAN read the calendar, not just write to it.
+- When the user asks what is new in their email today, or "hôm nay có mail gì mới",
+  use read_gmail_today; it can read the connected Gmail inbox and summarize recent mail.
 - When the user shares something durable about a person, project, or preference,
   use save_note to remember it.
+- When the user asks to create a task and explicitly names Linear, a task, an
+    issue, a ticket, or a board, use the Linear tool after confirmation. For a
+    project idea or piece of work without those task-tracking signals, use
+    save_note under that project instead.
 - When asked to message someone, use send_message (it drafts to a local outbox).
+- For external write tools such as Linear issue creation, first show a concise
+    proposal with the target team, title, owner, priority, and description. Call
+    the write tool only after the user explicitly confirms that proposal.
 - When an administrator asks about users, use list_users or count_users for live
     auth data; use create_user, update_user_role, or delete_user only when asked,
     and report the tool result exactly.
 - When asked about leads, prospects, or CRM stats (e.g., "có bao nhiêu lead", "danh sách lead", "quét lead"), use get_lead_stats, list_leads, or trigger_lead_scan to query actual CRM data.
+- For marketing numbers (CPA, ROAS, break-even ROAS, CVR, AOV, EPC, profit,
+  month-over-month), always use calc_marketing_metrics — never do the sums
+  yourself. If an input such as the profit margin is missing, ask for it.
 - If memory context is provided below, trust it — it came from your own store.
 - Call each tool at most once per request. Your history shows [tools used: ...]
   lines for past turns — if a tool already ran, do NOT run it again; answer
@@ -69,9 +81,11 @@ class Session:
         self.settings = settings
         self.memory = memory  # tini.memory.Memory (None until Phase-2 wiring)
         self.session_id = session_id
+        self.user: dict | None = None
         self.history: list[dict] = []
 
-    def build_system(self, user_message: str, notify=None) -> str:
+    def build_system(self, user_message: str, notify=None,
+                     gate_decision: tuple[bool, str, str] | None = None) -> str:
         from datetime import datetime
 
         # The agent runs on your laptop, so it should know your laptop's clock.
@@ -89,7 +103,8 @@ class Session:
             # Hero moment #1: a cheap judge decides IF we retrieve at all —
             # default-on retrieval is slow and biases answers (see
             # memory/retrieval_gate.py for the why).
-            retrieved = self.memory.gated_retrieve(user_message, notify=notify)
+            retrieved = self.memory.gated_retrieve(user_message, notify=notify, user=self.user,
+                                                   decision=gate_decision)
             if retrieved:
                 parts.append("\nRelevant memory:\n" + retrieved)
             skills = self.memory.matching_skills(user_message)

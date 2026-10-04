@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from evals.helpers import ScriptedClient, make_tini, response, text_block, tool_block
+from tini.graph.workflows import triage
 from tini.graph.workflows.triage import classify_message, todays_events
 
 
@@ -37,6 +40,66 @@ class Boom:
 def classify(reply_text: str):
     return classify_message(ScriptedClient([response([text_block(reply_text)])]),
                             "small-model", "hello")
+
+
+@pytest.mark.parametrize("route", ["quick", "full"])
+def test_jev_classifier_returns_a_valid_route(monkeypatch, route):
+    monkeypatch.setattr(
+        triage, "evaluate_system_one",
+        lambda state, questions: {"answers": {"route": {"type": "choice", "value": route}}},
+    )
+
+    result, reason = classify_message(
+        ScriptedClient([]), "small-model", "hello", jev_enabled=True
+    )
+
+    assert result == route
+    assert reason == "JEV"
+
+
+def test_invalid_jev_answer_falls_back_to_the_current_classifier(monkeypatch):
+    monkeypatch.setattr(
+        triage, "evaluate_system_one",
+        lambda state, questions: {"answers": {"route": {"type": "choice", "value": "maybe"}}},
+    )
+
+    result, reason = classify_message(
+        ScriptedClient([response([text_block('{"route":"quick"}')])]),
+        "small-model", "hello", jev_enabled=True,
+    )
+
+    assert result == "quick"
+    assert "JEV fallback" in reason
+
+
+def test_jev_service_failure_falls_back_visibly_without_exposing_error(monkeypatch):
+    def fail(state, questions):
+        raise triage.JEVError("TYPESAFE_API_KEY=must-not-leak")
+
+    monkeypatch.setattr(triage, "evaluate_system_one", fail)
+    result, reason = classify_message(
+        ScriptedClient([
+            response([text_block('{"route":"full","reason":"needs action"}')])
+        ]),
+        "small-model", "schedule a swim", jev_enabled=True,
+    )
+
+    assert result == "full"
+    assert "JEV fallback" in reason
+    assert "must-not-leak" not in reason
+
+
+def test_jev_disabled_uses_the_current_classifier_without_calling_jev(monkeypatch):
+    def unused(*args, **kwargs):
+        raise AssertionError("JEV must not run when disabled")
+
+    monkeypatch.setattr(triage, "evaluate_system_one", unused)
+    result, reason = classify_message(
+        ScriptedClient([response([text_block('{"route":"quick"}')])]),
+        "small-model", "hello", jev_enabled=False,
+    )
+
+    assert (result, reason) == ("quick", "")
 
 
 def test_classifier_parses_routes_and_fails_open_on_garbage():
@@ -148,3 +211,51 @@ def test_broken_graph_engine_fails_open_to_the_plain_loop(tmp_path, monkeypatch)
     assert "graph_end" in events                     # the failure is on tape
     meta = last_meta(app)
     assert meta["graph"] is None                     # no route happened — honest meta
+
+
+def test_jev_full_turn_reuses_the_bundled_memory_answer_and_skips_the_gate_call(
+        tmp_path, monkeypatch):
+    """One JEV request answers route AND memory, so the full path must not spend
+    a second small-model call on the retrieval gate. The script has NO gate
+    response — a gate call would hand the loop the wrong reply."""
+    asked = []
+
+    def fake_jev(state, questions):
+        asked.append(set(questions))
+        return {"answers": {"route": {"type": "choice", "value": "full"},
+                            "memory": {"type": "choice", "value": "skip"}}}
+
+    monkeypatch.setattr(triage, "evaluate_system_one", fake_jev)
+    app = make_tini(tmp_path / "home",
+                    client=ScriptedClient([response([text_block("Done.")])]),
+                    jev_enabled=True)
+    events: list[tuple[str, dict]] = []
+    result = app.respond("what's 2+2", observer=lambda k, ev: events.append((k, ev)))
+
+    assert result.reply == "Done."
+    assert asked == [{"route", "memory"}], "exactly one JEV request for both decisions"
+    gate = [(ev["decision"], ev["reason"]) for k, ev in events if k == "gate"]
+    assert gate == [("skip", "JEV")]
+
+
+def test_jev_without_a_memory_answer_falls_back_to_the_normal_gate(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        triage, "evaluate_system_one",
+        lambda state, questions: {"answers": {"route": {"type": "choice", "value": "full"},
+                                              "memory": {"type": "choice", "value": "??"}}},
+    )
+    from tini.memory import retrieval_gate
+
+    def gate_jev_down(state, questions):
+        raise retrieval_gate.JEVError("down")
+
+    monkeypatch.setattr(retrieval_gate, "evaluate_system_one", gate_jev_down)
+    script = [
+        response([text_block('{"retrieve": false, "query": "", "reason": "llm gate"}')]),
+        response([text_block("Fine.")]),
+    ]
+    app = make_tini(tmp_path / "home", client=ScriptedClient(script), jev_enabled=True)
+    events: list[tuple[str, dict]] = []
+    assert app.respond("hi there", observer=lambda k, ev: events.append((k, ev))).reply == "Fine."
+    gate = [ev for k, ev in events if k == "gate"]
+    assert gate and gate[0]["reason"] == "JEV fallback (JEVError); llm gate"

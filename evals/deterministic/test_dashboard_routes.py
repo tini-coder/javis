@@ -35,8 +35,11 @@ POST_ROUTES = {
     "/api/compare/clear",
     "/api/compare/regrade",
     "/api/compare/delete_run",
+    "/api/jev-arena/clear",
+    "/api/jev-arena/delete-run",
     "/api/subagents",
     "/api/feedback",
+    "/api/youtube/comments/export/drive",
 }
 
 # Paths served on GET, either exactly or as a prefix.
@@ -46,6 +49,8 @@ GET_PATHS = {
     "/api/events",
     "/api/reveal",
     "/api/compare/history",
+    "/api/jev-arena/suites",
+    "/api/jev-arena/history",
     "/api/feedback",
     "/api/harness-version",
     "/static/",
@@ -53,8 +58,8 @@ GET_PATHS = {
 
 # Streaming endpoints. These are what the dashboard actually uses for chat and
 # racing; the browser reads them as SSE, so they are handled before the router.
-STREAM_ROUTES = {"/api/chat/stream", "/api/compare/stream", "/api/voice",
-                 "/api/graph/stream"}
+STREAM_ROUTES = {"/api/chat/stream", "/api/compare/stream", "/api/jev-arena/stream", "/api/voice",
+                 "/api/graph/stream", "/api/jev-arena/app-benchmark/stream"}
 
 
 def _source() -> str:
@@ -81,6 +86,12 @@ def test_streaming_routes_survive():
         assert f'"{path}"' in src, f"streaming route disappeared: {path}"
 
 
+def test_app_benchmark_route_uses_dashboard_read_permission():
+    src = _source()
+    assert '"/api/jev-arena/app-benchmark/stream": "settings.read"' in src
+    assert 'self.path == "/api/jev-arena/app-benchmark/stream"' in src
+
+
 def test_the_handlers_behind_the_routes_exist_and_are_callable():
     for name in ("collect", "chat", "chat_stream", "compare_stream", "graph_stream", "memory_action",
                  "apply_settings", "run_query", "session_action", "pin_action",
@@ -89,6 +100,19 @@ def test_the_handlers_behind_the_routes_exist_and_are_callable():
                  "compare_regrade", "compare_delete_run", "current_harness_version"):
         fn = getattr(dashboard, name, None)
         assert callable(fn), f"handler missing or not callable: {name}"
+
+
+def test_subagents_info_lists_specialists_before_live_agent_exists(monkeypatch):
+    monkeypatch.setattr(dashboard.browser_agent, "current", lambda: None)
+    monkeypatch.setenv("TINI_EXPERIMENTAL", "1")
+
+    payload = dashboard.subagents_info()
+
+    assert [item["name"] for item in payload["specialists"]] == [
+        "researcher", "coder", "analyst", "reviewer"
+    ]
+    assert payload["runs"] == []
+    assert payload["orchestrations"] == []
 
 
 def test_feedback_routes_expose_stats_and_list_contract():
@@ -131,7 +155,7 @@ def test_collect_returns_the_keys_the_page_reads():
     frontend indexes into; dropping one blanks a tab with no error."""
     expected = {
         "settings", "tools", "facts", "episodes", "soul", "chat_log", "sessions",
-        "turns", "stats", "db", "skills", "trace_file", "chat_pending", "graph", "performance",
+        "turns", "stats", "db", "skills", "trace_file", "chat_pending", "consolidation", "graph", "performance",
         "harness_version",
     }
     src = inspect.getsource(dashboard.collect)

@@ -24,6 +24,8 @@ from pathlib import Path
 
 from tini.graph.engine import END, START, Graph, Node
 from tini.graph.nodes import key_router
+from tini.jev import JEVError, evaluate_system_one
+from tini.memory.retrieval_gate import JEV_MEMORY_QUESTION
 
 TRIAGE_PROMPT = """\
 You are a triage gate for a personal assistant. Given the user's message,
@@ -49,9 +51,46 @@ Today's calendar: {calendar}
 User message: {message}"""
 
 
-def classify_message(client, small_model: str, message: str) -> tuple[str, str]:
+JEV_TRIAGE_QUESTIONS = {
+    "route": {
+        "type": "choice",
+        "instructions": "Choose the safest route for this user message.",
+        "criteria": {
+            "quick": "Greeting, thanks, acknowledgement, or small talk with no action.",
+            "full": "Needs a tool, memory, schedule, or any substantive action.",
+        },
+    },
+    # The retrieval gate's question rides along in the SAME request: a full
+    # turn then skips the gate's own small-model call (one round trip saved).
+    "memory": JEV_MEMORY_QUESTION,
+}
+
+
+def classify_message(
+    client, small_model: str, message: str, *, jev_enabled: bool = False,
+    on_jev_answers: Callable[[dict], None] | None = None,
+) -> tuple[str, str]:
     """Returns (route, reason). Fails open to "full": a broken triage must
-    cost latency, never capability — mirror of retrieval_gate.should_retrieve."""
+    cost latency, never capability — mirror of retrieval_gate.should_retrieve.
+    When JEV is enabled, any service or answer error falls back to this same
+    classifier and is included in the reason shown on the turn.
+    `on_jev_answers` receives the full JEV answers (route AND memory) so the
+    caller can reuse the memory decision instead of asking again."""
+    fallback_reason = ""
+    if jev_enabled:
+        try:
+            result = evaluate_system_one(message, JEV_TRIAGE_QUESTIONS)
+            answers = result.get("answers", {})
+            route = answers.get("route", {}).get("value")
+            if route not in ("quick", "full"):
+                raise JEVError("JEV response has an invalid triage route")
+            if on_jev_answers:
+                on_jev_answers(answers)
+            return route, "JEV"
+        except Exception as exc:
+            # Exceptions from integrations are not trusted display text. Keep a
+            # visible signal without risking credentials in an error message.
+            fallback_reason = f"JEV fallback ({type(exc).__name__})"
     try:
         response = client.messages.create(
             model=small_model,
@@ -60,14 +99,18 @@ def classify_message(client, small_model: str, message: str) -> tuple[str, str]:
         )
         text = "".join(b.text for b in response.content if b.type == "text")
         if "{" not in text:
-            return "full", "no JSON — failing open"
+            reason = "no JSON — failing open"
+            return "full", f"{fallback_reason}; {reason}" if fallback_reason else reason
         decision = json.loads(text[text.index("{") : text.rindex("}") + 1])
         route = decision.get("route")
         if route not in ("quick", "full"):
-            return "full", f"bad route '{route}' — failing open"
-        return route, decision.get("reason", "")
+            reason = f"bad route '{route}' — failing open"
+            return "full", f"{fallback_reason}; {reason}" if fallback_reason else reason
+        reason = decision.get("reason", "")
+        return route, f"{fallback_reason}; {reason}" if fallback_reason else reason
     except Exception as exc:
-        return "full", f"triage failed open ({type(exc).__name__})"
+        reason = f"triage failed open ({type(exc).__name__})"
+        return "full", f"{fallback_reason}; {reason}" if fallback_reason else reason
 
 
 def todays_events(home: Path) -> str:

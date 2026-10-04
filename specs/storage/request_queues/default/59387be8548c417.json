@@ -1,0 +1,16 @@
+{
+  "unique_key": "https://www.facebook.com/search/posts?q=crm",
+  "url": "https://www.facebook.com/search/posts/?q=CRM",
+  "method": "GET",
+  "payload": null,
+  "headers": {},
+  "user_data": {
+    "__crawlee": {
+      "state": 6
+    }
+  },
+  "retry_count": 0,
+  "no_retry": false,
+  "loaded_url": "https://www.facebook.com/search/posts/?q=CRM",
+  "handled_at": "2026-09-26 18:17:49.783409+00:00"
+}

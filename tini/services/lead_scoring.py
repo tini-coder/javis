@@ -1,10 +1,25 @@
-"""AI Intent Extractor and Lead Scoring Pipeline."""
+"""Buying-intent scoring for scanned social posts — rules, no model call.
+
+The question is "is this person looking to BUY?", not "does this post mention
+software". In a Facebook group most posts that say "inbox", "liên hệ", "báo giá"
+are SELLERS advertising, so those words lower the score instead of raising it.
+
+    base 30
+    + buyer phrase   (cần tìm, ai biết, xin báo giá, ...)    +35
+    + topic word     (phần mềm, crm, website, ...)           +15
+    + a question     ("?")                                    +5
+    + contact info   (phone / email in the text)              +5 each
+    - seller phrase  (nhận làm, bên em cung cấp, ưu đãi, ...) -40
+
+HIGH >= 70, MEDIUM >= 55, else LOW: a topic word plus a question (50) is not
+enough on its own; it takes a buyer phrase. Every phrase is matched as whole
+words, so "ib" no longer fires on "lib" or "dev" on "device".
+"""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Tuple
 
 
 @dataclass
@@ -16,86 +31,71 @@ class ScoredLeadResult:
     ai_reason: str = ""
 
 
-# Enhanced Regex patterns for Vietnamese phone numbers and email addresses
 PHONE_REGEX = re.compile(r"(?:\+84|0)[35789](?:[\s.-]?\d){8}\b")
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 
-# High intent buying keywords for software and general business
-HIGH_INTENT_KEYWORDS = [
-    "cần mua", "cần tìm", "cho xin giá", "báo giá", "tư vấn", "sđt",
-    "inbox", "ib", "liên hệ", "thuê", "phần mềm", "crm", "chatbot",
-    "tự động hoá", "lead scanner", "website", "dev", "automation", "erp",
-    "đặt hàng", "ship cod", "giá bao nhiêu", "cần thuê"
+BUYER_PHRASES = [
+    "cần mua", "cần tìm", "cần thuê", "muốn thuê", "muốn mua", "đang tìm", "tìm đơn vị",
+    "tìm bên", "tìm người", "ai biết", "ai có", "có ai", "xin giới thiệu", "xin review",
+    # not bare "cho xin": "cho xin video nha" asks for a repost, not a purchase
+    "cho xin giá", "cho xin báo giá", "cho xin review", "xin báo giá", "báo giá giúp",
+    "giá bao nhiêu", "bao nhiêu tiền", "nhờ tư vấn", "cần tư vấn",
+    # pre-purchase questions seen in real group posts
+    "cho mình hỏi", "cho em hỏi", "có ổn không", "có ổn k", "nên mua", "nên dùng",
+    "dự định mua", "đang dự định", "có dạy không", "học ở đâu", "khóa học nào",
+    "recommend", "looking for", "need a", "anyone know",
+]
+SELLER_PHRASES = [
+    "nhận làm", "nhận thiết kế", "nhận code", "bên em cung cấp", "bên mình cung cấp",
+    "chuyên cung cấp", "cung cấp dịch vụ", "dịch vụ trọn gói", "khuyến mãi", "giảm giá",
+    "ưu đãi", "inbox em", "ib em", "liên hệ ngay", "đăng ký ngay", "mã giới thiệu",
+    "link đăng ký", "hotline", "tuyển dụng", "we offer", "dm me",
+]
+TOPIC_WORDS = [
+    "phần mềm", "software", "crm", "erp", "chatbot", "website", "web", "app", "ứng dụng",
+    "automation", "tự động hoá", "tự động hóa", "ai agent", "lead",
 ]
 
-SOFTWARE_SPECIFIC_KEYWORDS = [
-    "phần mềm", "software", "crm", "lead scanner", "chatbot", "tự động",
-    "automation", "website", "dev", "python", "fastapi", "react", "erp"
-]
 
-MEDIUM_INTENT_KEYWORDS = [
-    "hỏi", "review", "dùng tốt không", "feedback", "xin kinh nghiệm", "đánh giá"
-]
+def _find(text: str, phrases: list[str]) -> str | None:
+    for phrase in phrases:
+        if re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", text):
+            return phrase
+    return None
 
 
-def extract_contact_info(text: str) -> Tuple[str, str]:
-    """Extract phone number and email address from text content using regex."""
-    phone_match = PHONE_REGEX.search(text)
-    email_match = EMAIL_REGEX.search(text)
-
-    phone = phone_match.group(0).strip() if phone_match else ""
-    email = email_match.group(0).strip() if email_match else ""
-    return phone, email
+def extract_contact_info(text: str) -> tuple[str, str]:
+    phone = PHONE_REGEX.search(text)
+    email = EMAIL_REGEX.search(text)
+    return (phone.group(0).strip() if phone else "", email.group(0).strip() if email else "")
 
 
 def score_lead_intent(text: str) -> ScoredLeadResult:
-    """Analyze buying intent level and calculate an intent score (0 to 100)."""
     phone, email = extract_contact_info(text)
-    lower_text = text.lower()
+    folded = text.casefold()
+    score, reasons = 30, []
 
-    score = 40  # base score
-    reasons = []
-
-    # Contact info bonus
-    if phone:
-        score += 30
-        reasons.append("Có SĐT liên hệ")
-    if email:
-        score += 20
-        reasons.append("Có Email liên hệ")
-
-    # Keyword match bonus
-    matched_high = [kw for kw in HIGH_INTENT_KEYWORDS if kw in lower_text]
-    if matched_high:
-        score += 20
-        reasons.append(f"Từ khoá mua hàng: '{matched_high[0]}'")
-
-    matched_sw = [kw for kw in SOFTWARE_SPECIFIC_KEYWORDS if kw in lower_text]
-    if matched_sw:
+    if buyer := _find(folded, BUYER_PHRASES):
+        score += 35
+        reasons.append(f"Nhu cầu mua: '{buyer}'")
+    if topic := _find(folded, TOPIC_WORDS):
         score += 15
-        reasons.append(f"Nhu cầu Software Leads: '{matched_sw[0]}'")
-
-    matched_med = [kw for kw in MEDIUM_INTENT_KEYWORDS if kw in lower_text]
-    if matched_med and not matched_high:
-        score += 10
-        reasons.append(f"Từ khoá quan tâm: '{matched_med[0]}'")
+        reasons.append(f"Chủ đề: '{topic}'")
+    if "?" in text:
+        score += 5
+        reasons.append("Đặt câu hỏi")
+    if phone:
+        score += 5
+        reasons.append("Có SĐT")
+    if email:
+        score += 5
+        reasons.append("Có email")
+    if seller := _find(folded, SELLER_PHRASES):
+        score -= 40
+        reasons.append(f"Có vẻ là người bán: '{seller}'")
 
     score = min(100, max(0, score))
-
-    if score >= 75:
-        level = "HIGH"
-    elif score >= 50:
-        level = "MEDIUM"
-    else:
-        level = "LOW"
-
-    ai_reason = " · ".join(reasons) if reasons else "Phân tích nhu cầu tự động"
-
-    return ScoredLeadResult(
-        phone_number=phone,
-        email=email,
-        intent_score=score,
-        intent_level=level,
-        ai_reason=f"✨ {ai_reason}",
-    )
-
+    level = "HIGH" if score >= 70 else "MEDIUM" if score >= 55 else "LOW"
+    return ScoredLeadResult(phone_number=phone, email=email, intent_score=score,
+                            intent_level=level,
+                            ai_reason=" · ".join(reasons) or "Không có tín hiệu mua rõ ràng")

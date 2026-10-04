@@ -31,6 +31,9 @@ brief:          ## morning briefing from calendar + mail + memory (as a LOOP)
 gather:         ## same job as a GRAPH: 4 sources in parallel, then one digest
 	$(PY) -m tini gather
 
+radar:          ## content ideas for a YouTube creator -> .tini/radar/YYYY-MM-DD.md
+	$(PY) -m tini radar
+
 # The server holds dashboard.py in memory: static JS/CSS reload on refresh, but
 # Python routes do NOT. After pulling a change that touches dashboard.py (or any
 # imported module), stop this and re-run it, or the UI shows stale backend data.

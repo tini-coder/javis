@@ -9,9 +9,17 @@ let activeView = null, activeSub = null;
 // out of that page, what remained was two switches that change how a turn runs,
 // which is a behaviour, not a setting.
 const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
-                crm:"CRM — Social Lead Scanner",
+                crm:"CRM — Overview",
+                "crm/overview":"CRM — Overview",
                 "crm/scan":"CRM — Scan Social Leads",
                 "crm/leads":"CRM — Quản lý tệp Lead",
+                "crm/signals":"CRM — Content Radar",
+                "crm/workflows":"CRM — Workflows",
+                "crm/workflows/new":"CRM — New workflow",
+                "crm/knowledge":"Memory — Knowledge sources",
+                "crm/knowledge/sequence":"Sequence Builder",
+                "crm/facebook":"SOCIAL — Facebook Group",
+                "crm/youtube":"SOCIAL — YouTube",
                 "ops/evals":"LLM Ops — Offline evals",
                 "ops/live":"LLM Ops — Live turn data",
                 "ops/feedback":"LLM Ops — User feedback",
@@ -24,16 +32,23 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 compare:"Arena — race models and memory through the same loop",
                 "compare/models":"Model race — ten brains, one harness",
                 "compare/memory":"Memory race — one brain, five places to put facts",
+                "compare/jev":"JEV vs baseline — the same evaluation, two methods",
                 settings:"Behaviour — how a turn runs",
+                knowledge:"Memory — Knowledge sources",
                 roles:"Roles & access",
                 users:"Users",
                 database:"Database — everything Tini stores (state.db)"};
 function render(){
   if (!D) return;
-  let [v, subRaw] = (location.hash||"#overview").slice(1).split("/");
+  const routeParts = (location.hash||"#overview").slice(1).split("/");
+  let v = routeParts.shift();
+  let subRaw = routeParts.join("/");
   // Preserve shared links and old bookmarks while keeping all operational
   // metrics under one Ops surface.
   if (v === "feedback") { v = "ops"; subRaw = "feedback"; }
+  if (v === "knowledge") { v = "crm"; subRaw = "knowledge"; }
+  if (v === "crm" && subRaw === "knowledge") { v = "memory"; subRaw = "knowledge"; }
+  if (v === "crm" && (subRaw === "gmail" || !subRaw)) { subRaw = "overview"; }
   const sub = subRaw || null;
   const view = VIEWS[v] ? v : "overview";
   const effSub = sub || (view === "compare" ? "models" : view === "ops" ? "live" : null);
@@ -44,8 +59,12 @@ function render(){
   // NEITHER race and the sidebar would show no current page at all.
   document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",
     a.dataset.v === view && (!a.dataset.sub || a.dataset.sub === effSub)));
+  const pageHead = document.querySelector(".pagehead");
+  const isOverviewShell = view === "crm" && effSub === "overview";
+  if (pageHead) pageHead.style.display = isOverviewShell ? "none" : "";
   document.getElementById("title").textContent =
-    TITLES[`${view}/${effSub}`] || TITLES[view] || view[0].toUpperCase()+view.slice(1);
+    TITLES[`${view}/${effSub}`] || (String(effSub || "").startsWith("workflows/") && "CRM — Edit workflow")
+    || TITLES[view] || view[0].toUpperCase()+view.slice(1);
   if (view === "overview" || view === "graph"){
     // don't rebuild mid-animation or the glowing SVG gets wiped
     if (activeView !== view || !animating){ document.getElementById("view").innerHTML = VIEWS[view](D); }
@@ -53,6 +72,17 @@ function render(){
     // Role forms contain several controls and must survive the 5s data poll.
   } else if ((view === "memory" || view === "settings" || view === "database" || view === "compare" || view === "models" || view === "connections" || view === "tools" || view === "crm") && editing && !subChanged){
     // don't wipe an in-progress edit on the 5s refresh — but DO switch sub-tabs
+  } else if (view === "crm" && effSub === "signals" && !subChanged && document.getElementById("radar-container")){
+    // Preserve the open report and run status while the dashboard refreshes data.
+  } else if (view === "crm" && String(effSub || "").startsWith("workflows") && !subChanged
+             && document.querySelector("#workflow-page, #sequence-builder-container")){
+    // Keep the builder canvas and ticked leads; js/workflows.js repaints itself.
+  } else if (view === "crm" && effSub === "leads" && !subChanged && document.getElementById("crm-leads-container")){
+    // Preserve open lead filters and menus while the dashboard refreshes data.
+  } else if (view === "crm" && effSub === "knowledge" && !subChanged && typeof knowledgeViewMode !== "undefined" && knowledgeViewMode === "vault"){
+    // Preserve the interactive markdown vault graph and its animation loop
+  } else if (view === "crm" && effSub === "overview" && !subChanged && document.getElementById("crm-overview-container")){
+    // Preserve the overview and its embedded interactive vault graph on 5s poll
   } else {
     editing = false;
     // Rebuilding #view innerHTML resets the scroll. On a same-view refresh (the
@@ -66,14 +96,20 @@ function render(){
   }
   if (view === "roles" && (subChanged || !document.getElementById("role-list")?.dataset.loaded)) loadRoles();
   if (view === "users" && (subChanged || !document.getElementById("user-list")?.dataset.loaded)) loadUsers();
-  const sysNav = document.getElementById("nav-group-system");
-  if (sysNav) sysNav.style.display = (D.settings && D.settings.show_system === false) ? "none" : "block";
-  const arenaNav = document.getElementById("nav-group-arena");
-  if (arenaNav) arenaNav.style.display = (D.settings && D.settings.show_arena === false) ? "none" : "block";
+  // Nav group visibility: a class on <html> (set early from the cache in
+  // index.html <head>), updated here from the real settings and re-cached.
+  const groups = {system: !(D.settings && D.settings.show_system === false),
+                  arena: !(D.settings && D.settings.show_arena === false)};
+  document.documentElement.classList.toggle("hide-system", !groups.system);
+  document.documentElement.classList.toggle("hide-arena", !groups.arena);
+  try { localStorage.setItem("tini-nav-groups", JSON.stringify(groups)); } catch (e) { /* storage off */ }
+  refreshIcons();
 
   document.getElementById("model").textContent = `${D.provider} · ${D.model}`;
-  const ncrm = document.getElementById("n-crm"); if (ncrm) ncrm.textContent = "3";
-  const nleads = document.getElementById("n-leads"); if (nleads) nleads.textContent = "48.6k";
+  const crmNew = Number(crmLeadStatsData && crmLeadStatsData.new ? crmLeadStatsData.new : 0);
+  const crmTotal = Number(crmLeadStatsData && crmLeadStatsData.total ? crmLeadStatsData.total : 0);
+  const ncrm = document.getElementById("n-crm"); if (ncrm) ncrm.textContent = crmNew.toLocaleString();
+  const nleads = document.getElementById("n-leads"); if (nleads) nleads.textContent = crmTotal.toLocaleString();
   document.getElementById("n-gw").textContent = (D.chat_log||[]).length;
   document.getElementById("n-loop").textContent = D.stats.turns;
   document.getElementById("n-graph").textContent =
@@ -89,7 +125,7 @@ function tickLive(){
   if (!D) return;
   const ago = Math.round((Date.now()-lastFetch)/1000);
   document.getElementById("sub").innerHTML =
-    `<span class="live"><span class="dot"></span>live</span> · updated ${ago}s ago · ${esc(D.home)}`;
+    `<span class="live"><span class="dot"></span>live</span> · updated ${ago}s ago`;
 }
 let dockRestored = false;
 async function restoreDock(){
@@ -97,21 +133,23 @@ async function restoreDock(){
   // — restore them so a refresh never looks like it lost the chat.
   dockRestored = true;
   const sid = D && D.current_session;
-  if (!sid || CHAT.length) return;
-  await loadThreadInto(sid, {setSession: true});
+  if (!sid) return;
+  if (!liveView) liveView = sid;
+  if (!SESSION || SESSION === "default") SESSION = sid;
+  if (!CHAT.length) await loadThreadInto(sid, {setSession: true});
 }
 async function refresh(){
   if (!AUTH){ await authState(); }
   if (!AUTH || !AUTH.user) return;
   try {
     D = await (await fetch("/api/data")).json();
-    D.subagents = await (await fetch("/api/subagents")).json();
     lastFetch = Date.now();
     render(); tickLive();
     syncModelChip();  // keep the dock's model pill in sync with the active brain
     applyTele();      // reflect the stats on/off choice (default on)
     if (canUseChat()) {
-      syncLiveView();   // live-update an opened conversation (e.g. new phone messages)
+      if (!liveView && D && D.current_session) liveView = D.current_session;
+      syncLiveView();   // live-update the active conversation (e.g. new phone messages)
       if (!dockRestored) restoreDock();
     } else if (!dockRestored) {
       dockRestored = true;
@@ -229,7 +267,74 @@ function encodeWAV(chunks, rate){
 function wireMic(){ const b = document.getElementById("mic"); if (b) b.onclick = toggleMic; }
 
 window.addEventListener("hashchange", render);
+window.addEventListener("focus", () => refresh());
 window.__hold = (v)=>{ animating = v; };   // test hook: freeze the diagram
+let alertStream = null;
+let dockNewEventCount = 0;
+function dedupeAlerts(list){
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  return list.filter(alert => {
+    const key = JSON.stringify({
+      source: alert?.source,
+      event_type: alert?.event_type,
+      priority: alert?.priority,
+      summary: alert?.summary || alert?.payload?.subject || alert?.payload?.message,
+      occurred_at: alert?.occurred_at || alert?.payload?.timestamp || alert?.payload?.time,
+    });
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function updateDockReopenBadge(){
+  const btn = document.getElementById("dock-reopen");
+  if (!btn) return;
+  const badge = btn.querySelector(".dock-reopen-badge");
+  if (!badge) return;
+  const isClosed = document.body.classList.contains("dock-closed");
+  const hasCount = isClosed && dockNewEventCount > 0;
+  badge.hidden = !hasCount;
+  badge.textContent = hasCount ? (dockNewEventCount > 99 ? "99+" : String(dockNewEventCount)) : "";
+  btn.classList.toggle("has-badge", hasCount);
+}
+function clearDockReopenBadge(){
+  dockNewEventCount = 0;
+  updateDockReopenBadge();
+}
+function bindAlertStream(){
+  if (!("EventSource" in window)) return;
+  if (alertStream) alertStream.close();
+  alertStream = new EventSource("/api/alerts/stream");
+  alertStream.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (!msg || msg.type !== "alert" || !msg.event) return;
+      D = D || { alerts: [] };
+      const next = [msg.event, ...(Array.isArray(D.alerts) ? D.alerts : [])];
+      D.alerts = dedupeAlerts(next);
+      if (document.body.classList.contains("dock-closed")) {
+        dockNewEventCount += 1;
+        updateDockReopenBadge();
+      }
+      if (typeof syncChatLogs === "function") syncChatLogs();
+      if (typeof render === "function") render();
+    } catch (e) {
+      console.warn("alert stream parse failed", e);
+    }
+  };
+  alertStream.onerror = () => {
+    if (alertStream) {
+      alertStream.close();
+      setTimeout(bindAlertStream, 2000);
+    }
+  };
+}
 wireDock(); wireChrome(); wireMic();
-refresh(); setInterval(refresh, 5000); setInterval(tickLive, 1000);
-pollEvents(); setInterval(pollEvents, 450);   // live harness animation
+bindAlertStream();
+refresh();
+if (!location.hash.startsWith("#connections")) {
+  setInterval(refresh, 5000);   // slow dashboard poll: overview data only, no busy loop
+}
+setInterval(tickLive, 1000);
+pollEvents(); setInterval(pollEvents, 5000);   // keep API events polling at the legacy 5s cadence

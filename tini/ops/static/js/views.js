@@ -25,7 +25,7 @@ function metricTile(value, label, meaning, kind="tile", valueClass=""){
 function dbTable(t){
   if (!t.sample.length) return `<div class="card empty">empty — no rows yet</div>`;
   const head = t.columns.map(c => `<th class="dbcol">${esc(c)}${
-    t.types&&t.types[c]?`<small>${esc(t.types[c].toLowerCase())}</small>`:""}</th>`).join("");
+          t.types && t.types[c] ? `<small>${esc(t.types[c].toLowerCase())}</small>` : ""}</th>`).join("");
   const body = t.sample.map(r => `<tr>${t.columns.map(c =>
     `<td class="dbcell">${esc(String(r[c]??"").slice(0,120))}</td>`).join("")}</tr>`).join("");
   return `<div class="scrolly"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
@@ -175,7 +175,9 @@ function memOverview(d){
     <div class="meta" style="margin-top:14px">Files: ${reveal("state.db","state.db")} · ${reveal("MEMORY.md","MEMORY.md")} · ${reveal("SOUL.md","SOUL.md")} · ${reveal("skills","skills/")}</div>`;
 }
 function memSemantic(d){
-  let h = `<div class="meta" style="margin-bottom:12px">Durable facts distilled from what you tell Tini —
+  let h = `<div class="meta" style="margin-bottom:8px">backend: <span class="srcpill">${esc(d.facts_source || "sqlite")}</span></div>`;
+  if (d.facts_error) h += `<div class="card empty">${esc(d.facts_error)}</div>`;
+  h += `<div class="meta" style="margin-bottom:12px">Durable facts distilled from what you tell Tini —
     the smallest, most-reused store. Edit or forget any of them; changes are live next turn.</div>`;
   h += `<div class="card" style="padding:4px 8px"><table><tr><th>subject</th><th>fact</th><th>source</th><th></th></tr>${
     d.facts.map(f => `<tr id="fact-${f.id}">
@@ -245,6 +247,7 @@ function memSoul(d){
 }
 function memConsolidation(d){
   const distilled = d.facts.filter(f => f.source==="consolidation");
+  const outcome = d.consolidation || {status:"not_run", selected_rows:0, facts_written:0, error:""};
   let h = `<div class="card"><b>How it works.</b> <span class="r">Every ${d.consolidate_every} exchanges,
     a cheap model reads the unconsolidated ${"<code>chat_log</code>"} and distills it into durable
     <b>facts</b> (semantic) plus one <b>episode</b> (episodic). Batching keeps it cheap and gives the
@@ -254,6 +257,13 @@ function memConsolidation(d){
     <div class="tile"><b>${d.consolidate_every*2}</b><span>trigger threshold</span></div>
     <div class="tile"><b>${distilled.length}</b><span>facts from consolidation</span></div>
     <div class="tile"><b>${d.episodes.length}</b><span>episodes total</span></div></div>`;
+  const statusCopy = {
+    not_run: "No consolidation has run since this dashboard started.",
+    not_due: "Waiting for enough new exchanges before the next batch.",
+    completed: `Completed ${outcome.selected_rows} messages and wrote ${outcome.facts_written} facts.`,
+    failed: outcome.error || "Consolidation failed; the batch remains queued for retry."
+  }[outcome.status] || "Consolidation status is unavailable.";
+  h += `<div class="card ${outcome.status === "failed" ? "empty" : ""}" style="margin-top:12px"><b>Status: ${esc(outcome.status)}</b><div class="r">${esc(statusCopy)}</div><div class="meta">batch limit: ${d.consolidate_batch_rows} messages</div></div>`;
   h += `<h2>Facts it distilled</h2>`;
   h += table(["subject","fact","when"], distilled.map(f =>
     `<tr><td><code>${esc(f.subject)}</code></td><td>${esc(f.content)}</td><td class="meta">${esc((f.created_at||"").slice(0,10))}</td></tr>`));
@@ -336,6 +346,94 @@ async function saveConnection(key, force){
     await refresh();
   }
 }
+async function connectGmail(){
+  const field = document.getElementById("connection-gmail-GOOGLE_GMAIL_CREDENTIALS_FILE");
+  const msg = document.getElementById("connection-msg-gmail");
+  if (msg) msg.textContent = "Opening Google consent…";
+  const r = await postJSON("/api/crm/gmail/connect", {
+    credential_file: field ? field.value : "",
+  });
+  if (!r.ok) {
+    if (msg) msg.textContent = r.error || "Gmail connection failed";
+    return;
+  }
+  if (msg) msg.textContent = r.email ? `Connected as ${r.email}` : "Gmail connected";
+  closeConnectionModal();
+  await refresh();
+}
+async function disconnectGmail(){
+  if (!confirm("Disconnect Gmail and remove the cached OAuth token?")) return;
+  const msg = document.getElementById("connection-msg-gmail");
+  if (msg) msg.textContent = "Disconnecting…";
+  const r = await postJSON("/api/crm/gmail/disconnect", {});
+  if (!r.ok) { if (msg) msg.textContent = r.error || "Gmail disconnect failed"; return; }
+  closeConnectionModal();
+  await refresh();
+}
+async function connectYouTube(){
+  const field = document.getElementById("connection-youtube-YOUTUBE_CREDENTIALS_FILE");
+  const msg = document.getElementById("connection-msg-youtube");
+  const popup = window.open("about:blank", "youtube-oauth");
+  if (msg) msg.textContent = "Preparing Google consent…";
+  const r = await postJSON("/api/connections/youtube/connect", {
+    credential_file: field ? field.value : "",
+  });
+  if (!r.ok) {
+    popup?.close();
+    if (msg) msg.textContent = r.error || "YouTube connection failed";
+    return;
+  }
+  if (popup) popup.location = r.auth_url;
+  else window.open(r.auth_url, "youtube-oauth", "noopener,noreferrer");
+  if (msg) msg.textContent = "Complete Google consent in the opened browser tab…";
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    const status = await (await fetch(`/api/connections/youtube/status?session=${encodeURIComponent(r.session_id)}`)).json();
+    if (status.status === "connected") {
+      if (msg) msg.textContent = "YouTube connected";
+      await refresh();
+      return;
+    }
+    if (status.status === "error" || status.status === "not_found") {
+      if (msg) msg.textContent = status.error || "YouTube connection failed";
+      return;
+    }
+  }
+  if (msg) msg.textContent = "YouTube connection timed out. Try Connect with Google again.";
+}
+async function disconnectYouTube(){
+  if (!confirm("Disconnect YouTube and remove the cached OAuth token?")) return;
+  const msg = document.getElementById("connection-msg-youtube");
+  if (msg) msg.textContent = "Disconnecting…";
+  const r = await postJSON("/api/connections/youtube/disconnect", {});
+  if (!r.ok) { if (msg) msg.textContent = r.error || "YouTube disconnect failed"; return; }
+  closeConnectionModal();
+  await refresh();
+}
+async function connectThreads(){
+  const msg = document.getElementById("connection-msg-threads");
+  if (msg) msg.textContent = "Opening Threads browser…";
+  const r = await postJSON("/api/connections/threads/connect", {});
+  if (!r.ok) {
+    if (msg) msg.textContent = r.error || "Threads connection failed";
+    return;
+  }
+  if (msg) msg.textContent = "Log in to Threads in the opened browser window…";
+  for (let attempt = 0; attempt < 180; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    const status = await (await fetch("/api/connections/threads/status")).json();
+    if (status.status === "connected") {
+      if (msg) msg.textContent = status.message || "Threads connected";
+      await refresh();
+      return;
+    }
+    if (status.status === "error") {
+      if (msg) msg.textContent = status.message || "Threads connection failed";
+      return;
+    }
+  }
+  if (msg) msg.textContent = "Threads connection timed out. Try Connect Threads again.";
+}
 async function testConnection(key){
   const msg = document.getElementById(`connection-msg-${key}`);
   if (msg) msg.textContent = "testing…";
@@ -377,7 +475,7 @@ async function saveProvider(provider){
 }
 function stProvider(){ return (D.settings || {}).provider || "anthropic"; }
 
-const CONNECTION_GROUPS = ["Channels", "Productivity", "Memory", "Tools"];
+const CONNECTION_GROUPS = ["Channels", "Productivity", "CRM", "Memory", "Tools"];
 // "Memory", not "Storage". The registry already calls this group "Memory &
 // Storage"; the display map was dropping the half that says what these
 // actually are. Notion is the episodic store, Supabase the semantic one, and
@@ -387,6 +485,7 @@ const CONNECTION_GROUPS = ["Channels", "Productivity", "Memory", "Tools"];
 const CONNECTION_GROUP_MAP = {
   "Channels": "Channels",
   "Calendar & Productivity": "Productivity",
+  "CRM": "CRM",
   "Memory & Storage": "Memory",
   "Search & Observability": "Tools",
   "Analytics & Publishing": "Tools",
@@ -450,7 +549,10 @@ function openConnectionModal(key){
   markEditing();
   const display = connectionStatusDisplay(item.status);
   const status = item.status || {};
-  const fields = item.fields.map(field => connectionField(item.key, field)).join("");
+  const visibleFields = item.key === "youtube"
+    ? item.fields.filter(field => field.name === "YOUTUBE_CHANNEL_ID")
+    : item.fields;
+  const fields = visibleFields.map(field => connectionField(item.key, field)).join("");
   root.innerHTML = `<div class="connmodal-back" onclick="closeConnectionModal()" onkeydown="connectionModalKeydown(event)">
     <section class="connmodal" data-connection="${esc(item.key)}" role="dialog" aria-modal="true" aria-labelledby="connection-modal-title" onclick="event.stopPropagation()">
       <header class="connmodal-head">
@@ -466,12 +568,21 @@ function openConnectionModal(key){
         <span id="connection-modal-status-detail">${esc(status.message || "")}</span>
         <span id="connection-modal-checked">${status.checked_at?`Last checked ${esc(status.checked_at)}`:""}</span>
       </div>
+      ${key === "gmail" || key === "youtube" ? `<div class="connsetup">
+        ${key === "gmail" ? `<div><b>Connect once with Google</b><div class="conn-field-help">Tini uses a Desktop OAuth client, stores the read-only Gmail token locally, and never sends the token to the browser.</div></div>` : `<div><b>Connect once with Google</b><div class="conn-field-help">Tini reuses <code>.tini/credentials.json</code>, stores and refreshes the token automatically. Channel ID can stay empty to use the channel of the connected account.</div></div>`}
+      </div>` : ""}
+      ${key === "threads" ? `<div class="connsetup"><b>Connect once in a browser</b><div class="conn-field-help">Tini opens a local browser profile. Log in to Threads manually; credentials and CAPTCHA remain outside Tini.</div></div>` : ""}
       ${(item.install_command || item.setup_url) ? `<div class="connsetup">
         ${item.install_command?`<code>${esc(item.install_command)}</code>`:""}
         ${item.setup_url?`<a href="${esc(item.setup_url)}" target="_blank" rel="noopener noreferrer">Setup guide ↗</a>`:""}
       </div>` : ""}
       <div class="connection-fields">${fields}</div>
       <footer class="connmodal-actions">
+        ${key === "gmail" ? `<button class="save" onclick="connectGmail()">Connect Gmail</button>` : ""}
+        ${key === "gmail" && status.state === "connected" ? `<button class="save ghost" onclick="disconnectGmail()">Disconnect</button>` : ""}
+        ${key === "youtube" ? `<button class="save" onclick="connectYouTube()">Connect with Google</button>` : ""}
+        ${key === "youtube" && status.state === "connected" ? `<button class="save ghost" onclick="disconnectYouTube()">Disconnect</button>` : ""}
+        ${key === "threads" ? `<button class="save" onclick="connectThreads()">Connect Threads</button>` : ""}
         <button class="save" onclick="saveConnection('${esc(item.key)}')">Save</button>
         <button class="save ghost" onclick="testConnection('${esc(item.key)}')">Test connection</button>
         <span class="connmodal-message" id="connection-msg-${esc(item.key)}" aria-live="polite"></span>
@@ -501,6 +612,28 @@ let socialLeadsData = [];
 let socialChannelFilter = "all";
 let socialIntentFilter = "all";
 let socialScannerLoading = false;
+function relativeTime(value) {
+  if (!value) return "Chưa cập nhật";
+  const parsed = new Date(String(value).replace(" ", "T"));
+  if (Number.isNaN(parsed.getTime())) return value;
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - parsed.getTime()) / 1000));
+  if (elapsedSeconds < 60) return "vừa xong";
+  const minutes = Math.floor(elapsedSeconds / 60);
+  if (minutes < 60) return `${minutes} phút trước`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} giờ trước`;
+  return `${Math.floor(hours / 24)} ngày trước`;
+}
+function socialChannelIcon(channelId) {
+  const icons = {
+    facebook: "users",
+    linkedin: "briefcase-business",
+    threads: "at-sign",
+    google_maps: "map-pin",
+    tiktok: "music-2",
+  };
+  return icon(icons[channelId] || "message-circle", channelId || "social channel");
+}
 
 async function loadSocialScannerData() {
   if (socialScannerLoading) return;
@@ -509,6 +642,12 @@ async function loadSocialScannerData() {
     const res = await fetch("/api/social-leads/channels");
     const data = await res.json();
     socialChannelsData = data.channels || [];
+    // The server's latest job per channel; a live one resumes its watcher, so a
+    // reload or a return visit shows the scan still running.
+    for (const ch of socialChannelsData) {
+      if (ch.last_job && !(scanWatchers[ch.id] && scanIsActive(socialJobs[ch.id]))) socialJobs[ch.id] = ch.last_job;
+      if (scanIsActive(socialJobs[ch.id])) watchScanJob(ch.id, () => loadSocialScannerData());
+    }
     
     const url = "/api/social-leads/leads" + (socialChannelFilter !== "all" ? "?channel_id=" + socialChannelFilter : "");
     const lres = await fetch(url);
@@ -526,32 +665,203 @@ async function loadSocialScannerData() {
   }
 }
 
-async function triggerSocialScan(channelId, btnEl) {
-  if (btnEl) {
-    btnEl.disabled = true;
-    btnEl.innerHTML = `⚡ Quét...`;
+// --- scans run on the server; the page watches them ---------------------------
+// POST /api/social-leads/scan-now starts a job on a server thread and returns at
+// once; we poll /api/social-leads/jobs/<id> and show each step on the channel's
+// card, so a 30-60s scan never looks like a dead button. Leaving the page is
+// safe: the scan keeps running, and a reload picks the job back up.
+const socialJobs = {};               // channelId -> latest job row
+const SCAN_ACTIVE = ["RUNNING", "LOGIN_REQUIRED"];
+const SCAN_NAMES = {facebook: "Facebook", linkedin: "LinkedIn", threads: "Threads", tiktok: "TikTok"};
+
+function utcDate(value){ return new Date(String(value || "").replace(" ", "T") + "Z"); }
+function scanElapsed(job){
+  const secs = Math.max(0, Math.floor((Date.now() - utcDate(job.started_at)) / 1000));
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+function scanIsActive(job){
+  // A RUNNING row older than 15 min is a scan the server lost (restart), not a live one.
+  return job && SCAN_ACTIVE.includes(job.status) && Date.now() - utcDate(job.started_at) < 15 * 60000;
+}
+
+function scanStatusHTML(channelId){
+  const job = socialJobs[channelId];
+  if (!job) return `<div class="scan-status idle">Chưa quét lần nào</div>`;
+  const steps = job.progress || [];
+  if (scanIsActive(job)) {
+    const waitingLogin = job.status === "LOGIN_REQUIRED";
+    const recent = steps.slice(-5);
+    return `<div class="scan-status running">
+      <div class="scan-status-head"><span class="scan-spinner" aria-hidden="true"></span>
+        <b>${waitingLogin ? "Chờ bạn đăng nhập" : "Đang quét"}</b>
+        <span class="meta" data-scan-elapsed="${channelId}">${scanElapsed(job)}</span>
+        ${job.id ? `<button class="scan-cancel" type="button" title="Huỷ lượt quét này" aria-label="Huỷ quét"
+          onclick="cancelScan('${channelId}')">×</button>` : ""}</div>
+      <ol class="scan-steps">${recent.map((st, i) => `<li class="${i === recent.length - 1 ? "now" : "done"}">
+        <span class="meta">${esc(st.at)}</span> ${esc(st.step)}</li>`).join("")}</ol>
+      ${waitingLogin ? `<div class="meta">Một cửa sổ đăng nhập đã mở trên máy chạy Tini. Đăng nhập xong sẽ tự quét lại.</div>`
+                     : `<div class="meta">Có thể rời trang; quét vẫn chạy trên máy chủ.</div>`}
+    </div>`;
   }
+  const ok = job.status === "COMPLETED" || job.status === "PARTIAL";
+  const cancelled = job.status === "CANCELLED";
+  const summary = ok ? `${job.leads_found_count} lead mới${job.status === "PARTIAL" ? " (một số nguồn lỗi)" : ""}`
+                     : cancelled ? "Đã huỷ" : job.status === "LOGIN_REQUIRED" ? "Chưa đăng nhập" : "Thất bại";
+  return `<details class="scan-status ${ok ? "ok" : cancelled ? "cancelled" : "failed"}">
+    <summary><b>Lần quét cuối:</b> ${esc(summary)} · ${esc(relativeTime(utcDate(job.completed_at || job.started_at).toISOString()))}</summary>
+    ${!ok && !cancelled && job.error_message ? `<div class="scan-error">${esc(job.error_message)}</div>` : ""}
+    <ol class="scan-steps">${steps.map(st => `<li class="done"><span class="meta">${esc(st.at)}</span> ${esc(st.step)}</li>`).join("")}</ol>
+  </details>`;
+}
+
+function paintScanState(channelId){
+  const box = document.getElementById(`scan-status-${channelId}`);
+  if (box) box.innerHTML = scanStatusHTML(channelId);
+  const active = scanIsActive(socialJobs[channelId]);
+  document.querySelectorAll(`[data-scan-btn="${channelId}"]`).forEach(btn => {
+    btn.disabled = active;
+    btn.innerHTML = `${icon("scan-line")} ${active ? "Đang quét..." : "Quét ngay"}`;
+  });
+  const card = document.querySelector(`[data-scan-card="${channelId}"]`);
+  if (card) card.classList.toggle("scanning", active);
+  const banner = document.getElementById("scan-banner");
+  if (banner) banner.innerHTML = scanBannerHTML();
+}
+
+function scanBannerHTML(){
+  const live = Object.entries(socialJobs).filter(([, job]) => scanIsActive(job));
+  if (!live.length) return "";
+  return `<div class="scan-banner"><span class="scan-spinner" aria-hidden="true"></span>
+    Đang quét ${live.map(([ch, job]) => `<b>${esc(SCAN_NAMES[ch] || ch)}</b> (${esc((job.progress.at(-1) || {}).step || "...")})`).join(", ")}</div>`;
+}
+
+// Poll one job until it ends; a login pause waits for the login window, then re-scans.
+const scanWatchers = {};
+async function watchScanJob(channelId, onDone){
+  if (scanWatchers[channelId]) return;
+  scanWatchers[channelId] = true;
   try {
-    const res = await fetch("/api/social-leads/scan-now", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ channel_id: channelId })
-    });
-    const result = await res.json();
-    if (result.status === "success") {
-      alert(`✅ Quét thành công! Tìm thấy ${result.leads_found} lead mới cho kênh ${channelId.toUpperCase()}`);
-      await loadSocialScannerData();
-    } else {
-      alert("❌ Có lỗi xảy ra: " + (result.error || "Không thể quét"));
+    for (;;) {
+      paintScanState(channelId);
+      const job = socialJobs[channelId];
+      if (!scanIsActive(job)) break;
+      await new Promise(r => setTimeout(r, 1500));
+      if (job.status === "LOGIN_REQUIRED") {
+        const st = await (await fetch(`/api/social-leads/login-status?channel_id=${channelId}`)).json();
+        if (st.state === "connected") { delete scanWatchers[channelId]; return startScan(channelId, onDone); }
+        if (st.state === "failed") {
+          job.status = "FAILED"; job.error_message = `Đăng nhập chưa xong: ${st.message}`;
+          job.completed_at = new Date().toISOString().slice(0, 19).replace("T", " ");
+        }
+        continue;
+      }
+      const res = await fetch(`/api/social-leads/jobs/${job.id}`);
+      if (res.ok) socialJobs[channelId] = (await res.json()).job;
     }
-  } catch(e) {
-    alert("❌ Lỗi kết nối server: " + e);
   } finally {
-    if (btnEl) {
-      btnEl.disabled = false;
-      btnEl.innerHTML = `⚡ Quét ngay`;
-    }
+    delete scanWatchers[channelId];
   }
+  paintScanState(channelId);
+  if (onDone) onDone(socialJobs[channelId]);
+}
+
+async function startScan(channelId, onDone){
+  try {
+    const out = await (await fetch("/api/social-leads/scan-now", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({channel_id: channelId})})).json();
+    if (!out.job) throw new Error(out.error || "không bắt đầu được");
+    socialJobs[channelId] = out.job;
+  } catch (e) {
+    socialJobs[channelId] = {status: "FAILED", progress: [], error_message: "Không gửi được lệnh quét: " + e.message,
+                             started_at: new Date().toISOString().slice(0, 19).replace("T", " ")};
+  }
+  return watchScanJob(channelId, onDone);
+}
+
+// The x on a running card. The server stops the scan at its next step and
+// closes the browser; the watcher keeps polling until the job says CANCELLED.
+async function cancelScan(channelId){
+  const job = socialJobs[channelId];
+  if (!job || !job.id) return;
+  try {
+    const out = await (await fetch(`/api/social-leads/jobs/${job.id}/cancel`, {method: "POST"})).json();
+    if (out.job) socialJobs[channelId] = out.job;
+  } catch (e) { /* the watcher's next poll shows the real state */ }
+  paintScanState(channelId);
+}
+
+function triggerSocialScan(channelId){
+  return startScan(channelId, () => loadSocialScannerData());   // refresh counts + leads table
+}
+
+// The elapsed clock on running cards ticks without re-rendering anything else.
+setInterval(() => {
+  document.querySelectorAll("[data-scan-elapsed]").forEach(el => {
+    const job = socialJobs[el.dataset.scanElapsed];
+    if (scanIsActive(job)) el.textContent = scanElapsed(job);
+  });
+}, 1000);
+
+async function saveFacebookGroupConfig(scanAfterSave) {
+  const source = document.getElementById("facebook-group-url")?.value.trim();
+  const keywords = document.getElementById("facebook-keywords")?.value
+    .split(",").map(value => value.trim()).filter(Boolean) || [];
+  if (!source) return alert("Hãy nhập URL Facebook Group");
+  try {
+    const response = await fetch("/api/social-leads/config", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({channel_id: "facebook", keywords, sources: [source]}),
+    });
+    const data = await response.json();
+    if (!data.ok) throw new Error(data.error || "Không thể lưu cấu hình");
+    if (scanAfterSave) await triggerFacebookGroupScan();
+    else alert("Đã lưu cấu hình Facebook Group");
+  } catch (error) {
+    alert(error.message || "Không thể lưu cấu hình Facebook Group");
+  }
+}
+
+function triggerFacebookGroupScan() {
+  return startScan("facebook", job => {
+    if (job.status === "COMPLETED" || job.status === "PARTIAL")
+      alert(`${job.status === "PARTIAL" ? "Quét một phần" : "Quét thành công"}: ${job.leads_found_count} lead mới`);
+    else alert(job.error_message || "Facebook Group scan failed");
+    loadFacebookPageData();
+  });
+}
+
+function renderFacebookPageHTML() {
+  const channel = facebookPageData.channel || {};
+  let sources = [];
+  try { sources = JSON.parse(channel.target_sources || "[]"); } catch (error) { sources = []; }
+  let keywords = [];
+  try { keywords = JSON.parse(channel.target_keywords || "[]"); } catch (error) { keywords = []; }
+  const rows = facebookPageData.leads.map(lead => `
+    <tr>
+      <td><b>${esc(lead.author_name || "Không rõ")}</b><br><span class="meta">${lead.source_verified ? "Nguồn đã xác minh" : "Chưa xác minh"}</span></td>
+      <td style="max-width:420px;white-space:normal">${esc(lead.content_snippet || "")}</td>
+      <td class="meta">${esc(lead.posted_at || lead.scanned_at || "")}</td>
+      <td>${lead.post_url ? `<a class="subtab" href="${esc(lead.post_url)}" target="_blank" rel="noopener">Mở nguồn ↗</a>` : "Không có URL"}</td>
+    </tr>`).join("");
+  return `<div class="card">
+    <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
+      <div><h2 style="margin:0">Facebook Group</h2><div class="meta">Browser session + Playwright · chỉ lấy comment nhìn thấy từ tài khoản đã đăng nhập</div></div>
+      <span class="pill-grey">${channel.status || "Chưa kiểm tra session"}</span>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(260px,2fr) minmax(180px,1fr);gap:12px;margin-top:16px">
+      <label class="fld">URL Facebook Group<input id="facebook-group-url" value="${esc(sources[0] || "")}" placeholder="https://www.facebook.com/groups/..." /></label>
+      <label class="fld">Từ khóa<textarea id="facebook-keywords" rows="2" placeholder="cần mua, báo giá, CRM">${esc(keywords.join(", "))}</textarea></label>
+    </div>
+    <div class="meta" style="margin-top:10px">Comment thiếu ID thật hoặc URL nguồn sẽ bị bỏ qua. Không dùng dữ liệu mẫu.</div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+      <button class="save ghost" onclick="saveFacebookGroupConfig(false)">Lưu cấu hình</button>
+      <button class="save" onclick="saveFacebookGroupConfig(true)">${icon("scan-line")} Lưu & Quét Group</button>
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3>Comments đã xác minh</h3>
+    ${rows ? `<div class="scrolly"><table><thead><tr><th>Người viết</th><th>Nội dung</th><th>Thời gian</th><th>Nguồn</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">Chưa có comment xác minh.</div>`}
+  </div>`;
 }
 
 function filterSocialChannel(ch) {
@@ -576,27 +886,34 @@ function renderSocialScannerHTML() {
   
     
     // Segments tags
-    const segs = ch.segments || [];
+    // The card shows the keywords configured for this channel (Cấu hình), up
+    // to three, then "+N" with the rest in its tooltip.
+    let keywords = [];
+    try { keywords = JSON.parse(ch.target_keywords || "[]").map(k => String(k).trim()).filter(Boolean); } catch (e) { keywords = []; }
     const maxVisible = 3;
-    const visibleSegs = segs.slice(0, maxVisible);
-    const overflowCount = segs.length - maxVisible;
-    
-    const tagsHtml = visibleSegs.map(s => `<span class="social-tag-chip">📁 ${esc(s.name)}</span>`).join("") +
-      (overflowCount > 0 ? `<span class="social-tag-more">+${overflowCount}</span>` : "");
+    const rest = keywords.slice(maxVisible);
+    const tagsHtml = keywords.length
+      ? keywords.slice(0, maxVisible).map(k => `<span class="social-tag-chip" title="Từ khoá">${icon("search")} ${esc(k)}</span>`).join("") +
+        (rest.length ? `<span class="social-tag-more" title="${esc(rest.join(", "))}">+${rest.length}</span>` : "")
+      : `<span class="social-tag-empty" onclick="openChannelConfigModal('${ch.id}')">Chưa đặt từ khoá · Cấu hình</span>`;
 
     // Activity distribution bars (24 hours)
     const act = ch.hourly_activity || [];
     const maxAct = Math.max(...act, 1);
-    const barsHtml = act.map(v => {
+    const barsHtml = act.map((v, i) => {
       const hPct = Math.round((v / maxAct) * 100);
-      return `<div class="social-bar-col" style="height:${Math.max(10, hPct)}%" title="${v} leads"></div>`;
+      return `<div class="social-bar-col" style="height:${Math.max(10, hPct)}%;--i:${i}" title="${v} leads"></div>`;
     }).join("");
 
+    const channelDescription = ch.id === "threads"
+      ? "Chỉ lưu bài Threads có URL, ID và nội dung quan sát được; không dùng dữ liệu mẫu."
+      : ch.description;
+
     return `
-      <div class="social-card">
+      <div class="social-card ${scanIsActive(socialJobs[ch.id]) ? "scanning" : ""}" data-scan-card="${ch.id}">
         <div class="social-card-head">
           <div class="social-brand-info">
-            <div class="social-icon-box">${ch.icon || '📱'}</div>
+            <div class="social-icon-box">${socialChannelIcon(ch.id)}</div>
             <div class="social-title-area">
               <h3>${esc(ch.name)}</h3>
             </div>
@@ -604,13 +921,13 @@ function renderSocialScannerHTML() {
           
         </div>
         
-        <div class="social-desc">${esc(ch.description)}</div>
+        <div class="social-desc">${esc(channelDescription)}</div>
 
         <div class="social-metrics-row">
           <div>
             <div class="social-metric-big">
               ${formatNum(ch.total_leads)}
-              <span class="social-growth-badge">📈 +${ch.growth_7d_percent}%</span>
+              <span class="social-growth-badge">${icon("trending-up")} +${ch.growth_7d_percent}%</span>
             </div>
             <div class="social-sub-metric">tổng lead · +${formatNum(ch.leads_added_7d)} trong 7 ngày qua</div>
           </div>
@@ -624,13 +941,12 @@ function renderSocialScannerHTML() {
         <div class="social-tags-wrap">${tagsHtml}</div>
 
         <div class="social-card-actions">
-          <button class="btn-scan-primary" onclick="triggerSocialScan('${ch.id}', this)">⚡ Quét ngay</button>
+          <button class="btn-scan-primary" data-scan-btn="${ch.id}" onclick="triggerSocialScan('${ch.id}')"
+            ${scanIsActive(socialJobs[ch.id]) ? "disabled" : ""}>${icon("scan-line")} ${scanIsActive(socialJobs[ch.id]) ? "Đang quét..." : "Quét ngay"}</button>
           <button class="btn-scan-secondary" onclick="openChannelConfigModal('${ch.id}')">⚙️ Cấu hình</button>
         </div>
 
-        <div class="social-card-footer">
-          <span>Cập nhật: ${esc(ch.last_scanned_at || '')}</span>
-        </div>
+        <div id="scan-status-${ch.id}">${scanStatusHTML(ch.id)}</div>
 
       </div>
     `;
@@ -642,70 +958,11 @@ function renderSocialScannerHTML() {
     filteredLeads = filteredLeads.filter(l => (l.intent_level || "").toUpperCase() === socialIntentFilter.toUpperCase());
   }
 
-  const leadRows = filteredLeads.map(l => {
-    const badgeClass = l.intent_level === "HIGH" ? "intent-high" : l.intent_level === "MEDIUM" ? "intent-medium" : "intent-low";
-    const chIcon = l.channel_id === "facebook" ? "👥 FB" : l.channel_id === "threads" ? "# Threads" : "🎵 TikTok";
-    return `
-      <tr>
-        <td><b>${chIcon}</b></td>
-        <td><b>${esc(l.author_name)}</b></td>
-        <td>
-          ${l.phone_number ? `<span style="color:var(--good);font-weight:600">📞 ${esc(l.phone_number)}</span><br>` : ""}
-          ${l.email ? `<span style="color:var(--accent)">✉️ ${esc(l.email)}</span>` : '<span class="meta">Chưa có SĐT/Email</span>'}
-        </td>
-        <td style="max-width:320px;white-space:normal;font-size:12.5px">${esc(l.content_snippet)}</td>
-        <td><span class="intent-badge ${badgeClass}">${l.intent_level || 'MEDIUM'} (${l.intent_score}pt)</span></td>
-        <td class="meta">${esc((l.posted_at || '').slice(0, 16))}</td>
-        <td>
-          <a class="subtab" style="padding:2px 8px;font-size:11px" href="${esc(l.author_profile_url || '#')}" target="_blank">Xem Profile ↗</a>
-        </td>
-      </tr>
-    `;
-  }).join("");
-
-  const leadsTable = filteredLeads.length ? `
-    <div class="scrolly" style="margin-top:12px">
-      <table>
-        <thead>
-          <tr>
-            <th>Kênh</th>
-            <th>Tên tác giả</th>
-            <th>Liên hệ (SĐT / Email)</th>
-            <th>Nội dung câu hỏi / bình luận</th>
-            <th>Ý định mua (Intent)</th>
-            <th>Thời gian</th>
-            <th>Thao tác</th>
-          </tr>
-        </thead>
-        <tbody>${leadRows}</tbody>
-      </table>
-    </div>
-  ` : `<div class="card empty">Chưa có lead nào khớp với bộ lọc. Hãy bấm "⚡ Quét ngay" trên card kênh!</div>`;
+  
 
   return `
+    <div id="scan-banner">${scanBannerHTML()}</div>
     <div class="social-card-grid">${cardsHtml}</div>
-
-    <div style="margin-top:32px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <h2 style="margin:0">Tệp Lead Thu Thập Được (Scanned Lead Pipeline)</h2>
-        <div style="display:flex;gap:8px">
-          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='all'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('all')">Tất cả kênh</button>
-          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='facebook'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('facebook')">Facebook</button>
-          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='threads'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('threads')">Threads</button>
-          <button class="pill-grey" style="cursor:pointer;${socialChannelFilter==='tiktok'?'background:var(--accent-soft);color:var(--accent)':''}" onclick="filterSocialChannel('tiktok')">TikTok</button>
-        </div>
-      </div>
-
-      <div style="display:flex;gap:8px;margin-bottom:12px;align-items:center">
-        <span class="meta">Lọc theo Intent:</span>
-        <button class="pill-grey" style="cursor:pointer;${socialIntentFilter==='all'?'font-weight:700':''}" onclick="filterSocialIntent('all')">Tất cả</button>
-        <button class="pill-green" style="cursor:pointer;${socialIntentFilter==='HIGH'?'border:2px solid var(--good)':''}" onclick="filterSocialIntent('HIGH')">High Intent 🔥</button>
-        <button class="intent-medium" style="cursor:pointer;${socialIntentFilter==='MEDIUM'?'border:2px solid var(--accent)':''}" onclick="filterSocialIntent('MEDIUM')">Medium Intent</button>
-        <button class="intent-low" style="cursor:pointer;${socialIntentFilter==='LOW'?'border:2px solid var(--ink3)':''}" onclick="filterSocialIntent('LOW')">Low Intent</button>
-      </div>
-
-      ${leadsTable}
-    </div>
   `;
 }
 
@@ -715,6 +972,80 @@ let crmSearchQuery = "";
 let crmStatusFilter = "all";
 let crmChannelFilter = "all";
 let crmActivePopover = null;
+let crmDynamicSegments = [];
+let crmActiveDynamicSegment = "";
+let crmActionMenuOpenId = null;
+
+function loadCrmDynamicSegments() {
+  if (crmDynamicSegments.length) return;
+  try { crmDynamicSegments = JSON.parse(localStorage.getItem("tini-crm-dynamic-segments") || "[]"); } catch (error) { crmDynamicSegments = []; }
+}
+
+function saveCrmDynamicSegments() {
+  localStorage.setItem("tini-crm-dynamic-segments", JSON.stringify(crmDynamicSegments));
+}
+
+function createCrmDynamicSegment() {
+  loadCrmDynamicSegments();
+  const root = document.getElementById("crm-dynamic-segment-modal");
+  if (root) root.remove();
+  const channels = [...new Set(crmLeadsList.map(lead => lead.channel_id).filter(Boolean))];
+  const channelOptions = channels.map(channel => `<option value="${esc(channel)}">${esc(channel)}</option>`).join("");
+  const modal = document.createElement("div");
+  modal.id = "crm-dynamic-segment-modal";
+  modal.innerHTML = `<div class="crm-modal-back" onclick="if(event.target===this)this.parentElement.remove()"><section class="crm-modal dynamic-segment-modal" onclick="event.stopPropagation()"><div class="crm-modal-header"><div><h3>Tạo nhóm Lead động</h3><div class="meta">Các điều kiện được kết hợp bằng AND.</div></div><button class="crm-modal-close" onclick="this.closest('#crm-dynamic-segment-modal').remove()">×</button></div><label class="fld">Tên nhóm<input id="dynamic-segment-name" placeholder="YouTube intent cao"></label><div id="dynamic-segment-conditions" class="dynamic-segment-conditions"></div><button class="save ghost" type="button" onclick="addCrmSegmentCondition()">+ Thêm điều kiện</button><div class="connmodal-actions"><button class="save ghost" onclick="this.closest('#crm-dynamic-segment-modal').remove()">Hủy</button><button class="save" onclick="saveCrmDynamicSegment()">Tạo nhóm</button></div></section></div>`;
+  document.body.appendChild(modal);
+  window._dynamicSegmentChannels = channelOptions || '<option value="">Chưa có nguồn</option>';
+  addCrmSegmentCondition("source", channels[0] || "");
+  addCrmSegmentCondition("intent", "80");
+  addCrmSegmentCondition("video", "");
+}
+
+function addCrmSegmentCondition(kind = "source", value = "") {
+  const container = document.getElementById("dynamic-segment-conditions");
+  if (!container) return;
+  const id = `dynamic-condition-${Date.now()}-${Math.random().toString(16).slice(2, 5)}`;
+  const field = kind === "source" ? `<select data-condition-field><option value="source">Nguồn</option><option value="intent">Chỉ số Intent >=</option><option value="video">Đã xem Video</option></select><select data-condition-value>${window._dynamicSegmentChannels || ""}</select>`
+    : kind === "intent" ? `<select data-condition-field><option value="source">Nguồn</option><option value="intent" selected>Chỉ số Intent >=</option><option value="video">Đã xem Video</option></select><input data-condition-value type="number" min="0" max="100" value="${esc(value || "80")}" placeholder="80">`
+    : `<select data-condition-field><option value="source">Nguồn</option><option value="intent">Chỉ số Intent >=</option><option value="video" selected>Đã xem Video</option></select><input data-condition-value value="${esc(value)}" placeholder="Video A hoặc video ID">`;
+  const row = document.createElement("div");
+  row.className = "dynamic-segment-condition";
+  row.id = id;
+  row.innerHTML = `${field}<button type="button" class="dynamic-condition-remove" onclick="document.getElementById('${id}').remove()" aria-label="Remove condition">×</button>`;
+  container.appendChild(row);
+  const selector = row.querySelector("[data-condition-field]");
+  selector.addEventListener("change", () => { const next = selector.value; row.remove(); addCrmSegmentCondition(next); });
+  const valueInput = row.querySelector("[data-condition-value]");
+  if (valueInput && kind === "source") valueInput.value = value;
+}
+
+function saveCrmDynamicSegment() {
+  const name = (document.getElementById("dynamic-segment-name")?.value || "").trim();
+  const conditions = [...document.querySelectorAll("#dynamic-segment-conditions .dynamic-segment-condition")].map(row => ({field: row.querySelector("[data-condition-field]")?.value, value: row.querySelector("[data-condition-value]")?.value || ""})).filter(condition => condition.field && condition.value !== "");
+  if (!name || !conditions.length) { alert("Nhập tên nhóm và ít nhất một điều kiện."); return; }
+  loadCrmDynamicSegments();
+  const segment = {id: `dynamic-${Date.now()}`, name, conditions};
+  crmDynamicSegments.push(segment); crmActiveDynamicSegment = segment.id; saveCrmDynamicSegments();
+  document.getElementById("crm-dynamic-segment-modal")?.remove();
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
+function selectCrmDynamicSegment(id) {
+  crmActiveDynamicSegment = id;
+  crmActivePopover = null;
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
+function matchesCrmDynamicSegment(lead, segment) {
+  return segment.conditions.every(condition => {
+    if (condition.field === "source") return String(lead.channel_id || lead.source || "").toLowerCase() === condition.value.toLowerCase();
+    if (condition.field === "intent") return Number(lead.intent_score || 0) >= Number(condition.value);
+    const needle = condition.value.toLowerCase();
+    return [lead.video_title, lead.video_id, lead.watched_video, lead.content_snippet].some(value => String(value || "").toLowerCase().includes(needle));
+  });
+}
 
 function toggleCrmPopover(name, event) {
   if (event) event.stopPropagation();
@@ -740,6 +1071,20 @@ function selectCrmFilter(name, val) {
   if (container) container.innerHTML = renderCrmLeadsHTML();
 }
 
+function toggleLeadActionMenu(leadId, event) {
+  if (event) event.stopPropagation();
+  crmActionMenuOpenId = crmActionMenuOpenId === leadId ? null : leadId;
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
+function closeLeadActionMenu() {
+  if (!crmActionMenuOpenId) return;
+  crmActionMenuOpenId = null;
+  const container = document.getElementById("crm-leads-container");
+  if (container) container.innerHTML = renderCrmLeadsHTML();
+}
+
 if (typeof window !== "undefined" && !window._crmPopoverListenerAttached) {
   window._crmPopoverListenerAttached = true;
   document.addEventListener("click", (e) => {
@@ -747,6 +1092,9 @@ if (typeof window !== "undefined" && !window._crmPopoverListenerAttached) {
       crmActivePopover = null;
       const container = document.getElementById("crm-leads-container");
       if (container) container.innerHTML = renderCrmLeadsHTML();
+    }
+    if (crmActionMenuOpenId && !e.target.closest(".crm-action-menu-wrap")) {
+      closeLeadActionMenu();
     }
   });
 }
@@ -763,6 +1111,11 @@ async function loadCrmLeadsData() {
 
     const container = document.getElementById("crm-leads-container");
     if (container) container.innerHTML = renderCrmLeadsHTML();
+    
+    // Do not wipe crm-overview-container here, as it contains the live Vault Graph;
+    // repaint only the lead-trend card, which is drawn before the leads arrive.
+    const trend = document.getElementById("crm-lead-trend");
+    if (trend) trend.innerHTML = crmLeadTrendHTML();
   } catch(e) {
     console.error("Failed to load CRM leads data:", e);
   }
@@ -779,38 +1132,56 @@ async function changeLeadStatus(leadId, newStatus) {
     if (lead) lead.status = newStatus;
     loadCrmLeadsData();
   } catch(e) {
-    alert("❌ Lỗi khi cập nhật trạng thái: " + e);
+    alert("Lỗi khi cập nhật trạng thái: " + e);
   }
 }
 
-function exportCrmLeadsToCSV() {
-  const headers = ["STT", "Tên khách hàng", "Kênh", "Lý do AI", "SĐT", "Email", "Trạng thái", "Tệp khách hàng"];
-  const rows = crmLeadsList.map((l, i) => [
-    i + 1,
-    `"${l.author_name || ''}"`,
-    `"${l.channel_id || ''}"`,
-    `"${(l.ai_reason || l.content_snippet || '').replace(/"/g, '""')}"`,
-    `"${l.phone_number || ''}"`,
-    `"${l.email || ''}"`,
-    `"${l.status || 'NEW'}"`,
-    `"${l.segment_name || ''}"`
-  ]);
+function filteredCrmLeads() {
+  loadCrmDynamicSegments();
+  let filtered = crmLeadsList;
+  if (crmSearchQuery) {
+    const q = crmSearchQuery.toLowerCase();
+    filtered = filtered.filter(l =>
+      (l.author_name || "").toLowerCase().includes(q) ||
+      (l.phone_number || "").toLowerCase().includes(q) ||
+      (l.email || "").toLowerCase().includes(q) ||
+      (l.ai_reason || l.content_snippet || "").toLowerCase().includes(q)
+    );
+  }
+  if (crmStatusFilter !== "all") filtered = filtered.filter(l => l.status === crmStatusFilter);
+  if (crmChannelFilter !== "all") filtered = filtered.filter(l => l.channel_id === crmChannelFilter);
+  const dynamic = crmDynamicSegments.find(segment => segment.id === crmActiveDynamicSegment);
+  if (dynamic) filtered = filtered.filter(lead => matchesCrmDynamicSegment(lead, dynamic));
+  return filtered;
+}
 
-  const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
-  const encodedUri = encodeURI(csvContent);
-  const link = document.createElement("a");
-  link.setAttribute("href", encodedUri);
-  link.setAttribute("download", `CRM_Leads_Export_${new Date().toISOString().slice(0, 10)}.csv`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+async function exportCrmLeadsToDrive() {
+  const popup = window.open("about:blank", "_blank");
+  try {
+    const response = await fetch("/api/crm/leads/export/drive", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leads: filteredCrmLeads() }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.drive_url) {
+      popup?.close();
+      alert(data.error || "Không thể lưu file lên Google Drive");
+      return;
+    }
+    if (popup) popup.location = data.drive_url;
+    else window.open(data.drive_url, "_blank", "noopener,noreferrer");
+  } catch (error) {
+    popup?.close();
+    alert("Không thể kết nối Google Drive. Bạn vẫn có thể dùng Xuất Excel để tải file local.");
+  }
 }
 
 function openChannelConfigModal(channelId) {
   const channel = (socialChannelsData || []).find(c => c.id === channelId) || {
     id: channelId,
     name: channelId.toUpperCase(),
-    icon: '📱',
+    icon: '',
     target_keywords: '["cần mua", "báo giá", "tư vấn", "CRM", "lead scanner", "chatbot"]',
     target_sources: '["https://www.facebook.com/groups/congdongstartup"]'
   };
@@ -831,6 +1202,11 @@ function openChannelConfigModal(channelId) {
   } catch(e) {
     srcsStr = "https://www.facebook.com/groups/congdongstartup";
   }
+  const isLinkedIn = channelId === "linkedin";
+  const isTikTok = channelId === "tiktok";
+  const isThreads = channelId === "threads";
+  const isKeywordSearch = isLinkedIn || isTikTok;
+  if (isLinkedIn && !srcsStr.startsWith("https://www.linkedin.com/")) srcsStr = "";
 
   let modalEl = document.getElementById("social-channel-config-modal");
   if (!modalEl) {
@@ -844,41 +1220,41 @@ function openChannelConfigModal(channelId) {
       <div class="crm-modal" style="width:min(580px, 94vw)">
         <div class="crm-modal-header">
           <div class="crm-modal-title">
-            <div style="font-size:24px">${channel.icon || '📱'}</div>
+            <div style="font-size:24px">${socialChannelIcon(channel.id)}</div>
             <div>
               <h3>Cấu hình tiêu chí tìm kiếm: ${esc(channel.name)}</h3>
               <div style="font-size:12px;color:var(--ink3)">Thiết lập từ khoá & nguồn quét bài đăng/bình luận</div>
             </div>
           </div>
-          <button class="crm-modal-close" onclick="closeChannelConfigModal()">✕</button>
+          <button class="crm-modal-close" onclick="closeChannelConfigModal()">${icon("x")}</button>
         </div>
 
         <div style="display:flex;flex-direction:column;gap:14px">
           <div>
             <label style="font-size:12.5px;font-weight:600;color:var(--ink);display:block;margin-bottom:6px">
-              🔍 Từ khoá lọc bài viết & comment (Keywords):
+              ${icon("search")} Từ khoá lọc bài viết & comment (Keywords):
             </label>
             <textarea id="cfg-keywords" class="fld" style="width:100%;height:80px;border-radius:10px;padding:10px;font-size:13px;line-height:1.4" placeholder="Nhập các từ khoá cách nhau bởi dấu phẩy, ví dụ: cần mua, báo giá, phần mềm CRM, chatbot...">${esc(kwsStr)}</textarea>
-            <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">💡 Hệ thống sẽ lọc bài viết/comment chứa ít nhất một trong các từ khoá này.</div>
+            <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">${icon("lightbulb")} Hệ thống sẽ lọc bài viết/comment chứa ít nhất một trong các từ khoá này.</div>
           </div>
 
-          <div>
+          ${isKeywordSearch ? "" : `<div>
             <label style="font-size:12.5px;font-weight:600;color:var(--ink);display:block;margin-bottom:6px">
-              🎯 Nguồn quét mục tiêu (Group URLs, Pages, Hashtags):
+              ${icon("target")} ${isTikTok ? "URL video TikTok công khai:" : isThreads ? "URL bài đăng Threads công khai (tuỳ chọn):" : "Nguồn quét mục tiêu (Group URLs, Pages, Hashtags):"}
             </label>
-            <textarea id="cfg-sources" class="fld" style="width:100%;height:90px;border-radius:10px;padding:10px;font-size:13px;font-family:var(--mono);line-height:1.4" placeholder="Nhập các đường link nhóm hoặc trang Facebook (mỗi link một dòng)...">${esc(srcsStr)}</textarea>
-            <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">🌐 Crawlee & Playwright sẽ truy cập các nhóm/trang này để thu thập bài viết mới.</div>
-          </div>
+            <textarea id="cfg-sources" class="fld" style="width:100%;height:90px;border-radius:10px;padding:10px;font-size:13px;font-family:var(--mono);line-height:1.4" placeholder="${isTikTok ? "https://www.tiktok.com/@user/video/... (mỗi URL một dòng)" : isThreads ? "https://www.threads.net/@user/post/... (mỗi URL một dòng)" : "Nhập các đường link nhóm hoặc trang Facebook (mỗi link một dòng)..."}">${esc(srcsStr)}</textarea>
+            <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">${icon("globe")} ${isTikTok ? "Chỉ lưu video có metadata công khai và canonical URL khớp video thật; không tạo kết quả từ keyword nếu không có nguồn." : isThreads ? "Để trống để tìm theo keyword bằng Threads browser profile đã đăng nhập; URL bài đăng vẫn được hỗ trợ để quét trực tiếp." : "Crawlee & Playwright sẽ truy cập các nhóm/trang này để thu thập bài viết mới."}</div>
+          </div>`}
 
           <div style="background:var(--accent-soft);color:var(--accent);padding:12px;border-radius:10px;font-size:12.5px;line-height:1.45">
-            ⚡ Khi bấm <b>"Lưu & Quét ngay"</b>, worker sẽ chạy Playwright quét các nguồn trên theo danh sách từ khoá bạn đã thiết lập và tự động phân loại <b>Software Leads</b> vào database.
+            ${icon("zap")} Khi bấm <b>"Lưu & Quét ngay"</b>, ${isLinkedIn ? "connector LinkedIn sẽ tìm hồ sơ theo từ khoá và chỉ lưu kết quả có URL LinkedIn thật." : isTikTok ? "Playwright sẽ quét kết quả TikTok công khai theo từ khoá. Nếu TikTok yêu cầu đăng nhập hoặc CAPTCHA, hệ thống sẽ dừng để bạn xử lý thủ công." : isThreads ? "Threads sẽ tìm theo keyword bằng browser profile đã đăng nhập nếu không có URL; nếu gặp login wall hoặc CAPTCHA, scan sẽ báo lỗi thay vì tạo lead mẫu." : "worker sẽ chạy Playwright quét các nguồn trên theo danh sách từ khoá bạn đã thiết lập và tự động phân loại <b>Software Leads</b> vào database."}
           </div>
         </div>
 
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:10px;padding-top:12px;border-top:1px solid var(--line)">
           <button class="save" style="background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 16px" onclick="closeChannelConfigModal()">Hủy</button>
-          <button class="save" style="background:var(--panel);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 16px" onclick="saveChannelConfig('${channel.id}', false)">💾 Lưu cấu hình</button>
-          <button class="btn-scan-primary" style="border-radius:8px;padding:8px 18px" onclick="saveChannelConfig('${channel.id}', true)">⚡ Lưu & Quét ngay</button>
+          <button class="save" style="background:var(--panel);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 16px" onclick="saveChannelConfig('${channel.id}', false)">${icon("save")} Lưu cấu hình</button>
+          <button class="btn-scan-primary" style="border-radius:8px;padding:8px 18px" onclick="saveChannelConfig('${channel.id}', true)">${icon("zap")} Lưu & Quét ngay</button>
         </div>
       </div>
     </div>
@@ -893,11 +1269,10 @@ function closeChannelConfigModal() {
 async function saveChannelConfig(channelId, triggerScanAfter) {
   const kwEl = document.getElementById("cfg-keywords");
   const srcEl = document.getElementById("cfg-sources");
-  if (!kwEl || !srcEl) return;
+  if (!kwEl) return;
 
   const rawKws = kwEl.value.split(",").map(s => s.trim()).filter(Boolean);
-  const rawSrcs = srcEl.value.split("\n").map(s => s.trim()).filter(Boolean);
-
+  const rawSrcs = srcEl ? srcEl.value.split("\n").map(s => s.trim()).filter(Boolean) : [];
   try {
     const res = await fetch("/api/social-leads/config", {
       method: "POST",
@@ -916,16 +1291,19 @@ async function saveChannelConfig(channelId, triggerScanAfter) {
         ch.target_sources = JSON.stringify(rawSrcs);
       }
       closeChannelConfigModal();
+      // show the new keyword chips on the card right away
+      const scanPage = document.getElementById("social-scanner-view-container");
+      if (scanPage) scanPage.innerHTML = renderSocialScannerHTML();
       if (triggerScanAfter) {
         triggerSocialScan(channelId, null);
       } else {
-        alert("✅ Đã lưu cấu hình tìm kiếm cho kênh " + channelId);
+        alert("Đã lưu cấu hình tìm kiếm cho kênh " + channelId);
       }
     } else {
-      alert("❌ Lỗi khi lưu cấu hình: " + (data.error || "Unknown"));
+      alert("Lỗi khi lưu cấu hình: " + (data.error || "Unknown"));
     }
   } catch(e) {
-    alert("❌ Lỗi kết nối server: " + e);
+    alert("Lỗi kết nối server: " + e);
   }
 }
 
@@ -959,11 +1337,11 @@ function openLeadDetailModal(leadId) {
     document.body.appendChild(modalEl);
   }
 
-  let chIcon = "👥 Facebook";
-  if (lead.channel_id === "linkedin") { chIcon = "💼 LinkedIn"; }
-  else if (lead.channel_id === "threads") { chIcon = "# Threads"; }
-  else if (lead.channel_id === "google_maps") { chIcon = "📍 Google Maps"; }
-  else if (lead.channel_id === "tiktok") { chIcon = "🎵 TikTok"; }
+  let chIcon = `${socialChannelIcon("facebook")} Facebook`;
+  if (lead.channel_id === "linkedin") { chIcon = `${socialChannelIcon("linkedin")} LinkedIn`; }
+  else if (lead.channel_id === "threads") { chIcon = `${socialChannelIcon("threads")} Threads`; }
+  else if (lead.channel_id === "google_maps") { chIcon = `${socialChannelIcon("google_maps")} Google Maps`; }
+  else if (lead.channel_id === "tiktok") { chIcon = `${socialChannelIcon("tiktok")} TikTok`; }
 
   const postUrl = getLeadPostUrl(lead);
   const intentLevel = lead.intent_level || "HIGH";
@@ -981,46 +1359,46 @@ function openLeadDetailModal(leadId) {
               <h3>${esc(lead.author_name)}</h3>
               <div style="display:flex;gap:6px;align-items:center;margin-top:2px">
                 <span class="channel-pill ${lead.channel_id}">${chIcon}</span>
-                <span class="intent-badge intent-${intentLevel.toLowerCase()}">🔥 ${intentLevel} (${intentScore}/100)</span>
+                <span class="intent-badge intent-${intentLevel.toLowerCase()}">${icon("flame")} ${intentLevel} (${intentScore}/100)</span>
               </div>
             </div>
           </div>
-          <button class="crm-modal-close" onclick="closeLeadDetailModal()">✕</button>
+            <button class="crm-modal-close" onclick="closeLeadDetailModal()">${icon("x")}</button>
         </div>
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;background:var(--bg);padding:12px;border-radius:10px;border:1px solid var(--line)">
           <div>
             <div style="font-size:11px;color:var(--ink3);margin-bottom:2px">SỐ ĐIỆN THOẠI</div>
             <div style="font-size:13.5px;font-weight:600;color:var(--ink)">
-              ${lead.phone_number ? `📞 ${esc(lead.phone_number)}` : '<span style="color:var(--ink3);font-weight:400">Chưa có SĐT</span>'}
+              ${lead.phone_number ? `${icon("phone")} ${esc(lead.phone_number)}` : '<span style="color:var(--ink3);font-weight:400">Chưa có SĐT</span>'}
             </div>
           </div>
           <div>
             <div style="font-size:11px;color:var(--ink3);margin-bottom:2px">EMAIL LIÊN HỆ</div>
             <div style="font-size:13.5px;font-weight:600;color:var(--accent)">
-              ${lead.email ? `✉️ ${esc(lead.email)}` : '<span style="color:var(--ink3);font-weight:400">Chưa có Email</span>'}
+              ${lead.email ? `${icon("mail")} ${esc(lead.email)}` : '<span style="color:var(--ink3);font-weight:400">Chưa có Email</span>'}
             </div>
           </div>
         </div>
 
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <a href="${postUrl}" target="_blank" rel="noopener" class="post-link-btn" style="flex:1;justify-content:center;padding:8px 14px;font-size:13px">
-            🔗 Mở bài đăng gốc trên ${lead.channel_id.toUpperCase()} ↗
+            ${icon("external-link")} Mở bài đăng gốc trên ${lead.channel_id.toUpperCase()}
           </a>
           <button class="save" style="background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:8px 14px;font-size:12.5px" onclick="navigator.clipboard.writeText('${esc(postUrl)}');alert('Đã copy link bài đăng!')">
-            📋 Copy Link
+            ${icon("copy")} Copy Link
           </button>
         </div>
 
         <div>
-          <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">🤖 Phân tích AI Intent & Nhu cầu Lead:</div>
+          <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">${icon("bot")} Phân tích AI Intent & Nhu cầu Lead:</div>
           <div style="background:var(--accent-soft);color:var(--accent);padding:10px 12px;border-radius:8px;font-size:13px;font-weight:500;line-height:1.4">
             ${esc(lead.ai_reason || '✨ ' + lead.content_snippet)}
           </div>
         </div>
 
         <div>
-          <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">💬 Nội dung bài viết / bình luận thu được:</div>
+          <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px">${icon("message-square")} Nội dung bài viết / bình luận thu được:</div>
           <div style="background:var(--bg);border:1px solid var(--line);padding:12px;border-radius:10px;font-size:13px;color:var(--ink2);white-space:pre-wrap;max-height:160px;overflow-y:auto;line-height:1.5">
             ${esc(lead.content_snippet)}
           </div>
@@ -1040,6 +1418,63 @@ function closeLeadDetailModal() {
   if (modalEl) modalEl.remove();
 }
 
+function openDeleteLeadModal(leadId) {
+  const lead = crmLeadsList.find(l => l.id === leadId);
+  if (!lead) return;
+
+  let modalEl = document.getElementById("crm-lead-delete-modal");
+  if (!modalEl) {
+    modalEl = document.createElement("div");
+    modalEl.id = "crm-lead-delete-modal";
+    document.body.appendChild(modalEl);
+  }
+
+  modalEl.innerHTML = `
+    <div class="crm-modal-back" role="presentation" onclick="if(event.target===this) closeDeleteLeadModal()">
+      <section class="crm-modal" role="alertdialog" aria-modal="true" aria-labelledby="crm-delete-lead-title" onclick="event.stopPropagation()" style="width:min(460px, 94vw)">
+        <div class="crm-modal-header">
+          <div class="crm-modal-title">
+            <div style="color:var(--bad);display:grid;place-items:center">${icon("alert-triangle")}</div>
+            <div>
+              <h3 id="crm-delete-lead-title">Xoá lead vĩnh viễn?</h3>
+              <div style="font-size:12px;color:var(--ink3)">Hành động này không thể hoàn tác.</div>
+            </div>
+          </div>
+          <button class="crm-modal-close" type="button" onclick="closeDeleteLeadModal()" title="Đóng">${icon("x")}</button>
+        </div>
+        <p style="margin:0;color:var(--ink2);font-size:13px;line-height:1.5">Lead <b style="color:var(--ink)">${esc(lead.author_name || `#${leadId}`)}</b> sẽ bị xoá khỏi dữ liệu CRM.</p>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button class="filter-pill" type="button" onclick="closeDeleteLeadModal()">Huỷ</button>
+          <button class="save" type="button" style="background:var(--bad)" onclick="deleteCrmLead(${leadId}, this)">OK, xoá vĩnh viễn</button>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function closeDeleteLeadModal() {
+  const modalEl = document.getElementById("crm-lead-delete-modal");
+  if (modalEl) modalEl.remove();
+}
+
+async function deleteCrmLead(leadId, button) {
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch("/api/crm/leads/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lead_id: leadId })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.ok) throw new Error(data.error || "Không thể xoá lead");
+    closeDeleteLeadModal();
+    await loadCrmLeadsData();
+  } catch (error) {
+    if (button) button.disabled = false;
+    alert(error.message || "Không thể xoá lead");
+  }
+}
+
 function renderCrmLeadsHTML() {
   const formatNum = (n) => String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
@@ -1047,51 +1482,42 @@ function renderCrmLeadsHTML() {
     <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(140px, 1fr));gap:16px;margin-bottom:24px">
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.total)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">📇 Tổng Lead</div>
+           <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("contact")} Tổng Lead</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.new)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">🆕 Vừa quét</div>
+         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("sparkles")} Vừa quét</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.contacted)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">📞 Đã liên hệ</div>
+           <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("phone")} Đã liên hệ</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size: 19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.responded)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">↩️ Phản hồi</div>
+         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("reply")} Phản hồi</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
         <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.won)}</div>
-         <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">🥇 Thành công</div>
+           <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("trophy")} Thành công</div>
       </div>
     </div>
   `;
 
   // Filter Lead List
-  let filtered = crmLeadsList;
-  if (crmSearchQuery) {
-    const q = crmSearchQuery.toLowerCase();
-    filtered = filtered.filter(l =>
-      (l.author_name || "").toLowerCase().includes(q) ||
-      (l.phone_number || "").toLowerCase().includes(q) ||
-      (l.email || "").toLowerCase().includes(q) ||
-      (l.ai_reason || l.content_snippet || "").toLowerCase().includes(q)
-    );
-  }
-  if (crmStatusFilter !== "all") {
-    filtered = filtered.filter(l => l.status === crmStatusFilter);
-  }
-  if (crmChannelFilter !== "all") {
-    filtered = filtered.filter(l => l.channel_id === crmChannelFilter);
-  }
+  const filtered = filteredCrmLeads();
 
   const tableRows = filtered.map((l, idx) => {
-    let chIcon = "👥";
-    if (l.channel_id === "linkedin") { chIcon = "💼 LinkedIn"; }
-    else if (l.channel_id === "threads") { chIcon = "# Threads"; }
-    else if (l.channel_id === "google_maps") { chIcon = "📍 Google Maps"; }
-    else if (l.channel_id === "tiktok") { chIcon = "🎵 TikTok"; }
+    const chIcon = socialChannelIcon(l.channel_id);
+    const email = String(l.email || "").trim();
+    const phoneNumber = String(l.phone_number || "").trim();
+    const contactHtml = email || phoneNumber ? `
+      <div style="display:flex;align-items:center;gap:6px; flex-wrap:wrap">
+        ${email ? `<span style="color:var(--accent);font-weight:500">${icon("mail")} ${esc(email)}</span>` : ""}
+        <button title="Gửi tin nhắn" onclick="alert('Gửi tin nhắn Zalo/SMS cho ${esc(l.author_name)}')" style="background:none;border:none;cursor:pointer;opacity:.6">${icon("message-circle")}</button><br>
+        ${phoneNumber ? `<span style="color:var(--ink);font-weight:600">${icon("phone")} ${esc(phoneNumber)}</span>` : ""}
+        <button title="Copy contact" onclick="navigator.clipboard.writeText('${esc(phoneNumber || email)}')" style="background:none;border:none;cursor:pointer;opacity:.6">${icon("copy")}</button>
+      </div>
+    ` : `<span style="color:var(--ink3)">-</span>`;
 
     const statusOptions = [
       ["NEW", "Vừa quét"],
@@ -1109,37 +1535,37 @@ function renderCrmLeadsHTML() {
       </select>
     `;
 
+    const actionMenuOpen = crmActionMenuOpenId === l.id;
+
     return `
       <tr>
         <td style="color:var(--ink3);font-size:12px">${idx + 1}</td>
         <td>
           <b style="font-size:13.5px;color:var(--ink);display:block">${esc(l.author_name)}</b>
-          
+
         </td>
         <td>
-         
+
         <a href="${postUrl}" target="_blank" rel="noopener" class="post-link-btn" style="margin-top:3px;font-size:11px;"><span class=" ${l.channel_id}">${chIcon}</span></a>
         </td>
         <td style="max-width:320px;white-space:normal;font-size:12.5px;color:var(--ink2)">
           ${esc(l.ai_reason || '✨ ' + l.content_snippet)}
         </td>
-        <td>
-          <div style="display:flex;align-items:center;gap:6px; flex-wrap:wrap">
-            
-            ${l.email ? `<span style="color:var(--accent);font-weight:500"> ${esc(l.email)}</span>` : ""} 
-            <button title="Gửi tin nhắn" onclick="alert('Gửi tin nhắn Zalo/SMS cho ${esc(l.author_name)}')" style="background:none;border:none;cursor:pointer;opacity:.6">💬</button><br>
-            ${l.phone_number ? `<span style="color:var(--ink);font-weight:600"> ${esc(l.phone_number)}</span>` : ""}
-            <button title="Copy contact" onclick="navigator.clipboard.writeText('${esc(l.phone_number||l.email)}')" style="background:none;border:none;cursor:pointer;opacity:.6">📋</button>
-            
-          </div>
-        </td>
+        <td>${contactHtml}</td>
         <td>${statusSelect}</td>
-        <td><span class="segment-tag-pill">${esc(l.segment_name || 'Social Leads')}</span></td>
+        <td><span class="intent-badge intent-${String(l.intent_level || 'MEDIUM').toLowerCase()}" title="Intent score">${esc(l.intent_level || 'MEDIUM')} · ${esc(String(l.intent_score ?? 0))}/100</span></td>
         <td>
-          <div style="display:flex;gap:6px;align-items:center">
-            <button class="btn-detail-view" onclick="openLeadDetailModal(${l.id})" title="Xem chi tiết lead">👁️</button>
-            <button title="Sửa" onclick="alert('Chỉnh sửa lead #${l.id}')" style="background:none;border:none;cursor:pointer;color:var(--accent)">✏️</button>
-            <button title="Xoá" onclick="alert('Xoá lead #${l.id}')" style="background:none;border:none;cursor:pointer;color:var(--bad)">🗑️</button>
+          <div class="crm-action-col">
+            <div class="crm-action-menu-wrap ${actionMenuOpen ? 'open' : ''}">
+              <button class="crm-action-trigger" type="button" onclick="toggleLeadActionMenu(${l.id}, event)" aria-label="More actions" aria-expanded="${actionMenuOpen ? 'true' : 'false'}" title="Thao tác">
+                ${icon("more-horizontal")}
+              </button>
+              <div class="crm-action-menu" role="menu" aria-label="Lead actions">
+                <button class="crm-action-item" type="button" onclick="openLeadDetailModal(${l.id}); closeLeadActionMenu();" role="menuitem">${icon("eye")} Xem</button>
+                <button class="crm-action-item" type="button" onclick="alert('Chỉnh sửa lead #${l.id}'); closeLeadActionMenu();" role="menuitem">${icon("pencil")} Sửa</button>
+                <button class="crm-action-item danger" type="button" onclick="openDeleteLeadModal(${l.id}); closeLeadActionMenu();" role="menuitem">${icon("trash-2")} Xoá</button>
+              </div>
+            </div>
           </div>
         </td>
       </tr>
@@ -1157,11 +1583,11 @@ function renderCrmLeadsHTML() {
 
   const channelMap = {
     all: "Tất cả kênh",
-    facebook: "👥 Facebook",
-    linkedin: "💼 LinkedIn",
+    facebook: `${socialChannelIcon("facebook")} Facebook`,
+    linkedin: `${socialChannelIcon("linkedin")} LinkedIn`,
     threads: "# Threads",
-    google_maps: "📍 Google Maps",
-    tiktok: "🎵 TikTok"
+    google_maps: `${socialChannelIcon("google_maps")} Google Maps`,
+    tiktok: `${socialChannelIcon("tiktok")} TikTok`
   };
 
   const isStatusActive = crmStatusFilter !== "all";
@@ -1170,7 +1596,7 @@ function renderCrmLeadsHTML() {
       <div class="filter-pill ${isStatusActive ? 'active' : ''}" onclick="toggleCrmPopover('status', event)">
         <span class="pill-label">Trạng thái:</span>
         <span class="pill-val">${statusMap[crmStatusFilter] || crmStatusFilter}</span>
-        ${isStatusActive ? `<span class="pill-clear" title="Xoá bộ lọc" onclick="clearCrmFilter('status', event)">✕</span>` : `<span class="pill-arrow">▾</span>`}
+        ${isStatusActive ? `<span class="pill-clear" title="Xoá bộ lọc" onclick="clearCrmFilter('status', event)">${icon("x")}</span>` : `<span class="pill-arrow">▾</span>`}
       </div>
       ${crmActivePopover === 'status' ? `
         <div class="filter-popover" onclick="event.stopPropagation()">
@@ -1191,7 +1617,7 @@ function renderCrmLeadsHTML() {
       <div class="filter-pill ${isChannelActive ? 'active' : ''}" onclick="toggleCrmPopover('channel', event)">
         <span class="pill-label">Kênh:</span>
         <span class="pill-val">${channelMap[crmChannelFilter] || crmChannelFilter}</span>
-        ${isChannelActive ? `<span class="pill-clear" title="Xoá bộ lọc" onclick="clearCrmFilter('channel', event)">✕</span>` : `<span class="pill-arrow">▾</span>`}
+        ${isChannelActive ? `<span class="pill-clear" title="Xoá bộ lọc" onclick="clearCrmFilter('channel', event)">${icon("x")}</span>` : `<span class="pill-arrow">▾</span>`}
       </div>
       ${crmActivePopover === 'channel' ? `
         <div class="filter-popover" onclick="event.stopPropagation()">
@@ -1205,6 +1631,20 @@ function renderCrmLeadsHTML() {
       ` : ''}
     </div>
   `;
+  loadCrmDynamicSegments();
+  const activeDynamic = crmDynamicSegments.find(segment => segment.id === crmActiveDynamicSegment);
+  const dynamicSegmentHtml = `
+    <div class="filter-pill-wrapper dynamic-segment-wrapper">
+      <button class="filter-pill dynamic-segment-menu-button ${activeDynamic ? 'active' : ''}" type="button" title="Dynamic Segment" onclick="toggleCrmPopover('dynamic', event)">
+        <span class="dynamic-segment-dots">⋮</span>${activeDynamic ? `<span class="pill-val">${esc(activeDynamic.name)}</span>` : ""}
+      </button>
+      ${crmActivePopover === 'dynamic' ? `<div class="filter-popover dynamic-segment-popover" onclick="event.stopPropagation()">
+        <div class="dynamic-segment-popover-title">Nhóm Lead động</div>
+        <button class="filter-popover-item dynamic-segment-create" type="button" onclick="createCrmDynamicSegment()">＋ Tạo nhóm Lead động</button>
+        ${crmDynamicSegments.map(segment => `<button class="filter-popover-item ${segment.id === crmActiveDynamicSegment ? 'selected' : ''}" type="button" onclick="selectCrmDynamicSegment('${esc(segment.id)}')"><span>${segment.id === crmActiveDynamicSegment ? '✓' : '◦'}</span><span>${esc(segment.name)}</span></button>`).join("") || `<div class="meta dynamic-segment-empty">Chưa có nhóm động</div>`}
+      </div>` : ""}
+    </div>
+  `;
 
   return `
     ${tilesHtml}
@@ -1212,20 +1652,23 @@ function renderCrmLeadsHTML() {
     <div class="crm-filter-bar">
       <div class="crm-filter-left">
         <div class="crm-search-box">
-          <span class="crm-search-icon">🔍</span>
+          <span class="crm-search-icon">${icon("search")}</span>
           <input class="crm-search-input" placeholder="Tìm tên, SĐT/email, nội dung..." value="${esc(crmSearchQuery)}" oninput="crmSearchQuery=this.value;document.getElementById('crm-leads-container').innerHTML=renderCrmLeadsHTML()">
         </div>
 
         <div class="crm-pill-group">
           ${statusPillHtml}
           ${channelPillHtml}
+          ${dynamicSegmentHtml}
         </div>
       </div>
 
       <div>
-        <button class="filter-pill" style="font-weight:600;background:var(--panel)" onclick="exportCrmLeadsToCSV()">
-          📥 Xuất Excel (${filtered.length})
-        </button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="filter-pill" style="font-weight:600;background:var(--panel)" onclick="exportCrmLeadsToDrive()" title="Lưu file lên Google Drive">
+            ☁️ Lưu vào Drive
+          </button>
+        </div>
       </div>
     </div>
 
@@ -1239,7 +1682,7 @@ function renderCrmLeadsHTML() {
             <th>Comment / AI Intent</th>
             <th>Liên hệ</th>
             <th>Trạng thái</th>
-            <th>Tệp khách hàng</th>
+            <th>Ý định mua</th>
             <th style="width:120px">Thao tác</th>
           </tr>
         </thead>
@@ -1249,18 +1692,1167 @@ function renderCrmLeadsHTML() {
   `;
 }
 
+let youtubeChannelData = null;
+let youtubeComments = [];
+let youtubeLoading = false;
+
+async function loadYoutubeOverview() {
+  try {
+    const response = await fetch("/api/youtube/overview");
+    const data = await response.json();
+    youtubeChannelData = data.ok ? data.channel : {error: data.error};
+    const container = document.getElementById("youtube-social-container");
+    if (container) container.innerHTML = renderYoutubeHTML();
+  } catch (error) {
+    youtubeChannelData = {error: error.message};
+  }
+}
+
+async function syncYoutubeComments() {
+  if (youtubeLoading) return;
+  youtubeLoading = true;
+  const container = document.getElementById("youtube-social-container");
+  if (container) container.innerHTML = renderYoutubeHTML();
+  try {
+    const response = await fetch("/api/youtube/comments/sync", {method: "POST"});
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.error || "Unable to sync comments");
+    youtubeComments = data.comments || [];
+  } catch (error) {
+    youtubeComments = [{error: error.message}];
+  } finally {
+    youtubeLoading = false;
+    if (container) container.innerHTML = renderYoutubeHTML();
+  }
+}
+
+async function exportYoutubeCommentsToDrive() {
+  if (!youtubeComments.length || youtubeComments.every(comment => comment.error)) return;
+  const popup = window.open("about:blank", "youtube-comments-drive");
+  try {
+    const response = await fetch("/api/youtube/comments/export/drive", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ comments: youtubeComments }),
+    });
+    const data = await response.json().catch(() => ({error: `Google Drive export returned HTTP ${response.status}` }));
+    if (!response.ok || !data.drive_url) throw new Error(data.error || "Unable to save comments to Google Drive");
+    if (popup) popup.location = data.drive_url;
+    else window.open(data.drive_url, "_blank", "noopener,noreferrer");
+  } catch (error) {
+    popup?.close();
+    alert(error.message || "Không thể lưu comments lên Google Drive");
+  }
+}
+
+function renderYoutubeHTML() {
+  const channel = youtubeChannelData || {};
+  if (channel.error) return `<div class="card empty">${esc(channel.error)}<br><a class="reveal" href="#connections">Connect YouTube in Connections</a></div>`;
+  if (!youtubeChannelData) return `<div class="card empty">Loading YouTube channel…</div>`;
+  const stats = channel.statistics || {};
+  const tiles = [["Subscribers", stats.subscriberCount || "0"], ["Views", stats.viewCount || "0"], ["Videos", stats.videoCount || "0"], ["Synced comments", youtubeComments.filter(comment => !comment.error).length.toString()]]
+    .map(([label, value]) => `<div class="box"><b>${esc(value)}</b><span>${label}</span></div>`).join("");
+  const rows = youtubeComments.map(comment => comment.error
+    ? `<div class="card empty">${esc(comment.error)}</div>`
+    : `<article class="youtube-comment-row">
+        <div class="youtube-comment-head"><b>${esc(comment.author || "Unknown author")}</b><span class="meta">${comment.is_reply ? "Reply" : "Top-level"} · ${esc(comment.published_at || "")}</span></div>
+        <div class="youtube-comment-text">${esc(comment.text)}</div>
+        <div class="youtube-comment-meta"><span>Video: <b>${esc(comment.video_title)}</b></span><span>Likes: ${esc(String(comment.like_count))}</span><span>Updated: ${esc(comment.updated_at || "")}</span><span>Comment ID: <code>${esc(comment.comment_id)}</code></span><span>Thread ID: <code>${esc(comment.thread_id)}</code></span>${comment.parent_id ? `<span>Parent: <code>${esc(comment.parent_id)}</code></span>` : ""}</div>
+      </article>`).join("");
+  const hasSyncedComments = youtubeComments.some(comment => !comment.error);
+  return `<div class="card youtube-channel-card"><div class="youtube-channel-title"><div><h2>${esc(channel.title)}</h2><div class="meta">Channel ID: <code>${esc(channel.channel_id)}</code></div></div><button class="save" onclick="syncYoutubeComments()" ${youtubeLoading ? "disabled" : ""}><i data-lucide="refresh-cw" class="ui-icon" aria-hidden="true"></i> ${youtubeLoading ? "Syncing…" : "Sync comments"}</button></div><p class="meta">${esc(channel.description || "")}</p></div><div class="tiles youtube-metrics">${tiles}</div><div class="youtube-comments-heading"><h2>Comments</h2><div style="display:flex;align-items:center;gap:10px"><span class="meta">${youtubeComments.length ? `${youtubeComments.length} comments and replies` : "No comments synced yet"}</span>${hasSyncedComments ? `<button class="save ghost" onclick="exportYoutubeCommentsToDrive()" title="Save all comments to Google Drive">Save all to Google Drive</button>` : ""}</div></div><div class="youtube-comment-list">${rows || `<div class="card empty">Click Sync all comments to fetch every video comment and reply.</div>`}</div>`;
+}
+
+let knowledgeSources = [];
+let knowledgeGroups = [];
+let knowledgeQuery = "";
+let knowledgeViewMode = "map";
+let knowledgeEditSourceId = "";
+let knowledgeEditOriginalContent = "";
+
+async function loadKnowledgeData() {
+  const container = document.getElementById("knowledge-sources-container");
+  if (!container) return;
+  try {
+    const [sourcesResponse, groupsResponse] = await Promise.all([
+      fetch("/api/knowledge/sources"),
+      fetch("/api/knowledge/groups")
+    ]);
+    const sources = await sourcesResponse.json();
+    const groups = await groupsResponse.json();
+    knowledgeSources = sources.sources || [];
+    knowledgeGroups = groups.groups || [];
+    container.innerHTML = renderKnowledgeHTML();
+    if (knowledgeViewMode === "vault" && typeof renderVaultGraphCanvas === "function") {
+      setTimeout(() => renderVaultGraphCanvas(), 20);
+    }
+  } catch (error) {
+    container.innerHTML = `<div class="card empty">Unable to load knowledge sources.</div>`;
+    console.error("Failed to load knowledge sources:", error);
+  }
+}
+
+function openKnowledgeUploadModal(initialTab = "upload") {
+  const root = document.getElementById("knowledge-modal-root");
+  if (!root) return;
+  markEditing();
+  root.innerHTML = `
+    <div class="knowledge-modal-back" onclick="closeKnowledgeUploadModal()" onkeydown="knowledgeModalKeydown(event)">
+      <section class="knowledge-modal" role="dialog" aria-modal="true" aria-labelledby="knowledge-modal-title" onclick="event.stopPropagation()">
+        <header class="connmodal-head">
+          <div class="connmodal-title">
+            <h3 id="knowledge-modal-title">Add knowledge source</h3>
+          </div>
+          <button class="connmodal-close" type="button" onclick="closeKnowledgeUploadModal()" aria-label="Close">Close</button>
+        </header>
+        <div class="knowledge-modal-tabs knowledge-source-add-group" role="group" aria-label="Add knowledge source">
+          <button class="knowledge-modal-tab knowledge-add-button ${initialTab === "upload" ? "active" : ""}" type="button" data-tab="upload" title="Upload a .txt or .md file">
+            <svg class="knowledge-button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 15v4h14v-4"/></svg>
+            <span>Upload file</span>
+          </button>
+          <button class="knowledge-modal-tab knowledge-add-button knowledge-drive-button ${initialTab === "drive" ? "active" : ""}" type="button" data-tab="drive" title="Import a document from Google Drive">
+            <img class="knowledge-button-drive-icon" src="/static/logos/connections/google_drive.svg" alt="">
+            <span>Import from Google Drive</span>
+          </button>
+        </div>
+        <div class="knowledge-modal-tab-content" id="knowledge-tab-upload" style="display:${initialTab === "upload" ? "block" : "none"};">
+          <div style="display:grid;gap:10px;margin-top:16px">
+            <label class="fld" style="margin:0">
+              <span class="meta">File</span>
+              <input id="knowledge-file" class="fld" type="file" accept=".txt,.md,text/plain,text/markdown" onchange="markEditing();document.getElementById('knowledge-file-name').textContent=this.files[0]?this.files[0].name:'No file selected'">
+            </label>
+            <div id="knowledge-file-name" class="meta">No file selected</div>
+            <label class="fld" style="margin:0">
+              <span class="meta">Group</span>
+              <select id="knowledge-group" class="fld" onfocus="markEditing()">
+                <option value="">Ungrouped</option>
+                ${knowledgeGroups.map(group => `<option value="${esc(group.id)}">${esc(group.name)}</option>`).join("")}
+              </select>
+            </label>
+            <label class="fld" style="margin:0">
+              <span class="meta">Expires (optional)</span>
+              <input id="knowledge-expires-at" class="fld" type="datetime-local" onfocus="markEditing()">
+            </label>
+            <div class="connmodal-actions" style="margin-top:4px;padding-top:10px">
+              <button class="save" onclick="createKnowledgeSource()">Add source</button>
+              <button class="save ghost" type="button" onclick="closeKnowledgeUploadModal()">Cancel</button>
+            </div>
+          </div>
+        </div>
+        <div class="knowledge-modal-tab-content" id="knowledge-tab-drive" style="display:${initialTab === "drive" ? "block" : "none"};">
+          <div style="display:grid;gap:10px;margin-top:16px">
+            <label class="fld" style="margin:0">
+              <span class="meta">Google Drive File ID</span>
+              <input id="knowledge-drive-file-id" class="fld" type="text" placeholder="Enter Google Drive File ID" onfocus="markEditing()">
+            </label>
+            <label class="fld" style="margin:0">
+              <span class="meta">Group</span>
+              <select id="knowledge-drive-group" class="fld" onfocus="markEditing()">
+                <option value="">Ungrouped</option>
+                ${knowledgeGroups.map(group => `<option value="${esc(group.id)}">${esc(group.name)}</option>`).join("")}
+              </select>
+            </label>
+            <label class="fld" style="margin:0">
+              <span class="meta">Expires (optional)</span>
+              <input id="knowledge-drive-expires-at" class="fld" type="datetime-local" onfocus="markEditing()">
+            </label>
+            <div class="connmodal-actions" style="margin-top:4px;padding-top:10px">
+              <button class="save" onclick="importKnowledgeFromDrive()">Import from Drive</button>
+              <button class="save ghost" type="button" onclick="closeKnowledgeUploadModal()">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  `;
+  setTimeout(() => {
+    const firstInput = root.querySelector("#knowledge-file") || root.querySelector(".connmodal-close");
+    firstInput?.focus();
+  }, 0);
+  const tabs = root.querySelectorAll(".knowledge-modal-tab");
+  tabs.forEach(tab => {
+    tab.addEventListener("click", () => {
+      tabs.forEach(t => t.classList.remove("active"));
+      tab.classList.add("active");
+      const tabId = tab.getAttribute("data-tab");
+      document.getElementById("knowledge-tab-upload").style.display = tabId === "upload" ? "block" : "none";
+      document.getElementById("knowledge-tab-drive").style.display = tabId === "drive" ? "block" : "none";
+    });
+  });
+}
+
+function closeKnowledgeUploadModal() {
+  editing = false;
+  const root = document.getElementById("knowledge-modal-root");
+  if (root) root.innerHTML = "";
+  if (activeView === "crm") render();
+}
+
+function setKnowledgeViewMode(mode) {
+  if (mode !== "table" && mode !== "map" && mode !== "vault") return;
+  knowledgeViewMode = mode;
+  const container = document.getElementById("knowledge-sources-container");
+  if (container) {
+    container.innerHTML = renderKnowledgeHTML();
+    if (mode === "vault" && typeof renderVaultGraphCanvas === "function") {
+      setTimeout(() => renderVaultGraphCanvas(), 20);
+    }
+  }
+}
+
+function knowledgeModalKeydown(event) {
+  if (event.key === "Escape") closeKnowledgeUploadModal();
+}
+
+async function createKnowledgeSource() {
+  const file = document.getElementById("knowledge-file");
+  const group = document.getElementById("knowledge-group");
+  if (!file || !file.files[0]) {
+    alert("Choose a .txt or .md file first.");
+    return;
+  }
+  const form = new FormData();
+  form.append("file", file.files[0]);
+  form.append("group_id", group && group.value ? group.value : "");
+  const expiresAt = document.getElementById("knowledge-expires-at");
+  form.append("expires_at", expiresAt && expiresAt.value ? expiresAt.value : "");
+  const response = await fetch("/api/knowledge/sources", {
+    method: "POST",
+    body: form
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    alert(data.error || "Unable to create source");
+    return;
+  }
+  file.value = "";
+  const fileName = document.getElementById("knowledge-file-name");
+  if (fileName) fileName.textContent = "No file selected";
+  closeKnowledgeUploadModal();
+  await loadKnowledgeData();
+}
+
+function googleDriveFileId(value) {
+  const input = (value || "").trim();
+  if (!input) return "";
+  const match = input.match(/\/d\/([a-zA-Z0-9_-]+)/) || input.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return match ? match[1] : input;
+}
+
+async function importKnowledgeFromDrive() {
+  const fileInput = document.getElementById("knowledge-drive-file-id");
+  const groupInput = document.getElementById("knowledge-drive-group");
+  const expiresInput = document.getElementById("knowledge-drive-expires-at");
+  const fileId = googleDriveFileId(fileInput && fileInput.value);
+  if (!fileId) {
+    alert("Enter a Google Drive File ID or file URL first.");
+    fileInput?.focus();
+    return;
+  }
+  const response = await fetch("/api/knowledge/drive/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      file_id: fileId,
+      group_id: groupInput && groupInput.value ? groupInput.value : null,
+      expires_at: expiresInput && expiresInput.value ? expiresInput.value : null,
+    }),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    alert(data.error || "Unable to import Google Drive file");
+    return;
+  }
+  closeKnowledgeUploadModal();
+  await loadKnowledgeData();
+}
+
+async function prepareKnowledgeSource(sourceId) {
+  const response = await fetch(`/api/knowledge/sources/${encodeURIComponent(sourceId)}/action`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "retry" })
+  });
+  const data = await response.json();
+  if (!response.ok) alert(data.error || "Unable to prepare source");
+  await loadKnowledgeData();
+}
+
+async function toggleKnowledgeSource(sourceId, action) {
+  const response = await fetch(`/api/knowledge/sources/${encodeURIComponent(sourceId)}/action`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action })
+  });
+  const data = await response.json();
+  if (!response.ok) alert(data.error || "Unable to update source");
+  await loadKnowledgeData();
+}
+
+async function saveKnowledgeSource() {
+  const sourceId = knowledgeEditSourceId;
+  const title = document.getElementById("knowledge-edit-title");
+  const content = document.getElementById("knowledge-edit-content");
+  const group = document.getElementById("knowledge-edit-group");
+  const expires = document.getElementById("knowledge-edit-expires");
+  if (!sourceId || !title || !content) return;
+  const payload = {
+    title: title.value,
+    group_id: group ? group.value : "",
+    expires_at: expires ? expires.value : "",
+  };
+  if (content.value !== knowledgeEditOriginalContent) payload.content = content.value;
+  const response = await fetch(`/api/knowledge/sources/${encodeURIComponent(sourceId)}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    alert(data.error || "Unable to save source");
+    return;
+  }
+  closeKnowledgeSourceModal();
+  await loadKnowledgeData();
+}
+
+async function removeKnowledgeSource() {
+  if (!knowledgeEditSourceId || !confirm("Remove this knowledge source?")) return;
+  await toggleKnowledgeSource(knowledgeEditSourceId, "remove");
+  closeKnowledgeSourceModal();
+}
+
+function closeKnowledgeSourceModal() {
+  knowledgeEditSourceId = "";
+  knowledgeEditOriginalContent = "";
+  editing = false;
+  const root = document.getElementById("knowledge-modal-root");
+  if (root) root.innerHTML = "";
+}
+
+async function saveKnowledgeGroup(action, groupId = "") {
+  const name = document.getElementById(`knowledge-group-name-${groupId}`);
+  const description = document.getElementById(`knowledge-group-description-${groupId}`);
+  const payload = { action, group_id: groupId, name: name ? name.value : "", description: description ? description.value : "" };
+  const response = await fetch("/api/knowledge/groups", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    alert(data.error || "Unable to update group");
+    return;
+  }
+  await loadKnowledgeData();
+}
+
+function openKnowledgeGroupsModal() {
+  const root = document.getElementById("knowledge-modal-root");
+  if (!root) return;
+  markEditing();
+  root.innerHTML = `<div class="knowledge-modal-back" onclick="closeKnowledgeGroupsModal()">
+    <section class="knowledge-modal knowledge-groups-modal" role="dialog" aria-modal="true" aria-labelledby="knowledge-groups-modal-title" onclick="event.stopPropagation()">
+      <header class="connmodal-head"><div class="connmodal-title"><h3 id="knowledge-groups-modal-title">Manage groups</h3><div class="meta">A group can be removed only when it has no documents.</div></div>
+        <button class="connmodal-close" type="button" onclick="closeKnowledgeGroupsModal()" aria-label="Close">Close</button></header>
+      <div class="knowledge-group-create knowledge-group-form">
+        <input id="knowledge-group-name-" placeholder="New group name" aria-label="New group name">
+        <input id="knowledge-group-description-" placeholder="Description" aria-label="New group description">
+        <button class="save" type="button" onclick="saveKnowledgeGroup('create')">Add group</button>
+      </div>
+      <div class="knowledge-groups-list">${knowledgeGroups.map(group => {
+        const count = Number(group.source_count || 0);
+        return `<div class="knowledge-group-row">
+          <div class="knowledge-group-fields"><input id="knowledge-group-name-${esc(group.id)}" value="${esc(group.name)}" aria-label="Group name">
+          <input id="knowledge-group-description-${esc(group.id)}" value="${esc(group.description || "")}" aria-label="Group description"></div>
+          <span class="meta knowledge-group-count">${count} document${count === 1 ? "" : "s"}</span>
+          <button class="save ghost" type="button" onclick="saveKnowledgeGroup('update','${esc(group.id)}')">Save</button>
+          <button class="save ghost" type="button" ${count ? "disabled title=\"Move all documents out of this group first\"" : ""} onclick="saveKnowledgeGroup('delete','${esc(group.id)}')">Remove</button>
+        </div>`;
+      }).join("") || `<div class="meta">No groups yet.</div>`}</div>
+    </section>
+  </div>`;
+  setTimeout(() => root.querySelector("#knowledge-group-name-")?.focus(), 0);
+}
+
+function closeKnowledgeGroupsModal() {
+  editing = false;
+  const root = document.getElementById("knowledge-modal-root");
+  if (root) root.innerHTML = "";
+}
+
+function renderKnowledgeGroups() {
+  if (!AUTH || !AUTH.user || !AUTH.user.permissions.includes("admin.roles")) return "";
+  return `<button class="save ghost" style="white-space:nowrap" onclick="openKnowledgeGroupsModal()">Manage Group</button>`;
+}
+
+async function openKnowledgeSource(sourceId) {
+  const response = await fetch(`/api/knowledge/sources/${encodeURIComponent(sourceId)}`);
+  const data = await response.json();
+  if (!response.ok || !data.source) {
+    alert(data.error || "Unable to load source");
+    return;
+  }
+  const source = data.source;
+  const root = document.getElementById("knowledge-modal-root");
+  if (!root) return;
+  knowledgeEditSourceId = source.id;
+  knowledgeEditOriginalContent = source.content || "";
+  markEditing();
+  root.innerHTML = `<div class="knowledge-modal-back" onclick="closeKnowledgeSourceModal()">
+    <section class="knowledge-modal knowledge-source-modal" role="dialog" aria-modal="true" aria-labelledby="knowledge-source-modal-title" onclick="event.stopPropagation()">
+      <header class="connmodal-head"><div class="connmodal-title"><h3 id="knowledge-source-modal-title">${esc(source.title)}</h3><div class="meta">${esc(source.status)} · active v${esc(source.version_number || "-")}${source.pending_version_number ? ` · pending v${esc(source.pending_version_number)}` : ""}</div></div>
+        <button class="connmodal-close" type="button" onclick="closeKnowledgeSourceModal()" aria-label="Close">Close</button></header>
+      <div class="knowledge-source-edit-grid">
+        <label class="fld">Title<input id="knowledge-edit-title" value="${esc(source.title)}"></label>
+        <label class="fld">Group<select id="knowledge-edit-group"><option value="">Ungrouped</option>${knowledgeGroups.map(group => `<option value="${esc(group.id)}" ${group.id === source.group_id ? "selected" : ""}>${esc(group.name)}</option>`).join("")}</select></label>
+        <label class="fld">Expires (optional)<input id="knowledge-edit-expires" type="datetime-local" value="${esc((source.expires_at || "").slice(0, 16))}"></label>
+        <label class="fld knowledge-source-content-field">Content<textarea id="knowledge-edit-content" rows="12">${esc(source.content || "")}</textarea></label>
+      </div>
+      <div class="knowledge-source-history"><b>Preparation history</b><div class="meta">${(data.preparation_runs || []).map(run => `${esc(run.status)} · ${esc(run.started_at || "")} ${run.error_message ? `· ${esc(run.error_message)}` : ""}`).join("<br>") || "No preparation runs"}</div></div>
+      <footer class="connmodal-actions knowledge-source-modal-actions"><button class="save" type="button" onclick="saveKnowledgeSource()">Save changes</button><button class="save ghost" type="button" onclick="removeKnowledgeSource()">Remove</button></footer>
+    </section>
+  </div>`;
+  setTimeout(() => root.querySelector("#knowledge-edit-title")?.focus(), 0);
+}
+
+function knowledgeSourceActions(source) {
+  return `<div class="knowledge-source-actions">
+    <button class="save" onclick="openKnowledgeSource('${esc(source.id)}')">View</button>
+    ${source.status === "PENDING" || source.status === "FAILED" ? `<button class="save" onclick="prepareKnowledgeSource('${esc(source.id)}')">Prepare</button>` : ""}
+    ${source.status === "READY" ? `<button class="save" onclick="toggleKnowledgeSource('${esc(source.id)}', 'disable')">Disable</button>` : ""}
+    ${source.status === "DISABLED" ? `<button class="save" onclick="toggleKnowledgeSource('${esc(source.id)}', 'enable')">Enable</button>` : ""}
+  </div>`;
+}
+
+function knowledgeSourceMeta(source) {
+  return `<span class="knowledge-source-type">${esc(source.source_type)}</span>
+    <span class="segment-tag-pill">${esc(source.status)}</span>`;
+}
+
+function renderKnowledgeTable(filtered) {
+  const rows = filtered.map(source => `
+    <tr>
+      <td><b>${esc(source.title)}</b><div class="meta">${esc(source.origin || "User source")} · v${esc(source.version_number || "-")}</div></td>
+      <td>${esc(source.source_type)}</td>
+      <td><span class="segment-tag-pill">${esc(source.status)}</span></td>
+      <td>${esc(source.updated_at || "")}<div class="meta">${source.expires_at ? `expires ${esc(source.expires_at)}` : "no expiry"}</div></td>
+      <td>${knowledgeSourceActions(source)}</td>
+    </tr>
+  `).join("");
+  return `<div class="scrolly">
+    <table>
+      <thead><tr><th>Title</th><th>Type</th><th>Status</th><th>Updated</th><th>Actions</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="5"><div class="card empty">No knowledge sources found.</div></td></tr>`}</tbody>
+    </table>
+  </div>`;
+}
+
+function renderKnowledgeMap(filtered) {
+  const groups = new Map();
+  const groupNames = new Map(knowledgeGroups.map(group => [group.id, group.name]));
+  filtered.forEach(source => {
+    const groupId = source.group_id || "ungrouped";
+    if (!groups.has(groupId)) groups.set(groupId, []);
+    groups.get(groupId).push(source);
+  });
+  if (!groups.size) return `<div class="knowledge-map-empty card empty">No knowledge sources found.</div>`;
+
+  const clusters = [...groups.entries()].map(([groupId, sources]) => `
+    <section class="knowledge-map-cluster">
+      <div class="knowledge-map-group-node">
+        <span class="knowledge-map-kicker">GROUP</span>
+        <b>${esc(groupNames.get(groupId) || "Ungrouped")}</b>
+        <span class="meta">${sources.length} source${sources.length === 1 ? "" : "s"}</span>
+      </div>
+      <div class="knowledge-map-source-list">
+        ${sources.map(source => `<article class="knowledge-map-source-node">
+          <div class="knowledge-map-node-head"><b>${esc(source.title)}</b><span class="knowledge-map-dot"></span></div>
+          <div class="knowledge-map-node-meta">${knowledgeSourceMeta(source)}</div>
+          <div class="meta">${esc(source.origin || "User source")} · ${esc(source.updated_at || "")}</div>
+          ${knowledgeSourceActions(source)}
+        </article>`).join("")}
+      </div>
+    </section>
+  `).join("");
+
+  return `<div class="knowledge-map-shell">
+    <div class="knowledge-map-intro"><span class="knowledge-map-kicker">KNOWLEDGE MAP</span><span class="meta">Groups anchor the sources Tini can use.</span></div>
+    <div class="knowledge-map-canvas">${clusters}</div>
+  </div>`;
+}
+
+function renderKnowledgeHTML() {
+  const query = knowledgeQuery.trim().toLowerCase();
+  const filtered = knowledgeSources.filter(source => !query ||
+    `${source.title} ${source.origin || ""}`.toLowerCase().includes(query));
+  const content = (typeof activeVaultGraph !== "undefined" && knowledgeViewMode === "vault" && typeof renderVaultViewHTML === "function")
+    ? renderVaultViewHTML()
+    : (knowledgeViewMode === "map" ? renderKnowledgeMap(filtered) : renderKnowledgeTable(filtered));
+  return `
+    <div class="card" style="margin-bottom:16px">
+      <h2 style="margin:0 0 8px">Knowledge sources</h2>
+      <div class="meta">Manage the information Tini may use when answering questions.</div>
+    </div>
+    <div class="crm-filter-bar">
+      <div class="crm-search-box" style="flex:1"><input class="crm-search-input" placeholder="Search sources" value="${esc(knowledgeQuery)}" onfocus="markEditing()" oninput="markEditing();knowledgeQuery=this.value;document.getElementById('knowledge-sources-container').innerHTML=renderKnowledgeHTML()"></div>
+      <div class="knowledge-toolbar-actions">
+        <div class="knowledge-view-toggle" role="group" aria-label="Knowledge view">
+          <button type="button" class="knowledge-view-button ${knowledgeViewMode === "table" ? "active" : ""}" aria-pressed="${knowledgeViewMode === "table"}" onclick="setKnowledgeViewMode('table')">Table</button>
+          <button type="button" class="knowledge-view-button ${knowledgeViewMode === "map" ? "active" : ""}" aria-pressed="${knowledgeViewMode === "map"}" onclick="setKnowledgeViewMode('map')">Map</button>
+        </div>
+        <button class="save ghost ${knowledgeViewMode === "vault" ? "active" : ""}" type="button" style="white-space:nowrap" onclick="setKnowledgeViewMode('vault')">Vault Graph</button>
+        <button class="save ghost" type="button" style="white-space:nowrap" onclick="openLocalVaultFolder()">Open Folder</button>
+        <input type="file" id="vault-folder-input" webkitdirectory="" directory="" mozdirectory="" multiple style="display:none" onchange="handleVaultFolderInput(event)">
+        ${renderKnowledgeGroups()}
+        <button class="save" type="button" style="white-space:nowrap" onclick="openKnowledgeUploadModal()">Add source</button>
+      </div>
+    </div>
+    ${content}
+    <div id="knowledge-modal-root"></div>
+  `;
+}
+
+// The workflow builder and manager live in js/workflows.js.
+let gmailInboxState = {
+  connected: false,
+  email: "",
+  labels: [],
+  messages: [],
+  nextPageToken: null,
+  q: "",
+  labelId: "",
+  loading: false,
+  error: "",
+  selectedId: null,
+  selectedMessage: null,
+  customFolders: [],
+  newFolderColor: "#8b5cf6",
+  folderMenuOpen: false,
+  folderSelection: [],
+  selectedEmailIds: [],
+  assignments: {},
+};
+let gmailSearchTimer = null;
+
+function addGmailFolder(){
+  const input = document.getElementById("gmail-new-folder-name");
+  const colorInput = document.getElementById("gmail-new-folder-color");
+  if (!input || !colorInput) return;
+  const name = input.value.trim();
+  if (!name) {
+    input.focus();
+    return;
+  }
+  const duplicate = gmailInboxState.customFolders.some(folder => folder.name.toLowerCase() === name.toLowerCase());
+  if (!duplicate) {
+    gmailInboxState.customFolders.push({
+      id: `custom-${Date.now()}`,
+      name,
+      color: colorInput.value || gmailInboxState.newFolderColor,
+      count: 0,
+    });
+  }
+  input.value = "";
+  gmailInboxState.newFolderColor = colorInput.value || "#8b5cf6";
+  const container = document.getElementById("gmail-inbox-container");
+  if (container) container.innerHTML = renderGmailInboxHTML();
+}
+
+function toggleGmailSelection(messageId){
+  const ids = gmailInboxState.selectedEmailIds || [];
+  const next = ids.includes(messageId) ? ids.filter(id => id !== messageId) : [...ids, messageId];
+  gmailInboxState.selectedEmailIds = next;
+  const container = document.getElementById("gmail-inbox-container");
+  if (container) container.innerHTML = renderGmailInboxHTML();
+}
+
+function toggleGmailFolderMenu(){
+  gmailInboxState.folderMenuOpen = !gmailInboxState.folderMenuOpen;
+  const container = document.getElementById("gmail-inbox-container");
+  if (container) container.innerHTML = renderGmailInboxHTML();
+}
+
+function applyGmailFolderAssignment(){
+  const selected = (gmailInboxState.selectedEmailIds || []).length
+    ? gmailInboxState.selectedEmailIds
+    : (gmailInboxState.selectedId ? [gmailInboxState.selectedId] : []);
+  if (!selected.length) return;
+  const checked = Array.from(document.querySelectorAll(".gmail-folder-option input:checked")).map(el => el.value);
+  if (!checked.length) return;
+  selected.forEach((id) => {
+    const message = gmailInboxState.messages.find(item => item.id === id);
+    if (!message) return;
+    const existing = gmailInboxState.assignments[id] || [];
+    gmailInboxState.assignments[id] = Array.from(new Set([...existing, ...checked]));
+  });
+  gmailInboxState.folderMenuOpen = false;
+  gmailInboxState.folderSelection = checked;
+  const container = document.getElementById("gmail-inbox-container");
+  if (container) container.innerHTML = renderGmailInboxHTML();
+}
+
+function renderGmailInboxHTML(){
+  const s = gmailInboxState;
+  if (!s.connected) {
+    return `<div class="card" style="border-color:var(--accent);background:var(--accent-soft)">
+      <h2>Gmail chưa kết nối</h2>
+      <div class="r">Kết nối Gmail trong <a class="reveal" href="#connections">Settings → Connections</a> để tải email thật vào Inbox.</div>
+    </div>`;
+  }
+  const labelName = Object.fromEntries((s.labels || []).map(label => [label.id, label.name]));
+  const realFolderCounts = {};
+  (s.labels || []).forEach(label => {
+    const key = (label.id || "").toUpperCase();
+    const count = Number(label.messagesTotal || label.threadsTotal || 0);
+    if (key && count > 0) realFolderCounts[key] = count;
+  });
+  const folderPreset = [
+    {id: "WORK", name: "Work", color: "#8b5cf6", count: realFolderCounts.WORK || 0},
+    {id: "DESIGN", name: "Design", color: "#22c55e", count: realFolderCounts.DESIGN || 0},
+    {id: "SUBSCRIPTION", name: "Subscription", color: "#60a5fa", count: realFolderCounts.SUBSCRIPTION || 0},
+    {id: "IMPORTANT", name: "IMPORTANT!", color: "#f97316", count: realFolderCounts.IMPORTANT || 0},
+    {id: "PERSONAL", name: "Personal", color: "#f43f5e", count: realFolderCounts.PERSONAL || 0},
+    {id: "BLOG_WORK", name: "Blog work", color: "#f59e0b", count: realFolderCounts.BLOG_WORK || 0},
+    {id: "TO_ANSWER", name: "To answer", color: "#14b8a6", count: realFolderCounts.TO_ANSWER || 0},
+    {id: "OTHERS", name: "Others", color: "#6b7280", count: realFolderCounts.OTHERS || 0},
+  ];
+  const customFolderRows = (gmailInboxState.customFolders || []).map((folder, idx) => {
+    const count = Number(folder.count || 0);
+    if (count > 0) {
+      return `<div class="gmail-folder-row ${idx === 0 ? "selected" : ""}"><span class="gmail-folder-dot" style="background:${folder.color}"></span>${esc(folder.name)}<span class="gmail-folder-count">${count.toLocaleString()}</span></div>`;
+    }
+    return `<div class="gmail-folder-row ${idx === 0 ? "selected" : ""}"><span class="gmail-folder-dot" style="background:${folder.color}"></span>${esc(folder.name)}</div>`;
+  }).join("");
+  const folderRows = [...folderPreset.filter(item => Number(item.count || 0) > 0).map((item, idx) => {
+    return `<div class="gmail-folder-row ${idx === 0 ? "selected" : ""}"><span class="gmail-folder-dot" style="background:${item.color}"></span>${esc(item.name)}<span class="gmail-folder-count">${Number(item.count || 0).toLocaleString()}</span></div>`;
+  }), customFolderRows].join("");
+  const visibleSidebarLabels = folderRows ? folderPreset.filter(item => Number(item.count || 0) > 0) : [];
+  const folderChoices = [
+    {id: "Work", name: "Work", color: "#8b5cf6"},
+    {id: "Design", name: "Design", color: "#22c55e"},
+    {id: "Subscription", name: "Subscription", color: "#60a5fa"},
+    {id: "Important", name: "Important", color: "#f97316"},
+    {id: "Personal", name: "Personal", color: "#f43f5e"},
+    {id: "Blog work", name: "Blog work", color: "#f59e0b"},
+    {id: "To answer", name: "To answer", color: "#14b8a6"},
+    ...((gmailInboxState.customFolders || []).map(folder => ({id: folder.name, name: folder.name, color: folder.color})))
+  ];
+  const folderMenu = gmailInboxState.folderMenuOpen ? `<div class="gmail-folder-menu">
+    <div class="gmail-folder-menu-title">Add to folder</div>
+    <div class="gmail-folder-menu-list">${folderChoices.map(folder => `<label class="gmail-folder-option"><input type="checkbox" value="${esc(folder.name)}" ${((gmailInboxState.folderSelection || []).includes(folder.name) ? "checked" : "")} /><span class="gmail-folder-dot small" style="background:${folder.color}"></span>${esc(folder.name)}</label>`).join("")}</div>
+    <div class="gmail-folder-menu-actions"><button class="save ghost" type="button" onclick="gmailInboxState.folderMenuOpen = false; const container = document.getElementById('gmail-inbox-container'); if (container) container.innerHTML = renderGmailInboxHTML();">Cancel</button><button class="save" type="button" onclick="applyGmailFolderAssignment()">Apply</button></div>
+  </div>` : "";
+  const rows = s.messages.map(message => {
+    const active = message.id === s.selectedId ? "gmail-row active" : "gmail-row";
+    const sender = (message.from || "").split("<")[0].replace(/"/g, "").trim() || "Unknown sender";
+    return `<button type="button" class="${active}" onclick="openGmailMessage('${esc(message.id)}')">
+      <div class="gmail-row-head">
+        <div class="gmail-avatar">${esc((sender || "?").charAt(0).toUpperCase())}</div>
+        <div class="gmail-row-copy">
+          <div class="gmail-row-meta"><strong>${esc(sender || "Unknown sender")}</strong><span>${esc(message.date || "")}</span></div>
+          <div class="gmail-row-subject">${esc(message.subject || "(no subject)")}</div>
+          <div class="gmail-row-snippet">${esc(message.snippet || "")}</div>
+        </div>
+      </div>
+      ${(message.labelIds || []).slice(0, 2).map(id => `<span class="gmail-tag">${esc(labelName[id] || id)}</span>`).join(" ")}
+    </button>`;
+  }).join("");
+  const selected = s.selectedMessage || s.messages[0] || null;
+  const detail = selected ? `<div class="gmail-thread">
+      <div class="gmail-thread-head">
+        <div class="gmail-thread-title-wrap">
+          <div class="gmail-thread-title">${esc(selected.subject || "(no subject)")}</div>
+          <div class="gmail-thread-toolbar">
+            <button type="button" class="gmail-action-btn" title="Reply" aria-label="Reply">${icon("reply")}</button>
+            <button type="button" class="gmail-action-btn" title="Forward" aria-label="Forward">${icon("forward")}</button>
+            <button type="button" class="gmail-action-btn" title="Archive" aria-label="Archive">${icon("archive")}</button>
+            <button type="button" class="gmail-action-btn" title="Delete" aria-label="Delete">${icon("trash-2")}</button>
+            <button type="button" class="gmail-action-btn" title="Add to folder" aria-label="Add to folder" onclick="toggleGmailFolderMenu()">${icon("folder")}</button>
+          </div>
+        </div>
+        <div class="gmail-thread-actions"><span class="gmail-badge">${esc((selected.from || "Unknown sender").split("<")[0].replace(/"/g, "").trim() || "Unknown sender")}</span></div>
+      </div>
+      ${folderMenu}
+      <div class="gmail-thread-meta">From: ${esc(selected.from || "")}${selected.date ? ` · ${esc(selected.date)}` : ""}</div>
+      <div class="gmail-thread-body">${esc(selected.body || selected.snippet || "")}</div>
+    </div>` : `<div class="card empty">Select an email to preview.</div>`;
+  const content = s.loading && !s.messages.length
+    ? `<div class="card empty">Loading Gmail messages…</div>`
+    : s.error ? `<div class="card empty" style="color:var(--bad)">${esc(s.error)}</div>`
+    : rows ? `<div class="gmail-list-scroll">${rows}</div>`
+    : `<div class="card empty">Không có email nào</div>`;
+  return `<div class="gmail-mailbox">
+    <aside class="gmail-sidebar">
+      
+      <div class="gmail-menu">
+        <div class="gmail-menu-item active"><span>Inbox</span>${s.messages.length > 0 ? `<span class="gmail-menu-count">${s.messages.length.toLocaleString()}</span>` : ""}</div>
+      </div>
+      <div class="gmail-folders">
+        <div class="gmail-folders-header">Folders</div>
+        ${folderRows || `<div class="gmail-folder-empty">No folders yet.</div>`}
+        <div class="gmail-folder-input-wrap">
+          <input id="gmail-new-folder-name" class="gmail-folder-input" type="text" placeholder="Type here name" aria-label="Create folder" onkeydown="if (event.key === 'Enter') addGmailFolder();" />
+          <input id="gmail-new-folder-color" class="gmail-folder-color" type="color" value="${esc(gmailInboxState.newFolderColor || '#8b5cf6')}" aria-label="Folder color" oninput="gmailInboxState.newFolderColor = this.value" />
+          <button class="gmail-folder-add" type="button" aria-label="Add folder" onclick="addGmailFolder()">+</button>
+        </div>
+      </div>
+    </aside>
+    <section class="gmail-list-panel">
+      <div class="gmail-toolbar">
+        <div class="crm-search-box">
+          <span class="crm-search-icon">${icon("search")}</span>
+          <input class="crm-search-input" placeholder="Search for message, attachment…" value="${esc(s.q)}" oninput="scheduleGmailSearch(this.value)">
+        </div>
+        <select class="gmail-select" onchange="gmailInboxState.labelId=this.value;loadGmailInboxData()"><option value="">All labels</option>${(s.labels || []).map(label => `<option value="${esc(label.id)}" ${s.labelId === label.id ? "selected" : ""}>${esc(label.name)}</option>`).join("")}</select>
+      </div>
+      ${content}
+      ${s.nextPageToken ? `<div class="gmail-load-more"><button class="save ghost" onclick="loadGmailInboxData({append:true})">Load more</button></div>` : ""}
+    </section>
+    <aside class="gmail-detail-panel">${detail}</aside>
+  </div>`;
+}
+
+async function loadGmailInboxData({append = false} = {}){
+  const container = document.getElementById("gmail-inbox-container");
+  if (!container || gmailInboxState.loading) return;
+  gmailInboxState.loading = true;
+  gmailInboxState.error = "";
+  if (!append) gmailInboxState.nextPageToken = null;
+  container.innerHTML = renderGmailInboxHTML();
+  try {
+    if (!gmailInboxState.connected) {
+      const status = await (await fetch("/api/crm/gmail/status")).json();
+      gmailInboxState.connected = !!status.connected;
+      gmailInboxState.email = status.email || "";
+      if (!gmailInboxState.connected) return;
+    }
+    if (!gmailInboxState.labels.length) {
+      const labels = await (await fetch("/api/crm/gmail/labels")).json();
+      gmailInboxState.labels = labels.labels || [];
+    }
+    const params = new URLSearchParams({maxResults: "50"});
+    if (gmailInboxState.q) params.set("q", gmailInboxState.q);
+    if (gmailInboxState.labelId) params.append("labelIds", gmailInboxState.labelId);
+    if (append && gmailInboxState.nextPageToken) params.set("pageToken", gmailInboxState.nextPageToken);
+    const response = await fetch(`/api/crm/gmail/messages?${params}`);
+    const data = await response.json();
+    if (!response.ok || data.error) throw new Error(data.error || "Gmail messages could not be loaded");
+    const nextMessages = data.messages || [];
+    gmailInboxState.messages = append ? gmailInboxState.messages.concat(nextMessages) : nextMessages;
+    gmailInboxState.nextPageToken = data.nextPageToken || null;
+    if (!gmailInboxState.selectedId && gmailInboxState.messages.length) {
+      gmailInboxState.selectedId = gmailInboxState.messages[0].id;
+      gmailInboxState.selectedMessage = gmailInboxState.messages[0];
+    }
+  } catch (error) {
+    gmailInboxState.error = error.message || "Gmail messages could not be loaded";
+  } finally {
+    gmailInboxState.loading = false;
+    if (container) container.innerHTML = renderGmailInboxHTML();
+  }
+}
+
+function scheduleGmailSearch(value){
+  gmailInboxState.q = value;
+  clearTimeout(gmailSearchTimer);
+  gmailSearchTimer = setTimeout(() => loadGmailInboxData(), 400);
+}
+
+async function openGmailMessage(messageId){
+  gmailInboxState.selectedId = messageId;
+  const message = gmailInboxState.messages.find(item => item.id === messageId) || null;
+  gmailInboxState.selectedMessage = message;
+  const container = document.getElementById("gmail-inbox-container");
+  if (container) container.innerHTML = renderGmailInboxHTML();
+  try {
+    const response = await fetch(`/api/crm/gmail/messages/${encodeURIComponent(messageId)}`);
+    const detail = await response.json();
+    if (!response.ok || detail.error) throw new Error(detail.error || "Message could not be loaded");
+    gmailInboxState.selectedMessage = detail;
+  } catch (error) {
+    gmailInboxState.selectedMessage = gmailInboxState.selectedMessage || { subject: "Message error", snippet: error.message || "Message could not be loaded" };
+    gmailInboxState.selectedMessage.body = error.message || "Message could not be loaded";
+  }
+  if (container) container.innerHTML = renderGmailInboxHTML();
+}
+
+// "Next 14 days": real items from GET /api/crm/upcoming (tini/ops/upcoming.py) —
+// calendar events, workflow steps coming due, drafts waiting to be sent.
+let crmUpcoming = null;
+let crmUpcomingAt = 0;
+const UPCOMING_TAGS = {calendar: ["calendar", "var(--accent-soft)", "var(--accent)"], google: ["google", "var(--accent-soft)", "var(--accent)"],
+                       workflow: ["workflow", "#eaf6ee", "#2f8a52"], draft: ["to send", "#faeceb", "#e5655a"]};
+function upcomingDayLabel(iso){
+  const day = new Date(iso); if (isNaN(day)) return esc(iso);
+  const diff = Math.round((new Date(day.toDateString()) - new Date(new Date().toDateString())) / 86400000);
+  return diff <= 0 ? "Today" : diff === 1 ? "Tomorrow" : `In ${diff} days`;
+}
+function crmUpcomingRowsHTML(){
+  if (!crmUpcoming) return `<div class="ov-empty">Đang tải...</div>`;
+  if (!crmUpcoming.length) return `<div class="ov-empty">Chưa có gì. Lịch, workflow sắp chạy và tin nhắn nháp sẽ hiện ở đây.</div>`;
+  return crmUpcoming.map(item => {
+    const [tag, bg, fg] = UPCOMING_TAGS[item.kind] || [item.kind, "var(--accent-soft)", "var(--accent)"];
+    const go = item.kind === "workflow" || item.kind === "draft" ? ` onclick="location.hash='#crm/workflows'"` : "";
+    return `<div class="ov-item${go ? " link" : ""}"${go} title="${esc(item.detail || "")}">
+      <span class="ov-when">${upcomingDayLabel(item.when)}</span>
+      <span class="ov-main"><span class="ov-text">${esc(item.title)}</span>
+        <span class="ov-tag" style="background:${bg};color:${fg}">${tag}</span></span>
+    </div>`;
+  }).join("");
+}
+async function loadCrmUpcoming(){
+  if (Date.now() - crmUpcomingAt < 60000) return;   // the overview re-renders often; fetch at most once a minute
+  crmUpcomingAt = Date.now();
+  try { crmUpcoming = (await (await fetch("/api/crm/upcoming")).json()).items || []; }
+  catch(e){ crmUpcoming = []; }
+  const list = document.getElementById("crm-upcoming"), count = document.getElementById("crm-upcoming-count");
+  if (list) list.innerHTML = crmUpcomingRowsHTML();
+  if (count) count.textContent = String(crmUpcoming.length);
+}
+
+// "Overdue Actions": late Linear tasks + emails you have not answered, from
+// GET /api/crm/overdue (tini/ops/overdue.py). Each source says why it is missing.
+let crmOverdue = null;
+let crmOverdueAt = 0;
+function crmOverdueHTML(){
+  loadCrmOverdue();
+  if (!crmOverdue) return `<div class="ov-empty">Đang kiểm tra Linear và Gmail...</div>`;
+  const items = crmOverdue.items || [];
+  const counts = {linear: items.filter(i => i.kind === "linear").length, email: items.filter(i => i.kind === "email").length};
+  const missing = Object.values(crmOverdue.sources || {}).filter(s => !s.ok).map(s => s.error);
+  const rows = items.slice(0, 6).map(i => `
+    <a class="ov-item link" href="${esc(i.url)}" target="_blank" rel="noopener">
+      <span class="ov-when late">${i.days}d trễ</span>
+      <span class="ov-main"><span class="ov-text">${esc(i.title)}</span>
+        <span class="ov-tag" style="background:${i.kind === "linear" ? "var(--accent-soft);color:var(--accent)" : "#fdf4dc;color:#a8670a"}">${i.kind === "linear" ? "linear" : "email"}</span>
+        <span class="ov-meta">${esc(i.who)} · ${esc(i.detail)}</span></span>
+    </a>`).join("");
+  return `
+    <div class="ov-list">
+      ${rows || `<div class="ov-empty">Không có việc nào trễ hạn.</div>`}
+      ${items.length > 6 ? `<div class="ov-empty">+${items.length - 6} việc khác</div>` : ""}
+    </div>
+    <div class="ov-foot">
+      <span class="ov-badge ${items.length ? "alert" : ""}">${items.length}</span>
+      <span>${counts.linear} linear · ${counts.email} email</span>
+      <a href="#" onclick="event.preventDefault();loadCrmOverdue(true)">làm mới ${esc(crmOverdue.checked_at || "")}</a>
+    </div>
+    ${missing.length ? `<div class="ov-missing">${missing.map(esc).join(" · ")} · <a href="#connections">Connections</a></div>` : ""}`;
+}
+async function loadCrmOverdue(refresh = false){
+  if (!refresh && Date.now() - crmOverdueAt < 60000) return;   // re-renders are frequent
+  crmOverdueAt = Date.now();
+  try { crmOverdue = await (await fetch("/api/crm/overdue" + (refresh ? "?refresh=1" : ""))).json(); }
+  catch (e) { crmOverdue = {items: [], sources: {x: {ok: false, error: "Không tải được"}}}; }
+  const box = document.getElementById("crm-overdue");
+  if (box) box.innerHTML = crmOverdueHTML();
+}
+
+function crmLeadTrend() {   // leads per month, last 6 months, from crmLeadsList
+  const months = [];
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const now = new Date();
+
+  for (let i = 5; i >= 0; i -= 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    months.push({ key, label: monthNames[d.getMonth()], count: 0 });
+  }
+
+  for (const lead of crmLeadsList) {
+    const raw = lead.scanned_at || lead.posted_at || lead.created_at || "";
+    const stamp = raw && raw.includes("T") ? raw : raw.replace(" ", "T");
+    const date = new Date(stamp);
+    if (!Number.isFinite(date.getTime())) continue;
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    const month = months.find(item => item.key === key);
+    if (month) month.count += 1;
+  }
+
+  return months;
+}
+
+function crmLeadTrendHTML() {
+  // One series over six months: a headline (this month + change) and quiet
+  // columns. Only the current month is labelled and drawn in full accent; the
+  // rest are tinted, and every column has a hover tooltip.
+  const months = crmLeadTrend();
+  const max = Math.max(1, ...months.map(m => m.count));
+  const now = months.at(-1), prev = months.at(-2);
+  const delta = prev.count ? Math.round((now.count - prev.count) / prev.count * 100) : null;
+  const deltaText = delta === null ? (now.count ? "mới so với tháng trước" : "chưa có lead")
+    : `${delta >= 0 ? "↑" : "↓"} ${Math.abs(delta)}% so với ${prev.label}`;
+  const total = months.reduce((n, m) => n + m.count, 0);
+  return `<div class="lt-head"><span class="lt-title">Lead 6 tháng</span><span class="lt-total">${total} tổng</span></div>
+    <div class="lt-hero"><b>${now.count}</b><span>lead tháng này</span>
+      <span class="lt-delta ${delta === null ? "" : delta >= 0 ? "up" : "down"}">${esc(deltaText)}</span></div>
+    <div class="lt-chart" role="img" aria-label="Lead mỗi tháng: ${months.map(m => `${m.label} ${m.count}`).join(", ")}">
+      ${months.map((m, i) => `<div class="lt-col${i === months.length - 1 ? " now" : ""}" data-tip="${m.label}: ${m.count} lead">
+        ${i === months.length - 1 && m.count ? `<span class="lt-val">${m.count}</span>` : ""}
+        <span class="lt-bar" style="height:${m.count ? Math.max(4, Math.round(m.count / max * 100)) : 0}%"></span>
+      </div>`).join("")}
+    </div>
+    <div class="lt-axis">${months.map(m => `<span>${m.label}</span>`).join("")}</div>`;
+}
+
+// "Agents chạy ngầm": the latest background-agent runs (spec 031), newest first,
+// from GET /api/agents. Refreshed every 30s while the overview is open.
+let crmAgentRuns = null;
+let crmAgentRunsAt = 0;
+let crmAgentRunsTimer = null;
+function crmAgentRunsHTML(){
+  loadCrmAgentRuns();
+  if (!crmAgentRuns) return `<div class="ov-empty">Đang tải...</div>`;
+  const {agents = [], runs = []} = crmAgentRuns;
+  const on = agents.filter(a => a.enabled).length;
+  const running = agents.filter(a => a.running).map(a => a.name);
+  const rows = runs.slice(0, 6).map(r => {
+    const failed = r.status === "failed";
+    const tag = failed ? ["lỗi", "var(--bad-soft)", "var(--bad)"]
+      : r.level === "urgent" ? ["urgent", "var(--bad-soft)", "var(--bad)"]
+      : r.level === "warning" ? ["warning", "#fdf4dc", "#a8670a"]
+      : ["info", "var(--bg)", "var(--ink3)"];
+    const when = (r.started_at || "").replace("T", " ").slice(5, 16);
+    return `<a class="ov-item link" href="#tools/subagents" title="${esc((r.result || "").slice(0, 300))}">
+      <span class="ov-when">${esc(when)}</span>
+      <span class="ov-main"><span class="ov-text">${esc(r.agent_name || r.agent_id)}</span>
+        <span class="ov-tag" style="background:${tag[1]};color:${tag[2]}">${tag[0]}</span>
+        <span class="ov-meta">${esc(failed ? (r.result || "").slice(0, 90) : (r.title || ""))}${r.notified ? " · đã báo vào chat" : r.note === "deduped" ? " · trùng, không báo" : ""}</span></span>
+    </a>`;
+  }).join("");
+  return `<div class="ov-list">${rows || `<div class="ov-empty">Chưa có lần chạy nào. Bật agent ở Tools · Agents.</div>`}</div>
+    <div class="ov-foot"><span class="ov-badge">${on}</span><span>agent đang bật${running.length ? ` · đang chạy: ${esc(running.join(", "))}` : ""}</span></div>`;
+}
+async function loadCrmAgentRuns(){
+  if (Date.now() - crmAgentRunsAt < 30000) return;
+  crmAgentRunsAt = Date.now();
+  try {
+    const res = await fetch("/api/agents");
+    crmAgentRuns = res.ok ? await res.json() : {agents: [], runs: []};
+  } catch (e) { crmAgentRuns = {agents: [], runs: []}; }
+  const box = document.getElementById("crm-agent-runs");
+  if (box) box.innerHTML = crmAgentRunsHTML();
+  // keep it live while the overview is on screen (the page itself is not rebuilt on polls)
+  clearTimeout(crmAgentRunsTimer);
+  crmAgentRunsTimer = setTimeout(() => { if (document.getElementById("crm-agent-runs")) loadCrmAgentRuns(); }, 30500);
+}
+
+function renderCrmOverviewHTML() {
+  const total = Number(crmLeadStatsData.total || 0);
+  const newCount = Number(crmLeadStatsData.new || 0);
+  const contacted = Number(crmLeadStatsData.contacted || 0);
+  const responded = Number(crmLeadStatsData.responded || 0);
+  const won = Number(crmLeadStatsData.won || 0);
+  const openDeals = Math.max(contacted + responded, 0);
+  const totalContacts = Math.max(contacted + responded, 0);
+
+  const next14DaysHTML = `
+    <section class="ov-card">
+      <div class="ov-card-head">
+        <span class="ov-title">14 ngày tới</span>
+        <span id="crm-upcoming-count" class="ov-badge">${crmUpcoming ? crmUpcoming.length : "..."}</span>
+      </div>
+      <div id="crm-upcoming" class="ov-list">${crmUpcomingRowsHTML()}</div>
+    </section>
+  `;
+  loadCrmUpcoming();
+
+  const trendValues = crmLeadTrend();
+
+
+  const previousTotal = trendValues.length > 1 ? trendValues[trendValues.length - 2].count : total;
+  const totalDelta = previousTotal > 0 ? ((total - previousTotal) / previousTotal) * 100 : (total > 0 ? 100 : 0);
+  const totalDeltaLabel = `${totalDelta >= 0 ? "+" : ""}${totalDelta.toFixed(1)}%`;
+
+  const statCards = [
+    {
+      label: "Total Leads",
+      value: total.toLocaleString(),
+      delta: `${totalDelta >= 0 ? "↑" : "↓"} ${Math.abs(totalDelta).toFixed(1)}% this month`,
+      accent: "var(--accent)",
+      bg: "var(--accent-soft)",
+      icon: "👥"
+    },
+    {
+      label: "Total Contacts",
+      value: totalContacts.toLocaleString(),
+      delta: "↑ 8.1% this month",
+      accent: "#3aa98b",
+      bg: "rgba(58,169,139,0.12)",
+      icon: "👤"
+    },
+    {
+      label: "Open Deals",
+      value: openDeals.toLocaleString(),
+      delta: "↑ 15.3% this month",
+      accent: "#d9a441",
+      bg: "rgba(217,164,65,0.15)",
+      icon: "$"
+    },
+    {
+      label: "Revenue (This Month)",
+      value: `$${Math.max((won + Math.max(openDeals, 0)) * 650, 0).toLocaleString()}`,
+      delta: "↑ 20.4% this month",
+      accent: "#7a5cf3",
+      bg: "rgba(122,92,243,0.10)",
+      icon: "↗"
+    }
+  ];
+
+  // Funnel: each band is a trapezoid whose top edge meets the band above, with
+  // its label inside, so no separate legend is needed. Text colour is a dark
+  // shade of each pastel fill (white on the strong blue top band).
+  const funnelStages = [
+    { name: "New Lead", value: newCount, fill: "#4c6ef5", ink: "#ffffff" },
+    { name: "Contacted", value: contacted, fill: "#c5dafb", ink: "#1e3a5f" },
+    { name: "Qualified", value: responded, fill: "#b9e4c9", ink: "#1e5631" },
+    { name: "Proposal", value: Math.max(Math.min(won + Math.max(contacted - responded, 0), 100), 0), fill: "#fbd38d", ink: "#7a4a0f" },
+    { name: "Won", value: won, fill: "#c9a9f2", ink: "#4c2a85" }
+  ];
+
+  const funnelSvg = funnelStages.map((stage, index) => {
+    const value = Math.max(stage.value || 0, 0);
+    const xCenter = 130, bandH = 34, gap = 5, topW = 252, step = 16;   // step: half-width lost per band
+    const y = index * (bandH + gap);
+    const half = topW / 2 - index * step, halfBot = half - step * bandH / (bandH + gap);
+    const pts = [[xCenter - half, y], [xCenter + half, y], [xCenter + halfBot, y + bandH], [xCenter - halfBot, y + bandH]]
+      .map(([px, py]) => `${px.toFixed(1)},${py}`).join(" ");
+    return `
+      <g style="animation: funnelDropIn 0.5s ease-out backwards; animation-delay: ${index * 0.12}s;">
+        <title>${esc(stage.name)}: ${value.toLocaleString()}</title>
+        <polygon points="${pts}" fill="${stage.fill}" stroke="${stage.fill}" stroke-width="4" stroke-linejoin="round" />
+        <text x="${xCenter}" y="${y + 21.5}" text-anchor="middle" fill="${stage.ink}" font-size="12" font-weight="500">${esc(stage.name)} (${value.toLocaleString()})</text>
+      </g>
+    `;
+  }).join("");
+
+  const pipelineTotal = funnelStages.reduce((sum, stage) => sum + stage.value, 0);
+
+  return `
+    <div style="display:grid;grid-template-columns:minmax(220px,5fr) minmax(0,13fr) minmax(280px,6fr);gap:24px; padding:4px 0 0;">
+      <div style="grid-column: 1; display:flex; flex-direction:column;">
+        <div style="margin: 12px 0 24px;"> 
+          <div style="font-size:12px;color:var(--ink2);font-weight:600;letter-spacing:0.06em;text-transform:uppercase;">Welcome back  <span style="font-size:16px;font-weight:700;color:var(--ink);margin-top:2px;">Kane!👋</span></div>
+          <div style="font-size:12px;color:#4b5563;margin-top:2px;">Here's what's happening with your business today.</div>
+        </div>
+        
+        <section style="background:transparent;border:none;padding:12px 0;display:flex; flex-direction:column;">
+          <div style="font-size:12px;color:var(--ink2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:16px;">Summary</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            ${statCards.map((card) => `
+              <div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;box-shadow:0 8px 18px rgba(15,23,42,0.03);">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <div style="font-size:10.5px;color:var(--ink2);font-weight:600;letter-spacing:0.02em;">${esc(card.label)}</div>
+                  <div style="display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:${card.bg};color:${card.accent};font-size:13px;line-height:1;flex-shrink:0;">${card.icon}</div>
+                </div>
+                <div style="margin-top:10px;font-size:22px;line-height:1.1;font-weight:700;color:var(--ink);letter-spacing:-0.04em;">${esc(card.value)}</div>
+                <div style="margin-top:6px;display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--good);font-weight:600;">
+                  <span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border-radius:50%;background:rgba(31,122,77,0.12);font-size:8px;">↗</span>
+                  ${esc(card.delta)}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </section>
+
+        <section style="background:transparent;border:none;padding:12px 0;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <div style="font-size:12px;color:var(--ink2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Deals Pipeline</div>
+            
+          </div>
+          <style>
+            @keyframes funnelDropIn {
+              0% { opacity: 0; transform: translateY(-10px); }
+              100% { opacity: 1; transform: translateY(0); }
+            }
+          </style>
+          <svg viewBox="0 -3 260 200" width="100%" style="display:block;max-width:360px;margin:0 auto;height:auto;" preserveAspectRatio="xMidYMin meet" aria-label="Deals pipeline chart" xmlns="http://www.w3.org/2000/svg">
+            ${funnelSvg}
+          </svg>
+          
+        </section>
+        <section class="lt-card" id="crm-lead-trend">${crmLeadTrendHTML()}</section>
+      </div>
+      
+      <div style="grid-column: 2; display:flex; flex-direction:column; gap:18px;">
+        <div style="display:flex; justify-content: center; margin-top: 12px;">
+          <div style="display:flex;align-items:center;background:var(--bg);border-radius:8px;padding:4px;gap:4px;">
+            ${["galaxy", "cosmos", "grid", "orbit"].map(mode => {
+              // Active button = the mode the graph is in (or will open in: the saved default),
+              // not always Galaxy. setVaultGraphMode restyles these when the mode changes.
+              const current = (typeof activeVaultGraph !== "undefined" && activeVaultGraph) ? vaultGraphMode
+                : (typeof vaultSettings !== "undefined" ? vaultSettings.defaultMode : "galaxy");
+              const on = mode === current;
+              return `<button type="button" onclick="setVaultGraphMode('${mode}')" id="btn-graph-mode-${mode}" style="border:none;background:${on ? "var(--panel)" : "transparent"};color:${on ? "var(--ink)" : "var(--ink2)"};border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;${on ? "box-shadow:0 1px 2px rgba(0,0,0,0.05);" : ""}transition:all 0.2s;">${mode[0].toUpperCase() + mode.slice(1)}</button>`;
+            }).join("")}
+          </div>
+        </div>
+        ${typeof renderVaultViewHTML === 'function' ? renderVaultViewHTML() : '<div class="card empty">Vault Graph not loaded</div>'}
+      </div>
+
+      <div class="ov-col">
+        <section class="ov-card">
+          <div class="ov-card-head">
+            <span class="ov-title">Cần xử lý</span>
+            <span class="ov-sub">việc trễ · linear · email lọc bằng JEV</span>
+          </div>
+          <div id="crm-overdue">${crmOverdueHTML()}</div>
+        </section>
+
+        <section class="ov-card">
+          <div class="ov-card-head">
+            <span class="ov-title">Agents chạy ngầm</span>
+            <a class="ov-sub" href="#tools/subagents">quản lý</a>
+          </div>
+          <div id="crm-agent-runs">${crmAgentRunsHTML()}</div>
+        </section>
+
+        ${next14DaysHTML}
+      </div>
+    </div>
+  `;
+}
+
 const VIEWS = {
   crm(d, sub){
-    const activeSub = sub || "scan";
-    const subtabs = subtabBar("crm", [["scan", "SCAN"], ["leads", "LEAD"]], activeSub);
-
+    const activeSub = sub || "overview";
+    if (activeSub === "overview") {
+      setTimeout(() => {
+        loadCrmLeadsData();
+        if (typeof renderVaultGraphCanvas === "function") renderVaultGraphCanvas();
+      }, 50);
+      return `<div id="crm-overview-container">${renderCrmOverviewHTML()}</div>`;
+    }
+    if (activeSub === "workflows") {
+      return renderWorkflowManagerHTML();
+    }
+    if (activeSub === "workflows/new") {
+      return renderWorkflowEditorHTML("new", "new");
+    }
+    if (activeSub.startsWith("workflows/")) {
+      const workflowId = activeSub.replace(/^workflows\//, "");
+      if (workflowId && workflowId !== "new") return renderWorkflowEditorHTML("edit", workflowId);
+    }
+    if (activeSub === "knowledge/sequence") return renderWorkflowEditorHTML("new", "new");
+    if (activeSub === "youtube") {
+      setTimeout(loadYoutubeOverview, 50);
+      return `<div id="youtube-social-container">${renderYoutubeHTML()}</div>`;
+    }
+    if (activeSub === "facebook") {
+      setTimeout(loadFacebookPageData, 50);
+      return `<div id="facebook-page-container">${renderFacebookPageHTML()}</div>`;
+    }
+    if (activeSub === "gmail") {
+      setTimeout(loadGmailInboxData, 50);
+      return `<div id="gmail-inbox-container">${renderGmailInboxHTML()}</div>`;
+    }
     if (activeSub === "leads") {
       setTimeout(loadCrmLeadsData, 50);
-      return subtabs + `<div id="crm-leads-container">${renderCrmLeadsHTML()}</div>`;
+      return `<div id="crm-leads-container">${renderCrmLeadsHTML()}</div>`;
     }
-
+    if (activeSub === "signals") {
+      setTimeout(loadRadar, 50);   // js/radar.js
+      return `<div id="radar-container">${renderRadarHTML()}</div>`;
+    }
     setTimeout(loadSocialScannerData, 50);
-    return subtabs + `<div id="social-scanner-view-container">${renderSocialScannerHTML()}</div>`;
+    return `<div id="social-scanner-view-container">${renderSocialScannerHTML()}</div>`;
   },
   models(d){
     // Provider card grid (logo / status dot / edit / enable-disable). Editing
@@ -1374,10 +2966,13 @@ const VIEWS = {
     const tabs = [["overview","Overview"],["semantic","Semantic",d.facts.length],
       ["episodic","Episodic",d.episodes.length],["skills","Skills",d.skills.length],
       ["soul","SOUL"],["consolidation","Consolidation",d.chat_pending],
-      ["usage","LLM usage",(d.turns||[]).flatMap(t => t.llm_calls||[]).filter(call => call.provider && call.usage).length]];
+      ["knowledge","Knowledge"]];
     let h = subtabBar("memory", tabs, sub);
     if (sub==="semantic") return h + memSemantic(d);
-    if (sub==="usage") return h + memUsage(d);
+    if (sub==="knowledge") {
+      setTimeout(loadKnowledgeData, 50);
+      return h + `<div id="knowledge-sources-container">${renderKnowledgeHTML()}</div>`;
+    }
     if (sub==="episodic") return h + memEpisodic(d);
     if (sub==="skills") return h + memSkills(d);
     if (sub==="soul") return h + memSoul(d);
@@ -1424,6 +3019,20 @@ const VIEWS = {
         </select></label>
       <div style="margin-top:12px"><button class="save" onclick="saveSettings()">Save &amp; switch</button>
         <span class="meta" style="margin-left:10px">rebuilds the agent in-process — no restart</span></div>
+    </div>
+    <h2>JEV triage</h2><div class="card">
+      <div class="meta" style="margin-bottom:8px">Use TypeSafe JEV to classify new turns before choosing quick or full.
+        If JEV is unavailable or returns an invalid answer, the current classifier is used and the fallback is
+        recorded on the turn. This can enable the triage graph while Graph workflows remains off.</div>
+      <label class="fld">JEV classifier
+        <select id="set-jev-enabled" onfocus="markEditing()">
+          <option value="" ${!st.jev_enabled?"selected":""}>off — use the current classifier</option>
+          <option value="1" ${st.jev_enabled?"selected":""}>on — use JEV for triage</option>
+        </select>
+      </label>
+      <div class="meta" style="margin-top:8px">Saved status: ${st.jev_enabled ? "enabled" : "disabled"}</div>
+      <div style="margin-top:12px"><button class="save" onclick="saveSettings()">Save JEV setting</button>
+        <span class="meta" id="set-jev-msg" style="margin-left:10px"></span></div>
     </div>`;
   },
   tools(d, sub){
@@ -1431,7 +3040,8 @@ const VIEWS = {
     sub = sub || "available";
     const tabs = [["available","Available",t.catalog.length],["results","Results"],
       ["mcp","MCP",t.mcp.servers.length||null],
-      ["subagents","Sub-agents",(d.subagents && d.subagents.runs || []).length || null]];
+      ["subagents","Agents",(typeof bgAgents !== "undefined" && bgAgents
+        ? (bgAgents.agents || []).filter(a => a.enabled).length : 0) || null]];
     let h = subtabBar("tools", tabs, sub);
     if (sub === "results") return h + toolsResults(d);
     if (sub === "mcp") return h + toolsMCP(t);

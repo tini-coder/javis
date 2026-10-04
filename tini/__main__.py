@@ -3,6 +3,11 @@
   tini                       chat in the terminal (default)
     tini dashboard             the browser cockpit → localhost:9000 (+ Telegram if configured)
   tini connections           list configured integrations and their health
+    tini connect google-drive [file.json]  connect Google Drive through OAuth or a token JSON
+    tini connect youtube [client.json]      connect YouTube through browser OAuth
+    tini connect facebook      log the social scanner's browser profile in to Facebook
+    tini connect google-calendar  authorize Google Calendar (writes .tini/token.json)
+    tini connect linkedin      log the social scanner's browser profile in to LinkedIn
   tini voice                 talk to it (needs the [voice] extra)
   tini telegram              phone → laptop (needs TELEGRAM_BOT_TOKEN)
   tini discord               Discord → laptop (needs DISCORD_BOT_TOKEN)
@@ -10,6 +15,8 @@
   tini brief                 morning briefing (calendar + mail + memory) — as a LOOP
   tini gather                same job as a GRAPH: github, web, calendar and
                              memory fetched together, then one digest
+  tini radar                 content ideas for a YouTube creator: youtube,
+                             hacker news, github, your channel -> .tini/radar/*.md
   tini skill install <url>   install a community skill
 """
 
@@ -32,6 +39,54 @@ def main() -> None:
         from tini.integrations import cli_main
 
         sys.exit(cli_main())
+    elif args[0] == "connect" and len(args) >= 2 and args[1] in {"google-drive", "drive"}:
+        from tini.config import load_settings
+        from tini.memory.knowledge.google_drive import connect, connect_from_file
+
+        try:
+            home = load_settings().home
+            cached = connect_from_file(home, args[2]) if len(args) >= 3 else connect(home)
+            print(f"Google Drive credentials cached at {cached}")
+        except (RuntimeError, OSError, ValueError) as exc:
+            print(f"Google Drive connection failed: {exc}")
+            sys.exit(1)
+    elif args[0] == "connect" and len(args) >= 2 and args[1] in {"youtube", "yt"}:
+        from tini.config import load_settings
+        from tini.tools.youtube import connect
+
+        try:
+            cached = connect(load_settings().home, args[2] if len(args) >= 3 else None)
+            print(f"YouTube credentials cached at {cached}")
+        except (RuntimeError, OSError, ValueError) as exc:
+            print(f"YouTube connection failed: {exc}")
+            sys.exit(1)
+    elif args[0] == "connect" and len(args) >= 2 and args[1] in {"google-calendar", "gcal"}:
+        from tini.config import load_settings
+        from tini.tools.calendar import connect_google_calendar
+
+        try:
+            print(f"Google Calendar token saved at {connect_google_calendar(load_settings().home)}")
+        except (RuntimeError, OSError, ValueError) as exc:
+            print(f"Google Calendar connection failed: {exc}")
+            sys.exit(1)
+    elif args[0] == "connect" and len(args) >= 2 and args[1] in {"linkedin", "li"}:
+        from tini.services.scanners.linkedin import connect as connect_linkedin
+
+        print("Opening a browser - log in to LinkedIn there; it closes by itself once you're in.")
+        try:
+            print(f"LinkedIn session saved in {connect_linkedin()}")
+        except (RuntimeError, OSError) as exc:
+            print(f"LinkedIn connection failed: {exc}")
+            sys.exit(1)
+    elif args[0] == "connect" and len(args) >= 2 and args[1] in {"facebook", "fb"}:
+        from tini.services.scanners.facebook import connect
+
+        print("Opening a browser - log in to Facebook there; it closes by itself once you're in.")
+        try:
+            print(f"Facebook session saved in {connect()}")
+        except (RuntimeError, OSError) as exc:
+            print(f"Facebook connection failed: {exc}")
+            sys.exit(1)
     elif args[0] == "voice":
         from tini.gateway.voice import main as voice_main
 
@@ -56,6 +111,10 @@ def main() -> None:
         from tini.ops.gather import main as gather_main
 
         gather_main()
+    elif args[0] == "radar":
+        from tini.ops.radar import main as radar_main
+
+        radar_main()
     elif args[0] == "skill" and len(args) >= 3 and args[1] == "install":
         from tini.memory.procedural.installer import install
 

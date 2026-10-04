@@ -81,6 +81,11 @@ class Settings:
     # --- Memory
     # Consolidate (distill chats into durable facts) only after N new exchanges.
     consolidate_every: int = field(default_factory=lambda: int(os.getenv("TINI_CONSOLIDATE_EVERY", "6")))
+    # Keep one summarizer request bounded when a provider outage leaves a long
+    # backlog. Rounded down to complete user/assistant exchanges at use time.
+    consolidate_batch_rows: int = field(
+        default_factory=lambda: int(os.getenv("TINI_CONSOLIDATE_BATCH_ROWS", "24"))
+    )
     retrieval_top_k: int = field(default_factory=lambda: int(os.getenv("TINI_RETRIEVAL_TOP_K", "4")))
     # 'sqlite' (default, zero setup) or 'supabase' (pgvector upgrade path — see launch-rag).
     semantic_store: str = field(default_factory=lambda: os.getenv("TINI_SEMANTIC_STORE", "sqlite"))
@@ -104,11 +109,30 @@ class Settings:
     youtube: bool = field(
         default_factory=lambda: os.getenv("TINI_YOUTUBE", "") in ("1", "true", "yes")
     )
+    # Read-only Gmail inbox for the CRM section. Token cached in .tini/gmail-token.json;
+    # credentials file path mirrors the Google Drive convention.
+    gmail: bool = field(
+        default_factory=lambda: os.getenv("TINI_GMAIL", "") in ("1", "true", "yes")
+    )
+    gmail_credentials_file: str = field(
+        default_factory=lambda: os.getenv(
+            "GOOGLE_GMAIL_CREDENTIALS_FILE", ".tini/credentials.json"
+        )
+    )
+    tiktok_user_data_dir: str = field(
+        default_factory=lambda: os.getenv("TINI_TIKTOK_USER_DATA_DIR", ".tini/tiktok-profile")
+    )
+    threads_user_data_dir: str = field(
+        default_factory=lambda: os.getenv("TINI_THREADS_USER_DATA_DIR", ".tini/threads-profile")
+    )
     # Give the agent read/write access to Apple Calendar, Mail, Reminders, Notes
     # (macOS; first use triggers the system Automation permission prompts).
     apple_tools: bool = field(
         default_factory=lambda: os.getenv("TINI_APPLE_TOOLS", "") in ("1", "true", "yes")
     )
+    # Markdown vault (e.g. Obsidian). When set, the agent can read and append
+    # monthly rows to <vault>/07 - Products/<product>/03-metrics.md. Unset = tool off.
+    vault: str = field(default_factory=lambda: os.getenv("TINI_VAULT", ""))
     # Read-only GitHub access through the `gh` CLI's own auth (no token here).
     # Off by default and deliberately so: every registered tool ships in every
     # prompt, and reading PRs is maintainer capability, not assistant capability.
@@ -132,6 +156,11 @@ class Settings:
     # the plain loop, so this can never make Tini worse — only faster/cheaper.
     graph_workflows: bool = field(
         default_factory=lambda: os.getenv("TINI_GRAPH_WORKFLOWS", "") in ("1", "true", "yes")
+    )
+    # Use TypeSafe JEV as the structured classifier before the existing triage
+    # route. Failures fall back to the current small-model classifier.
+    jev_enabled: bool = field(
+        default_factory=lambda: os.getenv("TINI_JEV_ENABLED", "") in ("1", "true", "yes")
     )
     # Sidebar section visibility toggles
     show_system: bool = field(

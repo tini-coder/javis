@@ -1,0 +1,16 @@
+{
+  "unique_key": "https://www.facebook.com/search/posts?q=lead+scanner",
+  "url": "https://www.facebook.com/search/posts/?q=Lead Scanner",
+  "method": "GET",
+  "payload": null,
+  "headers": {},
+  "user_data": {
+    "__crawlee": {
+      "state": 6
+    }
+  },
+  "retry_count": 0,
+  "no_retry": false,
+  "loaded_url": "https://www.facebook.com/search/posts/?q=Lead%20Scanner",
+  "handled_at": "2026-09-26 18:17:50.295113+00:00"
+}

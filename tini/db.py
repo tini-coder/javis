@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS facts (
     subject TEXT NOT NULL,         -- who/what the fact is about, e.g. 'alex'
     content TEXT NOT NULL,         -- the fact itself
     source TEXT DEFAULT 'user',    -- 'user' (told directly) or 'consolidation'
+    source_id TEXT DEFAULT NULL,   -- knowledge source that generated this fact
+    source_version_id TEXT DEFAULT NULL, -- exact knowledge version provenance
     created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(
@@ -154,8 +156,121 @@ CREATE TABLE IF NOT EXISTS social_leads (
     intent_level TEXT DEFAULT 'MEDIUM',
     status TEXT DEFAULT 'NEW',  -- 'NEW' (Vừa quét), 'CONTACTED' (Đã liên hệ), 'RESPONDED' (Phản hồi), 'WON' (Thành công), 'CANCELLED' (Đã huỷ)
     posted_at TEXT DEFAULT (datetime('now')),
-    scanned_at TEXT DEFAULT (datetime('now'))
+    scanned_at TEXT DEFAULT (datetime('now')),
+    source_verified INTEGER DEFAULT 0,
+    source_metadata TEXT DEFAULT '{}',
+    is_demo INTEGER DEFAULT 0
 );
+
+-- Knowledge source brain: user-managed source records and immutable versions
+CREATE TABLE IF NOT EXISTS knowledge_groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    created_by INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_role_knowledge_groups (
+    role_id INTEGER NOT NULL REFERENCES auth_roles(id) ON DELETE CASCADE,
+    group_id TEXT NOT NULL REFERENCES knowledge_groups(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (role_id, group_id)
+);
+CREATE TABLE IF NOT EXISTS knowledge_access_migrations (
+    name TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_sources (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    origin TEXT DEFAULT '',
+    group_id TEXT REFERENCES knowledge_groups(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    current_version_id TEXT,
+    pending_version_id TEXT,
+    expires_at TEXT,
+    source_provider TEXT NOT NULL DEFAULT 'upload',
+    external_id TEXT,
+    external_url TEXT,
+    external_mime_type TEXT,
+    external_modified_at TEXT,
+    external_revision_id TEXT,
+    last_synced_at TEXT,
+    sync_error TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_error TEXT DEFAULT '',
+    created_by INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_source_versions (
+    id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL REFERENCES knowledge_sources(id),
+    version_number INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    content_fingerprint TEXT NOT NULL,
+    prepared_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(source_id, version_number)
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_passages (
+    id TEXT PRIMARY KEY,
+    version_id TEXT NOT NULL REFERENCES knowledge_source_versions(id),
+    sequence INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    location TEXT DEFAULT '',
+    UNIQUE(version_id, sequence)
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_passages_fts USING fts5(
+    text, location, content=knowledge_passages, content_rowid=rowid
+);
+
+CREATE TRIGGER IF NOT EXISTS knowledge_passages_ai AFTER INSERT ON knowledge_passages BEGIN
+    INSERT INTO knowledge_passages_fts(rowid, text, location) VALUES (new.rowid, new.text, new.location);
+END;
+CREATE TRIGGER IF NOT EXISTS knowledge_passages_ad AFTER DELETE ON knowledge_passages BEGIN
+    INSERT INTO knowledge_passages_fts(knowledge_passages_fts, rowid, text, location)
+    VALUES ('delete', old.rowid, old.text, old.location);
+END;
+CREATE TRIGGER IF NOT EXISTS knowledge_passages_au AFTER UPDATE ON knowledge_passages BEGIN
+    INSERT INTO knowledge_passages_fts(knowledge_passages_fts, rowid, text, location)
+    VALUES ('delete', old.rowid, old.text, old.location);
+    INSERT INTO knowledge_passages_fts(rowid, text, location)
+    VALUES (new.rowid, new.text, new.location);
+END;
+
+CREATE TABLE IF NOT EXISTS knowledge_preparation_runs (
+    id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL REFERENCES knowledge_sources(id),
+    version_id TEXT NOT NULL REFERENCES knowledge_source_versions(id),
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    error_message TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_citations (
+    id TEXT PRIMARY KEY,
+    answer_id INTEGER,
+    source_id TEXT NOT NULL,
+    source_version_id TEXT NOT NULL,
+    passage_id TEXT,
+    source_title TEXT NOT NULL,
+    passage_text TEXT NOT NULL,
+    location TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_status ON knowledge_sources(status);
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_updated ON knowledge_sources(updated_at);
+CREATE INDEX IF NOT EXISTS idx_knowledge_versions_source ON knowledge_source_versions(source_id, version_number);
+CREATE INDEX IF NOT EXISTS idx_knowledge_runs_source ON knowledge_preparation_runs(source_id, started_at);
 
 -- Social Lead Scanner: Hourly Posting Activity (0-23h for 14d)
 CREATE TABLE IF NOT EXISTS hourly_lead_activity (
@@ -165,6 +280,72 @@ CREATE TABLE IF NOT EXISTS hourly_lead_activity (
     updated_at TEXT DEFAULT (datetime('now')),
     PRIMARY KEY (channel_id, hour_of_day)
 );
+
+-- CRM workflows (tini/services/workflows.py): a drag-and-drop graph, applied to
+-- leads. One run per (workflow, lead); every step it takes lands in events.
+CREATE TABLE IF NOT EXISTS crm_workflows (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    graph TEXT NOT NULL DEFAULT '{}',     -- {nodes, edges, stopOnReply, stopOnConversion}
+    updated_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS crm_workflow_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workflow_id TEXT NOT NULL REFERENCES crm_workflows(id),
+    lead_id INTEGER NOT NULL REFERENCES social_leads(id),
+    status TEXT NOT NULL DEFAULT 'running',   -- running | waiting | done | stopped | failed
+    current_node TEXT,
+    wake_at TEXT,                              -- set while a Delay node is waiting
+    last_event TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_wake ON crm_workflow_runs(status, wake_at);
+CREATE TABLE IF NOT EXISTS crm_workflow_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES crm_workflow_runs(id),
+    node_id TEXT,
+    detail TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+-- What an Action node produces: a message for a human to review and send.
+CREATE TABLE IF NOT EXISTS crm_message_drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER REFERENCES crm_workflow_runs(id),
+    lead_id INTEGER NOT NULL REFERENCES social_leads(id),
+    channel TEXT NOT NULL,
+    subject TEXT DEFAULT '',
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',    -- pending | sent | discarded
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
+-- Background agents (tini/subagents/background.py, spec 031): sub-agents that run
+-- on a schedule and post warnings/urgent findings into chat.
+CREATE TABLE IF NOT EXISTS background_agents (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    tools TEXT NOT NULL DEFAULT '[]',
+    schedule TEXT NOT NULL DEFAULT 'manual',    -- manual | interval | daily
+    every_minutes INTEGER DEFAULT 60,
+    daily_at TEXT DEFAULT '08:00',               -- HH:MM, machine local time
+    notify_level TEXT NOT NULL DEFAULT 'warning',
+    enabled INTEGER NOT NULL DEFAULT 0,
+    running INTEGER NOT NULL DEFAULT 0,
+    next_run_at TEXT,                            -- local ISO time
+    last_run_at TEXT
+);
+CREATE TABLE IF NOT EXISTS background_agent_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    status TEXT NOT NULL,                        -- running | completed | failed
+    agent_level TEXT, jev_level TEXT, level TEXT,
+    title TEXT, result TEXT,
+    notified INTEGER DEFAULT 0, note TEXT DEFAULT '',
+    started_at TEXT, finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_bg_runs_agent ON background_agent_runs(agent_id, id);
 
 -- Social Lead Scanner: Background Scan Jobs
 CREATE TABLE IF NOT EXISTS scan_jobs (
@@ -176,6 +357,128 @@ CREATE TABLE IF NOT EXISTS scan_jobs (
     error_message TEXT DEFAULT '',
     started_at TEXT DEFAULT (datetime('now')),
     completed_at TEXT
+);
+
+-- Signal Intelligence: normalized research runs and explainable opportunity records.
+CREATE TABLE IF NOT EXISTS signal_research_runs (
+    id TEXT PRIMARY KEY,
+    query TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'research',
+    region TEXT NOT NULL DEFAULT 'global',
+    category TEXT NOT NULL DEFAULT 'all',
+    recency_window TEXT NOT NULL DEFAULT '30d',
+    status TEXT NOT NULL DEFAULT 'QUEUED',
+    requested_sources TEXT NOT NULL DEFAULT '[]',
+    source_results TEXT NOT NULL DEFAULT '{}',
+    error_message TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    started_at TEXT,
+    completed_at TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS signal_raw_signals (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES signal_research_runs(id),
+    source TEXT NOT NULL,
+    source_id TEXT DEFAULT '',
+    canonical_url TEXT DEFAULT '',
+    title TEXT DEFAULT '',
+    content_excerpt TEXT DEFAULT '',
+    published_at TEXT,
+    collected_at TEXT NOT NULL,
+    access_state TEXT NOT NULL DEFAULT 'available',
+    fingerprint TEXT NOT NULL,
+    UNIQUE(run_id, fingerprint)
+);
+
+CREATE TABLE IF NOT EXISTS signal_clusters (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES signal_research_runs(id),
+    topic TEXT NOT NULL,
+    audience TEXT DEFAULT '',
+    category TEXT DEFAULT '',
+    what_summary TEXT DEFAULT '',
+    why_summary TEXT DEFAULT '',
+    intent_breakdown TEXT NOT NULL DEFAULT '{}',
+    trend_state TEXT DEFAULT 'STABLE',
+    trend_window TEXT DEFAULT '',
+    trend_change REAL DEFAULT 0,
+    evidence_count INTEGER DEFAULT 0,
+    first_seen_at TEXT,
+    last_seen_at TEXT,
+    confidence REAL DEFAULT 0,
+    confidence_rationale TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'ACTIVE'
+);
+
+CREATE TABLE IF NOT EXISTS signal_opportunities (
+    id TEXT PRIMARY KEY,
+    cluster_id TEXT NOT NULL REFERENCES signal_clusters(id),
+    demand_score REAL DEFAULT 0,
+    intent_score REAL DEFAULT 0,
+    trend_score REAL DEFAULT 0,
+    competition_score REAL DEFAULT 0,
+    monetization_score REAL DEFAULT 0,
+    opportunity_score REAL DEFAULT 0,
+    confidence REAL DEFAULT 0,
+    recommended_action TEXT DEFAULT '',
+    action_rationale TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS signal_evidence (
+    id TEXT PRIMARY KEY,
+    cluster_id TEXT NOT NULL REFERENCES signal_clusters(id),
+    signal_id TEXT NOT NULL REFERENCES signal_raw_signals(id),
+    source TEXT NOT NULL,
+    source_reference TEXT DEFAULT '',
+    excerpt TEXT DEFAULT '',
+    published_at TEXT,
+    collected_at TEXT NOT NULL,
+    relationship TEXT DEFAULT '',
+    access_state TEXT NOT NULL DEFAULT 'available'
+);
+
+CREATE INDEX IF NOT EXISTS idx_signal_runs_updated ON signal_research_runs(updated_at);
+CREATE INDEX IF NOT EXISTS idx_signal_signals_run ON signal_raw_signals(run_id, collected_at);
+CREATE INDEX IF NOT EXISTS idx_signal_clusters_run ON signal_clusters(run_id);
+CREATE INDEX IF NOT EXISTS idx_signal_opportunities_cluster ON signal_opportunities(cluster_id);
+CREATE INDEX IF NOT EXISTS idx_signal_evidence_cluster ON signal_evidence(cluster_id);
+
+CREATE TABLE IF NOT EXISTS signal_product_matches (
+    id TEXT PRIMARY KEY,
+    opportunity_id TEXT NOT NULL REFERENCES signal_opportunities(id),
+    product_name TEXT NOT NULL,
+    category TEXT DEFAULT '',
+    match_rationale TEXT DEFAULT '',
+    program_reference TEXT DEFAULT '',
+    verification_state TEXT NOT NULL DEFAULT 'unverified',
+    checked_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS signal_content_opportunities (
+    id TEXT PRIMARY KEY,
+    opportunity_id TEXT NOT NULL REFERENCES signal_opportunities(id),
+    cluster_id TEXT NOT NULL REFERENCES signal_clusters(id),
+    audience TEXT DEFAULT '',
+    problem TEXT DEFAULT '',
+    suggested_angle TEXT NOT NULL,
+    evidence_summary TEXT DEFAULT '',
+    source_date TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS signal_crm_handoffs (
+    id TEXT PRIMARY KEY,
+    opportunity_id TEXT NOT NULL UNIQUE REFERENCES signal_opportunities(id),
+    cluster_id TEXT NOT NULL REFERENCES signal_clusters(id),
+    target_lead_id INTEGER REFERENCES social_leads(id),
+    eligibility_reason TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 """
 
@@ -198,6 +501,16 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_log ADD COLUMN meta TEXT")
         conn.commit()
 
+    signal_run_cols = {r[1] for r in conn.execute("PRAGMA table_info(signal_research_runs)").fetchall()}
+    for name, definition in {
+        "mode": "TEXT NOT NULL DEFAULT 'research'",
+        "region": "TEXT NOT NULL DEFAULT 'global'",
+        "category": "TEXT NOT NULL DEFAULT 'all'",
+        "recency_window": "TEXT NOT NULL DEFAULT '30d'",
+    }.items():
+        if name not in signal_run_cols:
+            conn.execute(f"ALTER TABLE signal_research_runs ADD COLUMN {name} {definition}")
+
     # Migration for social_leads table
     sl_cols = {r[1] for r in conn.execute("PRAGMA table_info(social_leads)").fetchall()}
     if "status" not in sl_cols:
@@ -208,6 +521,55 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE social_leads ADD COLUMN company_name TEXT DEFAULT ''")
     if "post_url" not in sl_cols:
         conn.execute("ALTER TABLE social_leads ADD COLUMN post_url TEXT DEFAULT ''")
+    if "source_verified" not in sl_cols:
+        conn.execute("ALTER TABLE social_leads ADD COLUMN source_verified INTEGER DEFAULT 0")
+    if "source_metadata" not in sl_cols:
+        conn.execute("ALTER TABLE social_leads ADD COLUMN source_metadata TEXT DEFAULT '{}'")
+    if "is_demo" not in sl_cols:
+        conn.execute("ALTER TABLE social_leads ADD COLUMN is_demo INTEGER DEFAULT 0")
+    job_cols = {r[1] for r in conn.execute("PRAGMA table_info(scan_jobs)").fetchall()}
+    if "progress" not in job_cols:   # JSON [{at, step}], shown live on #crm/scan
+        conn.execute("ALTER TABLE scan_jobs ADD COLUMN progress TEXT DEFAULT '[]'")
+    if "tags" not in sl_cols:   # JSON list, written by workflow Tag nodes
+        conn.execute("ALTER TABLE social_leads ADD COLUMN tags TEXT DEFAULT '[]'")
+    conn.execute(
+        "UPDATE social_leads SET is_demo = 1 WHERE channel_id = 'linkedin' "
+        "AND external_post_id IS NULL AND is_demo = 0"
+    )
+    source_cols = {r[1] for r in conn.execute("PRAGMA table_info(knowledge_sources)").fetchall()}
+    if "pending_version_id" not in source_cols:
+        conn.execute("ALTER TABLE knowledge_sources ADD COLUMN pending_version_id TEXT")
+    if "expires_at" not in source_cols:
+        conn.execute("ALTER TABLE knowledge_sources ADD COLUMN expires_at TEXT")
+    fact_cols = {r[1] for r in conn.execute("PRAGMA table_info(facts)").fetchall()}
+    if "source_id" not in fact_cols:
+        conn.execute("ALTER TABLE facts ADD COLUMN source_id TEXT DEFAULT NULL")
+    if "source_version_id" not in fact_cols:
+        conn.execute("ALTER TABLE facts ADD COLUMN source_version_id TEXT DEFAULT NULL")
+    source_columns = {
+        "source_provider": "TEXT NOT NULL DEFAULT 'upload'",
+        "external_id": "TEXT",
+        "external_url": "TEXT",
+        "external_mime_type": "TEXT",
+        "external_modified_at": "TEXT",
+        "external_revision_id": "TEXT",
+        "last_synced_at": "TEXT",
+        "sync_error": "TEXT DEFAULT ''",
+    }
+    for name, definition in source_columns.items():
+        if name not in source_cols:
+            conn.execute(f"ALTER TABLE knowledge_sources ADD COLUMN {name} {definition}")
+    marker = conn.execute(
+        "SELECT 1 FROM knowledge_access_migrations WHERE name = 'seed_existing_role_groups'"
+    ).fetchone()
+    if marker is None:
+        conn.execute(
+            "INSERT OR IGNORE INTO auth_role_knowledge_groups(role_id, group_id) "
+            "SELECT r.id, g.id FROM auth_roles r CROSS JOIN knowledge_groups g"
+        )
+        conn.execute(
+            "INSERT INTO knowledge_access_migrations(name) VALUES ('seed_existing_role_groups')"
+        )
     conn.commit()
 
 

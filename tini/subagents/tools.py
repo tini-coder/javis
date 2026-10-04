@@ -11,6 +11,9 @@ from tini.loop.agent import run_loop
 from tini.runtime.session import Session
 from tini.subagents.manager import SubAgentManager
 from tini.subagents.models import SubAgentSpec
+from tini.subagents.orchestrator import SpecialistOrchestrator
+from tini.subagents.router import route_specialist
+from tini.subagents.specialists import default_specialists
 from tini.tools.registry import Tool, ToolRegistry
 
 
@@ -21,7 +24,7 @@ def make_tools(settings: Settings, parent_tools: ToolRegistry, client) -> tuple[
             raise ValueError(f"working directory '{spec.cwd}' doesn't exist")
         child = ToolRegistry()
         allowed = set(spec.tool_names)
-        if not allowed:
+        if not allowed and spec.inherit_tools:
             subagent_tool_names = {"spawn_subagent", "spawn_subagents", "list_subagents", "get_subagent_result", "cancel_subagent"}
             allowed = set(parent_tools._tools.keys()) - subagent_tool_names
         else:
@@ -48,6 +51,11 @@ def make_tools(settings: Settings, parent_tools: ToolRegistry, client) -> tuple[
         return result.reply, result.usage
 
     manager = SubAgentManager(run_child, state_path=settings.home / "subagents.json")
+    orchestrator = SpecialistOrchestrator(
+        manager, parent_tools, default_specialists(settings.home / "specialists.json"), max_tasks=4,
+        state_path=settings.home / "orchestrations.json",
+    )
+    manager.orchestrator = orchestrator
 
     def spawn_subagent(task: str = "", label: str = "subagent", model: str = "",
                        system: str = "", tool_names: list[str] | None = None,
@@ -97,6 +105,32 @@ def make_tools(settings: Settings, parent_tools: ToolRegistry, client) -> tuple[
         run = manager.cancel(run_id)
         return json.dumps(run, ensure_ascii=True) if run else f"No sub-agent run '{run_id}' found."
 
+    def orchestrate_specialists(tasks: list[dict] | None = None,
+                                parent_session_id: str = "default",
+                                _notify=None) -> str:
+        try:
+            return orchestrator.run_json(tasks or [], parent_session_id=parent_session_id,
+                                         observer=_notify)
+        except (TypeError, ValueError) as exc:
+            return f"orchestrate_specialists rejected: {exc}"
+
+    def route_to_specialist(message: str = "", parent_session_id: str = "default",
+                            _notify=None) -> str:
+        decision = route_specialist(message, orchestrator.registry)
+        if decision is None:
+            if _notify:
+                _notify("specialist_route", {"decision": "leader", "reason": "ambiguous or unsupported intent"})
+            return json.dumps({"decision": "leader", "reason": "ambiguous or unsupported intent"})
+        if _notify:
+            _notify("specialist_route", {"decision": decision.specialist,
+                                          "confidence": decision.confidence,
+                                          "reason": decision.reason})
+        return orchestrator.run_json([{
+            "task_id": "routed",
+            "specialist": decision.specialist,
+            "task": message,
+        }], parent_session_id=parent_session_id, observer=_notify)
+
     common = {"type": "string"}
     return [
         Tool("spawn_subagent", "Run an isolated child and return its result; use background=true only when you do not need the result now.", {
@@ -121,4 +155,17 @@ def make_tools(settings: Settings, parent_tools: ToolRegistry, client) -> tuple[
         Tool("cancel_subagent", "Cancel a queued or running native child agent.", {
             "type": "object", "properties": {"run_id": common}, "required": ["run_id"]},
              cancel_subagent),
+        Tool("orchestrate_specialists",
+             "Run up to four named specialists in parallel and return ordered findings plus failures.", {
+                 "type": "object", "properties": {
+                     "tasks": {"type": "array", "items": {"type": "object", "properties": {
+                         "task_id": common, "specialist": common, "task": common,
+                     }, "required": ["specialist", "task"]}},
+                     "parent_session_id": common,
+                 }, "required": ["tasks"]}, orchestrate_specialists, wants_notify=True),
+        Tool("route_to_specialist",
+             "Automatically route a request to the best registered specialist; ambiguous requests stay with the leader.", {
+                 "type": "object", "properties": {
+                     "message": common, "parent_session_id": common,
+                 }, "required": ["message"]}, route_to_specialist, wants_notify=True),
     ], manager

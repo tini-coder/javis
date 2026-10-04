@@ -68,10 +68,17 @@ class SqliteFactStore:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
-    def add(self, subject: str, content: str, source: str = "user") -> None:
+    def add(
+        self,
+        subject: str,
+        content: str,
+        source: str = "user",
+        source_id: str | None = None,
+        source_version_id: str | None = None,
+    ) -> None:
         self.conn.execute(
-            "INSERT INTO facts (subject, content, source) VALUES (?,?,?)",
-            (subject.lower().strip(), content, source),
+            "INSERT INTO facts (subject, content, source, source_id, source_version_id) VALUES (?,?,?,?,?)",
+            (subject.lower().strip(), content, source, source_id, source_version_id),
         )
         self.conn.commit()
 

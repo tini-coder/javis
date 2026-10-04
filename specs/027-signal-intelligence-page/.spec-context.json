@@ -1,0 +1,31 @@
+{
+  "workflow": "speckit",
+  "specName": "Signal Intelligence Page",
+  "branch": "subagent",
+  "currentStep": "tasks",
+  "status": "ready-to-implement",
+  "history": [
+    {
+      "step": "specify",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-09-19T15:11:57.453Z"
+    },
+    {
+      "step": "plan",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-09-19T15:15:59.752Z"
+    },
+    {
+      "step": "tasks",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-09-19T15:20:32.012Z"
+    }
+  ],
+  "telemetryInstanceId": "2a7108ed-209e-419b-bc15-db2d835df5b8"
+}

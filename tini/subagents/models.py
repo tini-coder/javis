@@ -23,6 +23,7 @@ class SubAgentSpec:
     timeout_seconds: int = 300
     max_iterations: int = 10
     depth: int = 0
+    inherit_tools: bool = True
 
 
 @dataclass

@@ -60,7 +60,7 @@ def test_connection_display_groups_stay_in_product_order():
     the display map used to keep the wrong half. Notion is the episodic store,
     Supabase the semantic one, and every hosted memory service that joins them
     is semantic too — none of it is generic storage."""
-    assert 'const CONNECTION_GROUPS = ["Channels", "Productivity", "Memory", "Tools"]' in JS_SRC
+    assert 'const CONNECTION_GROUPS = ["Channels", "Productivity", "CRM", "Memory", "Tools"]' in JS_SRC
 
 
 def test_every_registry_group_has_a_display_name():

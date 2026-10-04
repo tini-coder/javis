@@ -62,6 +62,20 @@ As a Marketer, I want to click "📥 Xuất Excel (trang này: 100)" so that I c
 **Acceptance Scenarios**:
 1. **Given** a filtered list of leads, **When** clicking "Xuất Excel", **Then** the browser downloads the dataset in CSV format with UTF-8 encoding.
 
+### User Story 4 - Xuất Lead lên Google Drive (Priority: P2)
+
+As a Marketer, I want to export the current filtered lead list as an Excel-compatible file to Google Drive so that I can share and reuse the campaign data from a Drive link.
+
+**Why this priority**: The current browser-only CSV download does not provide a durable shared artifact or a Drive URL for the sales workflow.
+
+**Independent Test**: With Google Drive connected, click the export action on `#crm/leads`, verify that an Excel-compatible file is created in Drive, and open the returned Drive link.
+
+**Acceptance Scenarios**:
+1. **Given** an authenticated user is viewing filtered leads, **When** they choose export to Google Drive, **Then** the current filtered rows are uploaded as an Excel-compatible file and the app opens the returned Drive link.
+2. **Given** Google Drive is not connected or the token only has read-only scope, **When** the user exports to Drive, **Then** the app explains that Drive write authorization is required and does not lose the local export path.
+3. **Given** the export contains commas, quotes, newlines, Vietnamese text, or empty fields, **When** it is opened from Drive, **Then** the spreadsheet preserves UTF-8 text and cell boundaries.
+4. **Given** the Drive upload fails, **When** the user retries or uses the local export action, **Then** the browser remains usable and no incomplete Drive link is presented.
+
 ---
 
 ## 3. Key Entities & Database Schema
@@ -91,6 +105,7 @@ As a Marketer, I want to click "📥 Xuất Excel (trang này: 100)" so that I c
 | `PUT` | `/api/crm/leads/{lead_id}/status` | Update lead status (`status`) |
 | `DELETE` | `/api/crm/leads/{lead_id}` | Delete/archive lead |
 | `GET` | `/api/crm/leads/export` | Download CSV export file |
+| `POST` | `/api/crm/leads/export/drive` | Upload the current filtered lead export to Google Drive and return a web link |
 
 ---
 
@@ -100,3 +115,5 @@ As a Marketer, I want to click "📥 Xuất Excel (trang này: 100)" so that I c
 - **SC-002**: Status update dropdown persists to DB and updates UI in under 100ms.
 - **SC-003**: Search & filter responses update table in real time with zero page reload.
 - **SC-004**: Export to CSV generates valid UTF-8 spreadsheet containing all active filters.
+- **SC-005**: An authorized user can create and open a Drive export link for the current filtered lead list in under 30 seconds under normal network conditions.
+- **SC-006**: Drive exports preserve all eight existing columns and UTF-8 lead content, including Vietnamese names and AI reasons.

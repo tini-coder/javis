@@ -1,0 +1,16 @@
+{
+  "unique_key": "https://www.facebook.com/groups/aiartworksvn",
+  "url": "https://www.facebook.com/groups/aiartworksvn",
+  "method": "GET",
+  "payload": null,
+  "headers": {},
+  "user_data": {
+    "__crawlee": {
+      "state": 4
+    }
+  },
+  "retry_count": 0,
+  "no_retry": false,
+  "loaded_url": "https://www.facebook.com/groups/aiartworksvn",
+  "handled_at": "2026-10-02 07:52:36.782444+00:00"
+}

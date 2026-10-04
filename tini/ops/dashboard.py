@@ -21,6 +21,8 @@ Bound to 127.0.0.1 only. For deep trace waterfalls use Phoenix (`make trace`).
 from __future__ import annotations
 
 import json
+import csv
+import io
 import os
 import shutil
 import threading
@@ -33,7 +35,7 @@ from pathlib import Path
 from tini import db
 from tini.config import load_settings
 from tini.db import connect
-from tini.ops import social_leads
+from tini.ops import signal_intelligence, social_leads
 from tini.integrations import (
     apply_integration,
     apply_provider,
@@ -42,7 +44,9 @@ from tini.integrations import (
     list_providers,
     test_integration,
 )
-from tini.ops import auth, browser_agent, commands, compare_history
+from tini.ops import auth, browser_agent, commands, compare_history, jev_arena
+from tini.ops.alerts import demo_alerts, handle_webhook_event, list_alerts, register_alert_listener, verify_webhook_auth
+from tini.tools.browser import screen_path
 from tini.ops.arena import (
     compare_clear,
     compare_delete_run,
@@ -64,7 +68,53 @@ PORT = 9000
 STATIC = Path(__file__).resolve().parent / "static"
 
 
-def chat(message: str, permissions: set[str] | None = None, actor_id: int | None = None) -> dict:
+def crm_leads_csv(leads: list[dict]) -> bytes:
+    """Serialize the visible CRM rows as an Excel-compatible UTF-8 CSV."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow(["STT", "Tên khách hàng", "Kênh", "Lý do AI", "SĐT", "Email", "Trạng thái", "Tệp khách hàng"])
+    for index, lead in enumerate(leads, 1):
+        writer.writerow([
+            index,
+            lead.get("author_name") or "",
+            lead.get("channel_id") or "",
+            lead.get("ai_reason") or lead.get("content_snippet") or "",
+            lead.get("phone_number") or "",
+            lead.get("email") or "",
+            lead.get("status") or "NEW",
+            lead.get("segment_name") or "",
+        ])
+    return output.getvalue().encode("utf-8-sig")
+
+
+def youtube_comments_csv(comments: list[dict]) -> bytes:
+    """Serialize synced YouTube comments and replies as an Excel-compatible CSV."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow([
+        "Comment ID", "Thread ID", "Parent ID", "Type", "Video", "Video ID",
+        "Author", "Author Channel ID", "Text", "Likes", "Published", "Updated",
+    ])
+    for comment in comments:
+        writer.writerow([
+            comment.get("comment_id") or "",
+            comment.get("thread_id") or "",
+            comment.get("parent_id") or "",
+            "Reply" if comment.get("is_reply") else "Top-level",
+            comment.get("video_title") or "",
+            comment.get("video_id") or "",
+            comment.get("author") or "",
+            comment.get("author_channel_id") or "",
+            comment.get("text") or "",
+            comment.get("like_count", 0),
+            comment.get("published_at") or "",
+            comment.get("updated_at") or "",
+        ])
+    return output.getvalue().encode("utf-8-sig")
+
+
+def chat(message: str, permissions: set[str] | None = None, actor_id: int | None = None,
+         user: dict | None = None) -> dict:
     """One turn, one JSON result — the non-streaming door to the same room.
 
     The dashboard itself uses /api/chat/stream; this exists for scripts and for
@@ -80,12 +130,12 @@ def chat(message: str, permissions: set[str] | None = None, actor_id: int | None
         if kind == "done":
             final.update(ev)
 
-    chat_stream(message, collect_done, permissions=permissions, actor_id=actor_id)
+    chat_stream(message, collect_done, permissions=permissions, actor_id=actor_id, user=user)
     return final
 
 
 def chat_stream(message: str, emit, permissions: set[str] | None = None,
-                actor_id: int | None = None) -> None:
+                actor_id: int | None = None, user: dict | None = None) -> None:
     """Run one turn, calling emit(kind, event) for every harness event AS it
     happens — gate decision, tool calls, and the reply text token by token —
     so the browser can show thinking stream in (like the CLI/voice do). Ends
@@ -109,17 +159,23 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None,
     with agent_lock:
         agent = get_agent()
         maybe_rotate_session(agent)
+        previous_user = agent.session.user
         previous_permissions = agent.tools.permissions
         previous_actor_id = agent.tools.actor_id
         agent.tools.permissions = permissions
         agent.tools.actor_id = actor_id
+        agent.session.user = user
         start = datetime.now(UTC)
         try:
-            result = agent.respond(message, observer=observer, source="dashboard", stream=True)
+            # Consolidation is deferred until after 'done' (below): it is its
+            # own model call, and the reply should not wait on it.
+            result = agent.respond(message, observer=observer, source="dashboard",
+                                   stream=True, defer_consolidation=True)
             latency_ms = int((datetime.now(UTC) - start).total_seconds() * 1000)
         finally:
             agent.tools.permissions = previous_permissions
             agent.tools.actor_id = previous_actor_id
+            agent.session.user = previous_user
 
     gate = next((e for e in events if e["kind"] == "gate"), None)
     cons = next((e for e in events if e["kind"] == "consolidation"), None)
@@ -134,14 +190,18 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None,
                    "reason": (triage or {}).get("reason", "")} if route else None),
         "tools": [{"tool": c["tool"], "args": c["args"], "output": c["output"],
                    "status": _tool_status(c["output"]),
-                   "summary": (c["output"] or "").split(". ")[0][:120]} for c in result.tool_calls],
+                   "summary": (c["output"] or "").split(". ")[0].split("\n")[0][:120]} for c in result.tool_calls],
         "consolidation": {"new_facts": cons["new_facts"]} if cons else None,
+        # the thread this turn was saved to — an idle rotation may have moved it
+        "session_id": agent.session.session_id,
         "iterations": result.iterations,
         "usage": result.usage,
         "latency_ms": latency_ms,
         # which brain answered — shown per card; a quick graph turn was the small model
         "model": agent.settings.small_model if quick else agent.settings.model,
     })
+    with agent_lock:
+        agent.consolidate(notify=lambda kind, ev: emit(kind, ev))
 
 
 # A NAME -> runner table, never a dynamic import of whatever the browser sent.
@@ -455,6 +515,20 @@ def collect(permissions: set[str] | None = None) -> dict:
     # Peek at the shared agent WITHOUT building one — a page load should never
     # pay for an agent nobody has chatted with yet.
     live = browser_agent.current()
+    facts = rows("SELECT id, subject, content, source, created_at FROM facts ORDER BY id DESC")
+    facts_source = "sqlite"
+    facts_error = ""
+    if settings.semantic_store != "sqlite":
+        facts_source = settings.semantic_store
+        if live is not None:
+            try:
+                facts = live.memory.facts.list()
+            except Exception as exc:
+                facts = []
+                facts_error = str(exc)
+        else:
+            facts = []
+            facts_error = "Start a chat to load the active semantic backend."
 
     # --- graph workflows: topology straight from the engine (never hand-drawn,
     # so the picture can't drift) + quick/full split from the trace events
@@ -501,16 +575,28 @@ def collect(permissions: set[str] | None = None) -> dict:
                        for e in events[-200:]][::-1],
         "trace_file": (trace_files[-1].name if trace_files else None),
         "trace_errors": trace_errors,
-        "facts": rows("SELECT id, subject, content, source, created_at FROM facts ORDER BY id DESC"),
+        "facts": facts,
+        "facts_source": facts_source,
+        "facts_error": facts_error,
         "episodes": episodes_data["items"],
         "episodes_source": episodes_data["source"],
         "episodes_error": episodes_data["error"],
         "soul": (home / "SOUL.md").read_text(encoding="utf-8") if (home / "SOUL.md").exists() else "",
         "chat_pending": conn.execute("SELECT COUNT(*) FROM chat_log WHERE consolidated=0").fetchone()[0],
         "chat_log": rows("SELECT role, content, consolidated, source, session_id, created_at FROM chat_log ORDER BY id DESC LIMIT 80")[::-1],
+        "alerts": list_alerts(),
         "sessions": session_list(conn),
         "current_session": (live.session.session_id if live is not None else dash_session()),
         "consolidate_every": settings.consolidate_every,
+        "consolidate_batch_rows": settings.consolidate_batch_rows,
+        "consolidation": ({
+            "status": live.memory.last_consolidation.status,
+            "selected_rows": live.memory.last_consolidation.selected_rows,
+            "facts_written": live.memory.last_consolidation.facts_written,
+            "pending_rows": live.memory.last_consolidation.pending_rows,
+            "error": live.memory.last_consolidation.error,
+        } if live is not None else {"status": "not_run", "selected_rows": 0,
+                                  "facts_written": 0, "pending_rows": 0, "error": ""}),
         "calendar": rows('SELECT title, start, "end", attendees, created_at FROM calendar_events ORDER BY start'),
         "outbox": outbox,
         "skills": skills,
@@ -700,15 +786,26 @@ def tools_info(permissions: set[str] | None = None) -> dict:
 
 
 def subagents_info() -> dict:
-    """Return live native child runs without creating the agent on page load."""
+    """Return specialist configuration and live runs without creating an agent."""
     settings = load_settings()
     live = browser_agent.current()
     manager = getattr(getattr(live, "tools", None), "subagent_manager", None)
+    orchestrator = getattr(manager, "orchestrator", None)
+    registry = getattr(orchestrator, "registry", None)
+    if registry is None:
+        # The agent is lazy, but the specialist catalog is static configuration
+        # and should be visible as soon as the dashboard opens.
+        from tini.subagents.specialists import default_specialists
+
+        registry = default_specialists(settings.home / "specialists.json")
+    specialists = registry.as_dicts()
     # The manager is created lazily with the dashboard agent. Do not report the
     # feature as disabled just because nobody has opened a chat yet; the POST
     # action can create that agent when the user presses Spawn.
     return {"enabled": bool(settings.experimental),
             "runs": manager.list() if manager else [],
+            "orchestrations": orchestrator.records() if orchestrator else [],
+            "specialists": specialists,
             "max_workers": manager.max_workers if manager else 0,
             "max_depth": manager.max_depth if manager else 0,
             "default_model": settings.model or "",
@@ -723,6 +820,29 @@ def subagent_action(payload: dict) -> dict:
     with agent_lock:
         agent = browser_agent.get_agent()
         manager = getattr(agent.tools, "subagent_manager", None)
+        if action == "update_specialist":
+            from tini.subagents.specialists import default_specialists
+
+            orchestrator = getattr(manager, "orchestrator", None)
+            registry = orchestrator.registry if orchestrator else default_specialists(
+                load_settings().home / "specialists.json"
+            )
+            name = str(payload.get("name", "")).strip()
+            try:
+                changes = {
+                    "capability": str(payload.get("capability", "")).strip(),
+                    "system": str(payload.get("system", "")).strip(),
+                    "tool_names": payload.get("tool_names") or [],
+                    "model": str(payload.get("model", "")).strip(),
+                    "timeout_seconds": int(payload.get("timeout_seconds", 300)),
+                    "max_iterations": int(payload.get("max_iterations", 10)),
+                    "output_contract": str(payload.get("output_contract", "")).strip(),
+                }
+                updated = registry.update(name, **changes)
+                registry.save(load_settings().home / "specialists.json")
+                return {"specialist": registry.as_dicts()[registry.names().index(updated.name)]}
+            except (TypeError, ValueError) as exc:
+                return {"error": str(exc)}
         if manager is None:
             return {"error": "native sub-agents are off; set TINI_EXPERIMENTAL=1 and restart"}
         if action == "cancel":
@@ -1066,6 +1186,32 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/api/alerts/stream":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache, no-transform")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+
+            def emit(event):
+                try:
+                    payload = json.dumps({"type": "alert", "event": event}, default=str)
+                    self.wfile.write(f"data: {payload}\n\n".encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            listener = register_alert_listener(emit)
+            try:
+                while True:
+                    time.sleep(30)
+                    if self.connection is None:
+                        break
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                listener()
+            return
         if self.path == "/api/auth":
             conn, user = self._db_user()
             self._send_json({"setup_required": auth.user_count(conn) == 0,
@@ -1073,11 +1219,23 @@ class Handler(BaseHTTPRequestHandler):
                              "permissions": auth.PERMISSIONS})
             conn.close()
             return
+        if self.path.startswith("/api/webhooks/") or self.path == "/api/webhook":
+            if not verify_webhook_auth(dict(self.headers)):
+                self._send_json({"error": "unauthorized"}, 401)
+                return
         user = self._guard() if self.path.startswith("/api/") else None
         if self.path.startswith("/api/") and user is None:
             return
+        if self.path.startswith("/api/knowledge") and not self._require(user, "memory.read"):
+            return
+        if self.path.startswith("/api/signal-intelligence") and not self._require(user, "settings.read"):
+            return
         get_permissions = {
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
+            "/api/radar": "settings.read", "/api/workflows": "settings.read",
+            "/api/crm/upcoming": "settings.read", "/api/crm/overdue": "settings.read",
+            "/api/agents": "settings.read",
+            "/api/jev-arena/suites": "settings.read", "/api/jev-arena/history": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
             "/api/roles": "admin.roles", "/api/users": "admin.roles",
             "/api/subagents": "settings.read", "/api/harness-version": "settings.read",
@@ -1097,6 +1255,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/compare/history":
             runs = compare_history.load_runs(load_settings().home)
             self._send(json.dumps(history_response(runs)).encode(), "application/json")
+        elif self.path == "/api/jev-arena/suites":
+            self._send_json({"suites": jev_arena.suites()})
+        elif self.path == "/api/jev-arena/history":
+            self._send_json(jev_arena.history_response(load_settings().home))
         elif self.path.startswith("/api/memory-arena/stores"):
             # What each configured store holds right now. On demand only —
             # every hosted backend here is a live round trip, and a dashboard
@@ -1202,6 +1364,203 @@ class Handler(BaseHTTPRequestHandler):
             stats = social_leads.get_crm_lead_stats(conn)
             conn.close()
             self._send_json(stats)
+        elif self.path.startswith("/api/social-leads/jobs/"):
+            conn, _ = self._db_user()
+            job = social_leads.get_scan_job(conn, int(self.path.rsplit("/", 1)[1].split("?")[0]))
+            conn.close()
+            self._send_json({"job": job} if job else {"error": "not_found"}, 200 if job else 404)
+        elif self.path.startswith("/api/social-leads/login-status"):
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.services.scanners import login
+            channel = parse_qs(urlparse(self.path).query).get("channel_id", [""])[0]
+            self._send_json(login.status(channel))
+        elif self.path == "/api/agents" or self.path.startswith("/api/agents/runs"):
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.subagents import background
+            conn, _ = self._db_user()
+            if self.path == "/api/agents":
+                self._send_json({"agents": background.list_agents(conn), "runs": background.list_runs(conn),
+                                 "tools": background.allowed_tools(sorted(getattr(get_agent().tools, "_tools", {})))})
+            else:
+                aid = parse_qs(urlparse(self.path).query).get("agent_id", [""])[0]
+                self._send_json({"runs": background.list_runs(conn, aid)})
+            conn.close()
+        elif self.path.startswith("/api/crm/overdue"):
+            from tini.ops.overdue import overdue
+            agent = get_agent()
+            tools = getattr(agent.tools, "_tools", {})
+            # Linear lives behind the agent's MCP bridge; read it directly, not via a turn.
+            call = ((lambda name, args: tools[name].fn(**args))
+                    if "linear_list_issues" in tools else None)
+            self._send_json(overdue(load_settings().home, call, refresh="refresh=1" in self.path))
+        elif self.path == "/api/crm/upcoming":
+            from tini.ops.upcoming import upcoming
+            conn, _ = self._db_user()
+            self._send_json({"items": upcoming(conn, load_settings().home)})
+            conn.close()
+        elif self.path == "/api/workflows":
+            from tini.services import workflows
+            conn, _ = self._db_user()
+            workflows.tick(conn)   # catch up on delays now, not only on the timer
+            self._send_json({"workflows": workflows.list_workflows(conn),
+                             "runs": workflows.list_runs(conn),
+                             "drafts": workflows.list_drafts(conn)})
+            conn.close()
+        elif self.path.startswith("/api/workflows/events?"):
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.services import workflows
+            conn, _ = self._db_user()
+            run_id = int(parse_qs(urlparse(self.path).query).get("run_id", ["0"])[0])
+            self._send_json({"events": workflows.run_events(conn, run_id)})
+            conn.close()
+        elif self.path == "/api/radar":
+            from tini.ops import radar
+            self._send_json({**radar.background_status(),
+                             "reports": radar.list_reports(load_settings().home)})
+        elif self.path == "/api/signal-intelligence/overview" or self.path.startswith("/api/signal-intelligence/overview?"):
+            from urllib.parse import parse_qs, urlparse
+
+            conn, _ = self._db_user()
+            run_id = parse_qs(urlparse(self.path).query).get("run_id", [None])[0]
+            payload = signal_intelligence.get_overview(conn, run_id)
+            conn.close()
+            run = payload.get("run") or {}
+            if str(run.get("status", "")).upper() in {"QUEUED", "RUNNING"}:
+                signal_intelligence.start_research_run(run["id"])
+            self._send_json(payload)
+        elif self.path.startswith("/api/signal-intelligence/runs/"):
+            run_id = self.path.split("/api/signal-intelligence/runs/", 1)[1].split("?", 1)[0]
+            conn, _ = self._db_user()
+            run = signal_intelligence.get_run(conn, run_id)
+            if run is None:
+                conn.close()
+                self._send_json({"error": "research_run_not_found"}, 404)
+            else:
+                self._send_json({"run": run, **signal_intelligence.get_overview(conn, run_id)})
+                conn.close()
+        elif self.path.startswith("/api/signal-intelligence/clusters/"):
+            cluster_id = self.path.split("/api/signal-intelligence/clusters/", 1)[1].split("?", 1)[0]
+            conn, _ = self._db_user()
+            cluster = signal_intelligence.get_cluster(conn, cluster_id)
+            conn.close()
+            if cluster is None:
+                self._send_json({"error": "cluster_not_found"}, 404)
+            else:
+                self._send_json({"cluster": cluster})
+        elif self.path == "/api/signal-intelligence/runs":
+            conn, _ = self._db_user()
+            self._send_json({"run": signal_intelligence.get_latest_run(conn)})
+            conn.close()
+        elif self.path == "/api/crm/gmail/status":
+            from tini.ops import gmail as gmail_ops
+            self._send_json(gmail_ops.get_status(load_settings().home))
+        elif self.path.startswith("/api/crm/gmail/messages") and "/api/crm/gmail/messages/" not in self.path:
+            from urllib.parse import parse_qs, urlparse
+            from tini.ops import gmail as gmail_ops
+            qs = parse_qs(urlparse(self.path).query)
+            q = qs.get("q", [""])[0]
+            label_ids = qs.get("labelIds") or None
+            page_token = qs.get("pageToken", [None])[0]
+            max_results = int(qs.get("maxResults", ["50"])[0])
+            try:
+                result = gmail_ops.list_messages(
+                    load_settings().home, q=q,
+                    label_ids=label_ids, page_token=page_token,
+                    max_results=max_results,
+                )
+                self._send_json(result)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+        elif self.path.startswith("/api/crm/gmail/messages/"):
+            from tini.ops import gmail as gmail_ops
+            message_id = self.path.split("/api/crm/gmail/messages/", 1)[1].split("?")[0]
+            try:
+                self._send_json(gmail_ops.get_message(load_settings().home, message_id))
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+        elif self.path == "/api/crm/gmail/labels":
+            from tini.ops import gmail as gmail_ops
+            try:
+                self._send_json({"labels": gmail_ops.list_labels(load_settings().home)})
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, 400)
+        elif self.path.startswith("/api/webhooks/") or self.path == "/api/webhook":
+            try:
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                body = self.rfile.read(length) if length else b""
+                payload = json.loads(body.decode("utf-8")) if body else {}
+                result = handle_webhook_event(payload)
+                self._send_json({"ok": True, **result})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif self.path.startswith("/api/connections/youtube/status"):
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.tools.youtube import connect_status
+
+            session_id = parse_qs(urlparse(self.path).query).get("session", [""])[0]
+            status = connect_status(session_id)
+            if status.get("status") == "connected":
+                result = apply_integration("youtube", {
+                    "TINI_YOUTUBE": "1",
+                    "YOUTUBE_CREDENTIALS_FILE": str(load_settings().home / "credentials.json"),
+                    "YOUTUBE_TOKEN_FILE": status["token_file"],
+                })
+                if not result.ok:
+                    status = {"status": "error", "error": result.error or "YouTube connection failed"}
+            self._send_json(status)
+        elif self.path.startswith("/api/connections/threads/status"):
+            from tini.services.scanners.threads import threads_connection_status
+
+            self._send_json(threads_connection_status())
+        elif self.path == "/api/youtube/overview":
+            from tini.tools.youtube import channel_overview
+
+            try:
+                self._send_json({"ok": True, "channel": channel_overview(os.environ)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif self.path == "/api/youtube/comments":
+            from tini.tools.youtube import fetch_all_comments
+
+            try:
+                comments = fetch_all_comments(os.environ)
+                self._send_json({"ok": True, "comments": comments, "count": len(comments)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif self.path.startswith("/api/knowledge/"):
+            from urllib.parse import parse_qs, unquote, urlparse
+
+            from tini.memory.knowledge.search import search_sources
+            from tini.memory.knowledge.store import KnowledgeStore
+
+            conn, user = self._db_user()
+            store = KnowledgeStore(conn)
+            visible_groups = auth.visible_group_ids(conn, user)
+            parsed = urlparse(self.path)
+            path = parsed.path
+            parts = [unquote(part) for part in path.split("/") if part]
+            if parts == ["api", "knowledge", "sources"]:
+                payload = {"sources": store.list_sources(visible_group_ids=visible_groups)}
+            elif parts == ["api", "knowledge", "groups"]:
+                payload = {"groups": store.list_groups(visible_groups)}
+            elif len(parts) == 4 and parts[:3] == ["api", "knowledge", "sources"]:
+                source = store.get_source(parts[3], visible_groups)
+                payload = {"source": source,
+                           "versions": store.list_versions(parts[3]) if source else [],
+                           "preparation_runs": store.list_preparation_runs(parts[3]) if source else []}
+                if payload["source"] is None:
+                    payload = {"error": "source_not_found"}
+            elif parts == ["api", "knowledge", "search"]:
+                query = parse_qs(parsed.query).get("q", [""])[0]
+                payload = {"query": query, "results": search_sources(conn, query, visible_group_ids=visible_groups)}
+            else:
+                payload = {"error": "unknown knowledge route"}
+            conn.close()
+            self._send_json(payload, 404 if "error" in payload else 200)
         elif self.path.startswith("/api/events"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1213,10 +1572,20 @@ class Handler(BaseHTTPRequestHandler):
 
             rel = unquote(parse_qs(urlparse(self.path).query).get("path", [""])[0])
             self._send(json.dumps(reveal_path(rel)).encode(), "application/json")
+        elif self.path.startswith("/api/screens/"):
+            self._serve_screen(self.path)
         elif self.path.startswith("/static/"):
             self._serve_static(self.path)
         else:
             self._send((STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
+
+    def _serve_screen(self, path: str) -> None:  # browse_web screenshots (outbox/screens)
+        target = screen_path(load_settings().home, path.split("/api/screens/", 1)[1].split("?")[0])
+        if target is None:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self._send(target.read_bytes(), "image/jpeg")
 
     def _serve_static(self, path: str) -> None:  # the frontend files
         name = path.split("/static/", 1)[1].split("?")[0]
@@ -1231,6 +1600,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
+        if self.path.startswith("/api/webhooks/") or self.path == "/api/webhook":
+            if not verify_webhook_auth(dict(self.headers)):
+                self._send_json({"error": "unauthorized"}, 401)
+                return
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                result = handle_webhook_event(payload)
+                self._send_json({"ok": True, **result})
+                return
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+                return
         if self.path == "/api/auth":
             payload = json.loads(self.rfile.read(length) or "{}")
             conn, user = self._db_user()
@@ -1260,19 +1641,48 @@ class Handler(BaseHTTPRequestHandler):
         user = self._guard()
         if self.path.startswith("/api/") and user is None:
             return
+        if self.path.startswith("/api/knowledge/groups") and not self._require(user, "admin.roles"):
+            return
+        if self.path.startswith("/api/knowledge") and not self._require(user, "memory.write"):
+            return
+        if self.path.startswith("/api/signal-intelligence") and not self._require(user, "settings.write"):
+            return
         required = {
             "/api/chat": "chat.use", "/api/chat/stream": "chat.use", "/api/voice": "chat.use",
+            "/api/radar/run": "settings.write",
+            "/api/agents/save": "settings.write", "/api/agents/delete": "settings.write",
+            "/api/agents/run": "settings.write",
+            "/api/workflows/save": "settings.write", "/api/workflows/delete": "settings.write",
+            "/api/workflows/apply": "settings.write", "/api/workflows/stop": "settings.write",
+            "/api/workflows/draft": "settings.write",
             "/api/session": "chat.use", "/api/memory": "memory.write", "/api/query": "settings.read",
             "/api/settings": "settings.write", "/api/connections": "settings.write",
             "/api/connections/test": "settings.write", "/api/providers": "settings.write",
+            "/api/connections/youtube/connect": "settings.write",
+            "/api/connections/youtube/disconnect": "settings.write",
+            "/api/connections/threads/connect": "settings.write",
+            "/api/youtube/overview": "settings.read", "/api/youtube/comments": "settings.read",
+            "/api/youtube/comments/sync": "settings.read", "/api/youtube/comments/export/drive": "settings.read",
             "/api/pin": "settings.write", "/api/compare/stream": "settings.read",
+            "/api/jev-arena/stream": "settings.read",
+            "/api/jev-arena/app-benchmark/stream": "settings.read",
+            "/api/jev-arena/clear": "settings.read", "/api/jev-arena/delete-run": "settings.read",
             "/api/graph/stream": "chat.use",
             "/api/subagents": "chat.use",
             "/api/feedback": "chat.use",
+            "/api/crm/leads/export/drive": "memory.read",
+            "/api/crm/gmail/status": "memory.read",
+            "/api/crm/gmail/labels": "memory.read",
+            "/api/crm/gmail/connect": "settings.write",
+            "/api/crm/gmail/disconnect": "settings.write",
             "/api/roles": "admin.roles",
             "/api/users": "admin.roles",
         }
         permission = required.get(self.path)
+        if permission is None and self.path.startswith("/api/connections/youtube/status"):
+            permission = "settings.write"
+        if permission is None and self.path.startswith("/api/connections/threads/status"):
+            permission = "settings.write"
         if permission and not self._require(user, permission):
             return
         if self.path == "/api/feedback":
@@ -1298,13 +1708,377 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
             self._send_json({"ok": True, "id": fid})
             return
+        if self.path in ("/api/agents/save", "/api/agents/delete", "/api/agents/run"):
+            from tini.subagents import background
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                conn, _ = self._db_user()
+                try:
+                    if self.path == "/api/agents/save":
+                        out = {"ok": True, "agent": background.save_agent(conn, payload)}
+                    elif self.path == "/api/agents/delete":
+                        background.delete_agent(conn, str(payload["id"]))
+                        out = {"ok": True}
+                    else:
+                        if not background.get_agent(conn, str(payload["id"])):
+                            raise ValueError("agent not found")
+                        background.run_now(load_settings().home, str(payload["id"]), *_background_hooks())
+                        out = {"ok": True, "started": True}
+                finally:
+                    conn.close()
+                self._send_json(out)
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path.startswith("/api/workflows/"):
+            from tini.services import workflows
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                conn, _ = self._db_user()
+                try:
+                    if self.path == "/api/workflows/save":
+                        wid = workflows.save_workflow(conn, payload.get("id") or None,
+                                                      str(payload.get("name") or ""), payload.get("graph") or {})
+                        out = {"ok": True, "id": wid, "errors": workflows.validate(payload.get("graph") or {})}
+                    elif self.path == "/api/workflows/delete":
+                        workflows.delete_workflow(conn, str(payload["id"]))
+                        out = {"ok": True}
+                    elif self.path == "/api/workflows/apply":
+                        ids = [int(i) for i in payload.get("lead_ids") or []]
+                        out = {"ok": True, **workflows.start_runs(conn, str(payload["workflow_id"]), ids)}
+                    elif self.path == "/api/workflows/stop":
+                        workflows.stop_run(conn, int(payload["run_id"]))
+                        out = {"ok": True}
+                    elif self.path == "/api/workflows/draft":
+                        workflows.mark_draft(conn, int(payload["id"]), str(payload.get("status")))
+                        out = {"ok": True}
+                    else:
+                        out = None
+                finally:
+                    conn.close()
+                if out is None:
+                    self._send_json({"error": "not_found"}, 404)
+                else:
+                    self._send_json(out)
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path == "/api/radar/run":
+            from tini.ops import radar
+            self.rfile.read(length)
+            with agent_lock:
+                agent = get_agent()
+            started = radar.start_background(agent)   # runs on its own thread
+            self._send_json({"ok": True, "started": started, **radar.background_status()})
+            return
+        if self.path == "/api/signal-intelligence/runs":
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                sources = payload.get("sources") or []
+                if not isinstance(sources, list):
+                    raise ValueError("sources must be a list")
+                conn, _ = self._db_user()
+                query = payload.get("query", "")
+                requested_mode = payload.get("mode")
+                mode = requested_mode or ("discover" if not str(query).strip() else "research")
+                if str(mode).strip().lower() == "discover":
+                    query = ""
+                run, created = signal_intelligence.create_research_run(
+                    conn,
+                    query,
+                    sources,
+                    mode=mode,
+                    region="vietnam",
+                    category=payload.get("category", "all"),
+                    recency_window=payload.get("recency_window", "30d"),
+                )
+                conn.close()
+                if created:
+                    signal_intelligence.start_research_run(run["id"])
+                self._send_json({"ok": True, "created": created, "run": run}, 201 if created else 200)
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path.startswith("/api/signal-intelligence/clusters/") and self.path.endswith("/content"):
+            try:
+                cluster_id = self.path.split("/api/signal-intelligence/clusters/", 1)[1].rsplit("/content", 1)[0]
+                payload = json.loads(self.rfile.read(length) or "{}")
+                conn, _ = self._db_user()
+                content_id = signal_intelligence.save_content_opportunity(
+                    conn, cluster_id, str(payload.get("opportunity_id") or ""), payload.get("suggested_angle", ""), payload.get("notes", "")
+                )
+                conn.close()
+                self._send_json({"ok": True, "content_id": content_id}, 201)
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path.startswith("/api/signal-intelligence/opportunities/") and self.path.endswith("/handoff"):
+            try:
+                opportunity_id = self.path.split("/api/signal-intelligence/opportunities/", 1)[1].rsplit("/handoff", 1)[0]
+                conn, _ = self._db_user()
+                result = signal_intelligence.handoff_to_crm(conn, opportunity_id)
+                conn.close()
+                self._send_json({"ok": True, **result}, 201 if result.get("created") else 200)
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, 409)
+            return
+        if self.path.startswith("/api/social-leads/jobs/") and self.path.endswith("/cancel"):
+            self.rfile.read(length)
+            conn, _ = self._db_user()
+            job = social_leads.cancel_scan_job(conn, int(self.path.split("/")[-2]))
+            conn.close()
+            self._send_json({"ok": bool(job), "job": job}, 200 if job else 404)
+            return
         if self.path == "/api/social-leads/scan-now":
             payload = json.loads(self.rfile.read(length) or "{}")
             ch_id = payload.get("channel_id", "facebook")
             conn, _ = self._db_user()
-            res = social_leads.trigger_scan_job(conn, channel_id=ch_id)
             conn.close()
-            self._send_json(res)
+            # Runs on a thread; the page polls /api/social-leads/jobs/<id> for steps.
+            self._send_json({"ok": True, "job": social_leads.start_scan_job(load_settings().home, ch_id)})
+            return
+        if self.path == "/api/connections/youtube/connect":
+            try:
+                from tini.tools.youtube import start_connect
+
+                payload = json.loads(self.rfile.read(length) or "{}")
+                home = load_settings().home
+                credential_file = (payload.get("credential_file") or "").strip() or None
+                self._send_json({"ok": True, **start_connect(home, credential_file)})
+            except (json.JSONDecodeError, RuntimeError, OSError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path == "/api/connections/youtube/disconnect":
+            try:
+                from tini.tools.youtube import disconnect
+
+                home = load_settings().home
+                disconnect(home)
+                result = apply_integration(
+                    "youtube", {"TINI_YOUTUBE": ""},
+                    ("YOUTUBE_CREDENTIALS_FILE", "YOUTUBE_TOKEN_FILE", "YOUTUBE_CHANNEL_ID"),
+                    force=True,
+                )
+                if not result.ok:
+                    self._send_json({"error": result.error or "YouTube disconnect failed"}, 400)
+                else:
+                    self._send_json({"ok": True})
+            except (RuntimeError, OSError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path == "/api/crm/gmail/connect":
+            try:
+                from tini.ops import gmail as gmail_ops
+
+                payload = json.loads(self.rfile.read(length) or "{}")
+                home = load_settings().home
+                credential_file = (payload.get("credential_file") or "").strip() or os.environ.get(
+                    "GOOGLE_GMAIL_CREDENTIALS_FILE", str(home / "credentials.json")
+                )
+                previous_credential_file = os.environ.get("GOOGLE_GMAIL_CREDENTIALS_FILE")
+                if credential_file != previous_credential_file:
+                    os.environ["GOOGLE_GMAIL_CREDENTIALS_FILE"] = credential_file
+                gmail_ops.connect(home)
+                result = apply_integration(
+                    "gmail",
+                    {
+                        "TINI_GMAIL": "1",
+                        "GOOGLE_GMAIL_CREDENTIALS_FILE": credential_file,
+                    },
+                )
+                if not result.ok:
+                    self._send_json({"error": result.error or "Gmail connection failed"}, 400)
+                else:
+                    self._send_json({"ok": True, **gmail_ops.get_status(home)})
+            except (RuntimeError, OSError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path == "/api/crm/gmail/disconnect":
+            try:
+                from tini.ops import gmail as gmail_ops
+
+                home = load_settings().home
+                gmail_ops.disconnect(home)
+                result = apply_integration("gmail", {"TINI_GMAIL": ""}, force=True)
+                if not result.ok:
+                    self._send_json({"error": result.error or "Gmail disconnect failed"}, 400)
+                else:
+                    self._send_json({"ok": True, "connected": False, "email": None})
+            except (RuntimeError, OSError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path == "/api/youtube/comments/sync":
+            from tini.tools.youtube import fetch_all_comments
+
+            try:
+                comments = fetch_all_comments(os.environ)
+                self._send_json({"ok": True, "comments": comments, "count": len(comments)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        if self.path == "/api/youtube/comments/export/drive":
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                comments = payload.get("comments") or []
+                if not isinstance(comments, list):
+                    raise ValueError("comments must be a list")
+                comments = [comment for comment in comments if isinstance(comment, dict) and not comment.get("error")]
+                if not comments:
+                    raise ValueError("No synced comments to export")
+                from tini.memory.knowledge.google_drive import upload_csv
+
+                filename = f"YouTube_Comments_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.csv"
+                result = upload_csv(load_settings().home, filename, youtube_comments_csv(comments))
+                self._send_json({"ok": True, "filename": filename, "drive_url": result["url"], "file_id": result["id"]})
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            except RuntimeError as exc:
+                self._send_json({"error": str(exc)}, 400)
+            except Exception as exc:
+                self._send_json({"error": f"Google Drive upload failed: {exc}"}, 502)
+            return
+        if self.path == "/api/crm/leads/export/drive":
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                leads = payload.get("leads") or []
+                if not isinstance(leads, list):
+                    raise ValueError("leads must be a list")
+                content = crm_leads_csv([lead for lead in leads if isinstance(lead, dict)])
+                from tini.memory.knowledge.google_drive import upload_csv
+
+                filename = f"CRM_Leads_Export_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.csv"
+                result = upload_csv(load_settings().home, filename, content)
+                self._send_json({"ok": True, "filename": filename, "drive_url": result["url"], "file_id": result["id"]})
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            except RuntimeError as exc:
+                self._send_json({"error": str(exc)}, 400)
+            except Exception as exc:
+                self._send_json({"error": f"Google Drive upload failed: {exc}"}, 502)
+            return
+        if self.path.startswith("/api/knowledge"):
+            from urllib.parse import unquote, urlparse
+
+            from tini.memory.knowledge.models import SourceValidationError
+            from tini.memory.knowledge.google_drive import sync_file
+            from tini.memory.knowledge.preparation import prepare_source
+            from tini.memory.knowledge.service import change_source_status
+            from tini.memory.knowledge.store import KnowledgeStore
+            from tini.memory.knowledge.upload import parse_source_upload
+
+            raw_body = self.rfile.read(length)
+            try:
+                is_multipart = self.headers.get("Content-Type", "").lower().startswith("multipart/form-data")
+                if is_multipart:
+                    payload = parse_source_upload(self.headers, raw_body)
+                else:
+                    payload = json.loads(raw_body or "{}")
+            except (SourceValidationError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+                return
+            conn, _ = self._db_user()
+            store = KnowledgeStore(conn)
+            visible_groups = auth.visible_group_ids(conn, user)
+            parsed = urlparse(self.path)
+            parts = [unquote(part) for part in parsed.path.split("/") if part]
+            try:
+                if self.path == "/api/knowledge/drive/sync":
+                    file_id = str(payload.get("file_id") or "").strip()
+                    if not file_id:
+                        raise ValueError("file_id is required")
+                    group_id = payload.get("group_id") or None
+                    if visible_groups is not None and group_id is not None and group_id not in visible_groups:
+                        raise PermissionError("permission_denied")
+                    source = sync_file(
+                        conn, load_settings().home, file_id,
+                        group_id=group_id, expires_at=payload.get("expires_at"),
+                    )
+                    from tini.memory.ingestion import IngestionService
+                    facts = IngestionService(conn).distill_existing_source(
+                        source["id"],
+                        title=source["title"],
+                        content=source.get("content") or "",
+                        source_version_id=source.get("current_version_id"),
+                    )
+                    out = {"source": source, "facts": facts}
+                    status = 200
+                elif self.path == "/api/knowledge/sources":
+                    group_id = payload.get("group_id") or None
+                    if visible_groups is not None and group_id is not None and group_id not in visible_groups:
+                        raise PermissionError("permission_denied")
+                    source = store.create_source(
+                        title=payload.get("title", ""),
+                        source_type=payload.get("source_type", "text"),
+                        content=payload.get("content", ""),
+                        origin=payload.get("origin", ""),
+                        group_id=group_id,
+                        created_by=user["id"],
+                        expires_at=payload.get("expires_at"),
+                    )
+                    from tini.memory.ingestion import IngestionService
+                    prepared = prepare_source(conn, source["id"])
+                    facts = IngestionService(conn).distill_existing_source(
+                        source["id"],
+                        title=source["title"],
+                        content=payload.get("content", ""),
+                        source_version_id=prepared.get("current_version_id") or source["current_version_id"],
+                    )
+                    out, status = {"source": source, "facts": facts}, 201
+                elif self.path == "/api/knowledge/groups":
+                    action = payload.get("action", "create")
+                    if action == "create":
+                        group = store.create_group(payload.get("name", ""), payload.get("description", ""), user["id"])
+                        out, status = {"group": group}, 201
+                    elif action == "update":
+                        group = store.update_group(payload.get("group_id", ""), payload.get("name", ""), payload.get("description", ""))
+                        out, status = ({"group": group}, 200) if group else ({"error": "group_not_found"}, 404)
+                    elif action == "delete":
+                        out, status = {"ok": store.delete_group(payload.get("group_id", ""))}, 200
+                    else:
+                        out, status = {"error": "unknown group action"}, 400
+                elif len(parts) == 4 and parts[:3] == ["api", "knowledge", "sources"]:
+                    source_id = parts[3]
+                    if store.get_source(source_id, visible_groups) is None:
+                        raise PermissionError("permission_denied")
+                    target_group = payload.get("group_id", None)
+                    if visible_groups is not None and target_group and target_group not in visible_groups:
+                        raise PermissionError("permission_denied")
+                    out = {"source": store.update_source(source_id, payload)}
+                    status = 200
+                elif len(parts) == 5 and parts[:3] == ["api", "knowledge", "sources"] and parts[4] == "action":
+                    source_id = parts[3]
+                    if store.get_source(source_id, visible_groups) is None:
+                        raise PermissionError("permission_denied")
+                    action = payload.get("action", "")
+                    if action == "enable":
+                        target = "READY"
+                    elif action == "disable":
+                        target = "DISABLED"
+                    elif action == "remove":
+                        target = "REMOVED"
+                    elif action == "retry":
+                        source = store.get_source(source_id, visible_groups)
+                        if source is None:
+                            raise ValueError("source not found")
+                        if source["status"] != "PENDING":
+                            change_source_status(conn, source_id, "PENDING")
+                        out = {"source": prepare_source(conn, source_id)}
+                        status = 200
+                        target = None
+                    else:
+                        raise ValueError("unknown source action")
+                    if target is not None:
+                        out = {"source": change_source_status(conn, source_id, target)}
+                        status = 200
+                else:
+                    out, status = {"error": "unknown knowledge route"}, 404
+            except PermissionError as exc:
+                out, status = {"error": str(exc)}, 403
+            except (SourceValidationError, ValueError) as exc:
+                out, status = {"error": str(exc)}, 400
+            finally:
+                conn.close()
+            self._send_json(out, status)
             return
         if self.path == "/api/social-leads/config":
             payload = json.loads(self.rfile.read(length) or "{}")
@@ -1325,12 +2099,28 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
             self._send_json({"ok": True, "lead_id": lead_id, "status": new_status})
             return
+        if self.path == "/api/crm/leads/delete":
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                lead_id = int(payload.get("lead_id"))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self._send_json({"error": "lead_id must be an integer"}, 400)
+                return
+            conn, _ = self._db_user()
+            deleted = social_leads.delete_lead(conn, lead_id)
+            conn.close()
+            if not deleted:
+                self._send_json({"error": "lead_not_found", "lead_id": lead_id}, 404)
+            else:
+                self._send_json({"ok": True, "lead_id": lead_id})
+            return
         if self.path == "/api/roles":
             payload = json.loads(self.rfile.read(length) or "{}")
             conn, _ = self._db_user()
             try:
                 out = auth.save_role(conn, payload.get("id"), payload.get("name", ""),
-                                     payload.get("description", ""), payload.get("permissions", []))
+                                     payload.get("description", ""), payload.get("permissions", []),
+                                     payload.get("group_ids", []))
             except Exception as exc:
                 out = {"error": f"{type(exc).__name__}: {exc}"}
             conn.close()
@@ -1375,7 +2165,7 @@ class Handler(BaseHTTPRequestHandler):
                 emit("done", {"error": "empty message"})
                 return
             try:
-                chat_stream(message, emit, permissions=user["permissions"], actor_id=user["id"])
+                chat_stream(message, emit, permissions=user["permissions"], actor_id=user["id"], user=user)
             except Exception as exc:  # surface as a terminal event, don't 500
                 emit("done", {"error": f"{type(exc).__name__}: {exc}"})
             return
@@ -1399,6 +2189,47 @@ class Handler(BaseHTTPRequestHandler):
                                judge_spec=(payload.get("judge_model") or ""), apple=bool(payload.get("apple")))
             except Exception as exc:
                 emit("done", {"error": f"{type(exc).__name__}: {exc}"})
+            return
+        if self.path == "/api/jev-arena/stream":
+            payload = json.loads(self.rfile.read(length) or "{}")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+
+            def emit(kind, ev):
+                try:
+                    self.wfile.write(f"data: {json.dumps({'kind': kind, **ev}, default=str)}\n\n".encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            try:
+                jev_arena.run_stream((payload.get("suite") or "").strip(),
+                                     (payload.get("baseline") or "").strip(),
+                                     payload.get("task"), emit)
+            except Exception as exc:
+                emit("done", {"error": f"{type(exc).__name__}: {exc}"})
+            return
+        if self.path == "/api/jev-arena/app-benchmark/stream":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache, no-transform")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+
+            def emit(kind, event):
+                try:
+                    payload = json.dumps({"kind": kind, **event}, default=str)
+                    self.wfile.write(f"data: {payload}\n\n".encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            try:
+                jev_arena.run_app_benchmark(emit)
+            except Exception as exc:
+                emit("done", {"error": f"Benchmark failed ({type(exc).__name__})"})
             return
         # /api/memory-arena/stream — same shape as the model race above, one dial
         # over: every contestant is the same agent on the same model, and only
@@ -1476,9 +2307,11 @@ class Handler(BaseHTTPRequestHandler):
               "/api/query": run_query, "/api/session": session_action, "/api/pin": pin_action,
               "/api/subagents": subagent_action,
                   "/api/connections": None, "/api/connections/test": None,
-                  "/api/providers": None,
+                  "/api/providers": None, "/api/connections/threads/connect": None,
                   "/api/compare/clear": compare_clear,
-                  "/api/compare/regrade": compare_regrade, "/api/compare/delete_run": compare_delete_run}
+                  "/api/compare/regrade": compare_regrade, "/api/compare/delete_run": compare_delete_run,
+                  "/api/jev-arena/clear": lambda _p: jev_arena.clear_history(load_settings().home),
+                  "/api/jev-arena/delete-run": lambda p: jev_arena.delete_run(load_settings().home, p.get("ts", ""))}
         if self.path not in routes:
             self.send_response(404)
             self.end_headers()
@@ -1496,6 +2329,10 @@ class Handler(BaseHTTPRequestHandler):
                 out = asdict(result)
             elif self.path == "/api/connections/test":
                 out = asdict(test_integration(payload.get("key", "")))
+            elif self.path == "/api/connections/threads/connect":
+                from tini.services.scanners.threads import start_threads_connection
+
+                out = {"ok": True, **start_threads_connection()}
             elif self.path == "/api/providers":
                 # A payload that only toggles availability goes to the enable/
                 # disable path; everything else is the existing provider apply.
@@ -1512,6 +2349,66 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):  # keep the terminal quiet
         pass
+
+
+_bg_manager = None
+
+
+def _background_hooks():
+    """(runner, deliver, judge) for background agents, bound to the live agent.
+
+    runner: one child loop through the existing sub-agent runner (make_tools), with
+            the agent's allowed tools and a timeout — the same path spawn_subagent uses.
+    deliver: a chat_log row in the active chat thread + a dashboard alert (toast/badge).
+    judge: JEV level check when JEV is enabled (it can only lower the level)."""
+    from tini.ops import alerts
+    from tini.subagents import background
+    from tini.subagents.models import SubAgentSpec
+
+    def runner(cfg: dict) -> str:
+        global _bg_manager
+        agent = get_agent()
+        manager = getattr(agent.tools, "subagent_manager", None) or _bg_manager
+        if manager is None:
+            from tini.subagents.tools import make_tools
+            _, _bg_manager = make_tools(agent.settings, agent.tools, agent.client)
+            manager = _bg_manager
+        run = manager.spawn(SubAgentSpec(
+            task=cfg["goal"] + background.RESULT_CONTRACT, label=f"bg:{cfg['id']}",
+            system=f"You are '{cfg['name']}', a background agent of Tini. You run unattended on a "
+                   "schedule: gather facts with your tools, never act on the user's behalf.",
+            tool_names=tuple(background.allowed_tools(cfg.get("tools") or [])),
+            timeout_seconds=180, inherit_tools=False))
+        done = manager.wait(run.run_id) or {}
+        if done.get("status") != "completed":
+            raise RuntimeError(done.get("error") or f"sub-agent {done.get('status', 'failed')}")
+        return done.get("result") or ""
+
+    def deliver(cfg: dict, run: dict) -> None:
+        from tini.db import connect
+        session_id = get_agent().session.session_id
+        text = f"**{cfg['name']}** · {run['level'].upper()}\n\n**{run['title']}**\n\n{run['result']}"
+        conn = connect(load_settings().home)
+        try:
+            conn.execute("INSERT INTO chat_log (role, content, session_id, source) VALUES ('assistant', ?, ?, ?)",
+                         (text, session_id, f"agent:{cfg['id']}"))
+            conn.commit()
+        finally:
+            conn.close()
+        alerts.handle_webhook_event({
+            "source": cfg["name"], "type": f"agent.{run['level']}", "entity_id": cfg["id"],
+            "priority": {"urgent": "urgent", "warning": "high"}.get(run["level"], "normal"),
+            "message": run["title"]})
+        if run["level"] == "urgent":   # urgent also reaches the phone, when Telegram is set up
+            from tini.gateway.telegram import push
+            push(f"[URGENT] {cfg['name']}: {run['title']}\n\n{run['result'][:3000]}")
+
+    def judge(text: str):
+        if not getattr(get_agent().settings, "jev_enabled", False):
+            return None, None
+        return background.jev_level(text)
+
+    return runner, deliver, judge
 
 
 def main() -> None:
@@ -1544,6 +2441,10 @@ def main() -> None:
         register_gateway_status_provider(supervisor.status)
         register_gateway_reloader(supervisor.reconcile)
         supervisor.reconcile()
+        from tini.services.workflows import start_ticker
+        start_ticker(load_settings().home)   # resumes workflow Delay nodes when due
+        from tini.subagents import background
+        background.start_ticker(load_settings().home, *_background_hooks())   # spec 031
         print(f"Tini dashboard → http://localhost:{port}  (Ctrl-C to stop)")
         try:
             server.serve_forever()

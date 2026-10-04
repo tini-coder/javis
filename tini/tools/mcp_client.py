@@ -12,6 +12,11 @@ Config: TINI_HOME/mcp.json
 
 Each server's tools register as `<server>_<tool>` on the ToolRegistry. A server
 that fails to connect is skipped with a warning — Tini still starts.
+
+Optional per server: "tools": ["save_issue", "list_issues"] registers only those
+(names as the server lists them, without the prefix). Every registered schema
+ships in every prompt, so a 68-tool server like Linear costs ~20k input tokens
+per turn; an allowlist is the cheapest latency win there is.
 """
 
 from __future__ import annotations
@@ -23,6 +28,17 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 
 from tini.tools.registry import Tool
+
+
+def filter_tools(metas: list[dict], allow: set[str] | None) -> list[dict]:
+    """Keep only allowlisted tools; no allowlist keeps them all. An allowlisted
+    name the server doesn't offer is reported, not silently ignored."""
+    if not allow:
+        return metas
+    missing = allow - {m["name"] for m in metas}
+    if missing:
+        print(f"MCP allowlist names not offered by the server: {sorted(missing)}")
+    return [m for m in metas if m["name"] in allow]
 
 
 class MCPBridge:
@@ -40,9 +56,10 @@ class MCPBridge:
         servers = json.loads(self.config_path.read_text(encoding="utf-8")).get("servers", [])
         fut = asyncio.run_coroutine_threadsafe(self._connect_all(servers), self._loop)
         listed = fut.result(self.timeout * 2)  # {server: [tool metas]}
+        allow = {spec["name"]: set(spec["tools"]) for spec in servers if spec.get("tools")}
         tools: list[Tool] = []
         for srv, metas in listed.items():
-            for meta in metas:
+            for meta in filter_tools(metas, allow.get(srv)):
                 tools.append(Tool(
                     name=f"{srv}_{meta['name']}",
                     description=f"[MCP:{srv}] {meta.get('description','') or ''}",
@@ -68,7 +85,14 @@ class MCPBridge:
                 await session.initialize()
                 self._sessions[name] = session
                 tools = (await session.list_tools()).tools
-                listed[name] = [{"name": t.name, "description": t.description, "inputSchema": t.inputSchema} for t in tools]
+                listed[name] = [{
+                    "name": t.name,
+                    "description": t.description,
+                    # MCP SDK v1 exposed the wire-format camelCase field;
+                    # SDK v2 exposes the Pythonic snake_case name.
+                    "inputSchema": getattr(t, "inputSchema", None)
+                    or getattr(t, "input_schema", None),
+                } for t in tools]
             except Exception as exc:  # one bad server shouldn't stop the rest
                 print(f"MCP server '{name}' failed to connect: {exc}")
         return listed

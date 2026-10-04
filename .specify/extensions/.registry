@@ -2,9 +2,9 @@
   "schema_version": "1.0",
   "extensions": {
     "companion": {
-      "version": "0.21.0",
+      "version": "0.23.0",
       "source": "local",
-      "manifest_hash": "sha256:05502a3fd1eb40921640244e962507a6923373ffa8e5c3c446a7c251fbde8e9b",
+      "manifest_hash": "sha256:1fb0b64a279599c6369eb6d8ab383cc65432f56d2ea74e1600eac45e1e36b2fd",
       "enabled": true,
       "priority": 10,
       "registered_commands": {},
@@ -26,10 +26,12 @@
         "speckit-companion-living-adopt",
         "speckit-companion-living-move",
         "speckit-companion-living-drift",
+        "speckit-companion-living-show",
+        "speckit-companion-living-validate",
         "speckit-companion-living-coverage",
         "speckit-companion-living-sync"
       ],
-      "installed_at": "2026-09-09T15:12:51.479805+00:00"
+      "installed_at": "2026-10-02T00:52:53.046629+00:00"
     }
   }
 }

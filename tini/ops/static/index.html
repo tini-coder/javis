@@ -1,24 +1,41 @@
 <!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Javis Agent</title>
-<link rel="stylesheet" href="/static/style.css"></head><body>
+<title>Mini Agent</title>
+<link rel="stylesheet" href="/static/style.css">
+<script>
+  // Hide nav groups the user switched off BEFORE the sidebar paints. The real
+  // setting arrives later with /api/data; main.js keeps this cache in step, so
+  // a hidden System/Arena group no longer flashes on every reload.
+  try {
+    const g = JSON.parse(localStorage.getItem("tini-nav-groups") || "{}");
+    if (g.system === false) document.documentElement.classList.add("hide-system");
+    if (g.arena === false) document.documentElement.classList.add("hide-arena");
+  } catch (e) { /* no storage: groups show until settings load */ }
+</script></head><body>
 <nav id="nav">
-  <div class="brand">Javis Agent<small id="model" style="cursor:pointer" title="click to change the model"
-      onclick="location.hash='#models'"></small>
+  <div>
+    <div  class="brand">Mini Agent
     <button id="nav-toggle" title="Hide sidebar">&#10094;</button></div>
+    <small id="model" style="cursor:pointer" title="click to change the model"
+      onclick="location.hash='#models'"></small>
+  </div>
   <div class="grp">CRM</div>
-  <a href="#crm/scan" data-v="crm" data-sub="scan">Scan<span class="n" id="n-crm"></span></a>
-  <a href="#crm/leads" data-v="crm" data-sub="leads">Lead <span class="n" id="n-leads"></span></a>
+  <a href="#crm/overview" data-v="crm" data-sub="overview"><span class="nav-link-main"><i data-lucide="layout-grid" class="ui-icon" aria-hidden="true"></i><span>Overview</span></span></a>
+  <a href="#crm/scan" data-v="crm" data-sub="scan"><span class="nav-link-main"><i data-lucide="scan-search" class="ui-icon" aria-hidden="true"></i><span>Scan</span></span><span class="n" id="n-crm"></span></a>
+  <a href="#crm/leads" data-v="crm" data-sub="leads"><span class="nav-link-main"><i data-lucide="users" class="ui-icon" aria-hidden="true"></i><span>Lead</span></span><span class="n" id="n-leads"></span></a>
+  <a href="#crm/signals" data-v="crm" data-sub="signals"><span class="nav-link-main"><i data-lucide="radar" class="ui-icon" aria-hidden="true"></i><span>Signals</span></span></a>
+  <a href="#crm/workflows" data-v="crm" data-sub="workflows"><span class="nav-link-main"><i data-lucide="git-branch-plus" class="ui-icon" aria-hidden="true"></i><span>Workflows</span></span></a>
+  <div class="grp">SOCIAL</div>
+  <a href="#crm/facebook" data-v="crm" data-sub="facebook"><span class="nav-link-main"><i data-lucide="messages-square" class="ui-icon" aria-hidden="true"></i><span>Facebook</span></span></a>
+  <a href="#crm/youtube" data-v="crm" data-sub="youtube"><span class="nav-link-main"><i data-lucide="play-circle" class="ui-icon" aria-hidden="true"></i><span>YouTube</span></span></a>
   <div id="nav-group-system">
     <div class="grp">System</div>
-    <a href="#overview" data-v="overview">Overview</a>
-    <a href="#gateway" data-v="gateway">Gateway <span class="n" id="n-gw"></span></a>
-    <a href="#loop" data-v="loop">Loop <span class="n" id="n-loop"></span></a>
-    <a href="#graph" data-v="graph">Graph <span class="n" id="n-graph"></span></a>
-    <a href="#memory" data-v="memory">Memory <span class="n" id="n-mem"></span></a>
-    <a href="#tools" data-v="tools">Tools <span class="n" id="n-tools"></span></a>
-    <a href="#database" data-v="database">Database <span class="n" id="n-db"></span></a>
-    <a href="#ops/live" data-v="ops" data-sub="live">Ops <span class="n" id="n-ops"></span></a>
+    <a href="#overview" data-v="overview"><span class="nav-link-main"><i data-lucide="layout-grid" class="ui-icon" aria-hidden="true"></i><span>Overview</span></span></a>
+    <a href="#gateway" data-v="gateway"><span class="nav-link-main"><i data-lucide="message-square-text" class="ui-icon" aria-hidden="true"></i><span>Gateway</span></span><span class="n" id="n-gw"></span></a>
+    <a href="#loop" data-v="loop"><span class="nav-link-main"><i data-lucide="repeat-2" class="ui-icon" aria-hidden="true"></i><span>Loop</span></span><span class="n" id="n-loop"></span></a>
+    <a href="#graph" data-v="graph"><span class="nav-link-main"><i data-lucide="network" class="ui-icon" aria-hidden="true"></i><span>Graph</span></span><span class="n" id="n-graph"></span></a>
+    <a href="#database" data-v="database"><span class="nav-link-main"><i data-lucide="database" class="ui-icon" aria-hidden="true"></i><span>Database</span></span><span class="n" id="n-db"></span></a>
+    <a href="#ops/live" data-v="ops" data-sub="live"><span class="nav-link-main"><i data-lucide="activity" class="ui-icon" aria-hidden="true"></i><span>Ops</span></span><span class="n" id="n-ops"></span></a>
   </div>
   <!-- Arena gets its own section. It was one row under System with the two
        races behind sub-tabs, on the reasoning that "Models" must not appear
@@ -30,15 +47,18 @@
        ever did. -->
   <div id="nav-group-arena">
     <div class="grp">Arena</div>
-    <a href="#compare/models" data-v="compare" data-sub="models">Model race</a>
-    <a href="#compare/memory" data-v="compare" data-sub="memory">Memory race</a>
+    <a href="#compare/models" data-v="compare" data-sub="models"><span class="nav-link-main"><i data-lucide="cpu" class="ui-icon" aria-hidden="true"></i><span>Model race</span></span></a>
+    <a href="#compare/memory" data-v="compare" data-sub="memory"><span class="nav-link-main"><i data-lucide="memory-stick" class="ui-icon" aria-hidden="true"></i><span>Memory race</span></span></a>
+    <a href="#compare/jev" data-v="compare" data-sub="jev"><span class="nav-link-main"><i data-lucide="scale" class="ui-icon" aria-hidden="true"></i><span>JEV vs baseline</span></span></a>
   </div>
   <div class="grp">Setup</div>
-  <a href="#models" data-v="models">Models</a>
-  <a href="#connections" data-v="connections">Connections</a>
-  <a href="#settings" data-v="settings">Behaviour</a>
-  <a href="#roles" data-v="roles">Roles &amp; access</a>
-  <a href="#users" data-v="users">Users</a>
+  <a href="#models" data-v="models"><span class="nav-link-main"><i data-lucide="cpu" class="ui-icon" aria-hidden="true"></i><span>Models</span></span></a>
+  <a href="#connections" data-v="connections"><span class="nav-link-main"><i data-lucide="plug" class="ui-icon" aria-hidden="true"></i><span>Connections</span></span></a>
+  <a href="#memory" data-v="memory"><span class="nav-link-main"><i data-lucide="brain" class="ui-icon" aria-hidden="true"></i><span>Memory</span></span><span class="n" id="n-mem"></span></a>
+  <a href="#tools" data-v="tools"><span class="nav-link-main"><i data-lucide="wrench" class="ui-icon" aria-hidden="true"></i><span>Tools</span></span><span class="n" id="n-tools"></span></a>
+  <a href="#settings" data-v="settings"><span class="nav-link-main"><i data-lucide="sliders-horizontal" class="ui-icon" aria-hidden="true"></i><span>Behaviour</span></span></a>
+  <a href="#roles" data-v="roles"><span class="nav-link-main"><i data-lucide="shield-check" class="ui-icon" aria-hidden="true"></i><span>Roles &amp; access</span></span></a>
+  <a href="#users" data-v="users"><span class="nav-link-main"><i data-lucide="user-round" class="ui-icon" aria-hidden="true"></i><span>Users</span></span></a>
   <div id="user-account" class="user-account" style="display:none">
     <button id="user-account-button" class="user-account-button" type="button" aria-expanded="false" onclick="toggleUserMenu(event)">
       <span id="user-avatar" class="user-avatar"></span><span class="user-account-copy"><b id="user-name"></b><small id="user-role"></small></span><span class="user-chevron">&#9652;</span>
@@ -78,7 +98,10 @@
   </div>
 </aside>
 <button id="nav-reopen" title="Show sidebar">&#9776;</button>
-<button id="dock-reopen" title="Open chat">&lsaquo; Chat</button>
+<button id="dock-reopen" title="Open chat">
+  <span class="dock-reopen-text">Chat</span>
+  <span class="dock-reopen-badge" aria-live="polite" hidden>0</span>
+</button>
 <div id="auth-screen" style="display:none;position:fixed;inset:0;background:var(--bg);z-index:20;padding:12vh 24px">
   <form id="auth-form" style="max-width:380px;margin:auto" onsubmit="submitAuth(event)">
     <h1 id="auth-title">Sign in</h1><p id="auth-copy" class="meta"></p>
@@ -90,6 +113,7 @@
 <!-- Frontend is split into focused classic scripts sharing one global scope
      (no build step, no modules). Order matters only in that main.js runs the
      bootstrap and must load LAST. See static/README.md for the file map. -->
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.js"></script>
 <script src="/static/js/util.js"></script>
 <script src="/static/js/memory.js"></script>
 <script src="/static/js/models.js"></script>
@@ -97,9 +121,14 @@
 <script src="/static/js/diagram.js"></script>
 <script src="/static/js/graph.js"></script>
 <script src="/static/js/views.js"></script>
+<script src="/static/js/radar.js"></script>
+<script src="/static/js/workflows.js"></script>
 <script src="/static/js/subagents.js"></script>
+<script src="/static/js/agents.js"></script>
 <script src="/static/js/feedback.js"></script>
 <script src="/static/js/auth.js"></script>
 <script src="/static/js/compare.js"></script>
+<script src="/static/js/jev.js"></script>
 <script src="/static/js/dock.js"></script>
+<script src="/static/js/markdown_graph.js"></script>
 <script src="/static/js/main.js"></script></body></html>

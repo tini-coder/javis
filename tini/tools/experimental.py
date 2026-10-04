@@ -22,8 +22,9 @@ native event stream on stdout — one JSON object per line. Two things fall out:
 
 Older pi builds without --mode json fall back to the plain `-p` text path.
 
-The browser and cron boxes remain SKELETONS on purpose: each shows the *shape* of
-a capability and returns an honest "coming soon". The terminal box is now a
+The cron box remains a SKELETON on purpose: it shows the *shape* of a capability
+and returns an honest "coming soon". The browser box is `browse_web` (tools/browser.py):
+open, read and screenshot one page, read-only. The terminal box is now a
 constrained read-only command runner for local inspection and public HTTP(S)
 lookups. Everything here is OFF by default; set
 `TINI_EXPERIMENTAL=1` to register these tools.
@@ -290,9 +291,6 @@ def make_run_command(settings: Settings) -> Tool:
 
 # Still-skeleton boxes: name → what it will do, and its box on the whiteboard.
 PLANNED = [
-    {"name": "browse_web", "box": "Browser tool",
-     "description": "Open a page and read/click it — Hermes's 'Browser' tool. (search_web already "
-                    "covers read-only web lookups.)"},
     {"name": "schedule_task", "box": "Cron Job",
      "description": "Let the agent schedule its own recurring runs. Today `make brief` + a system "
                     "cron line already does scheduled runs; this would move it in-app."},
@@ -444,6 +442,8 @@ def _stub(name: str, description: str, box: str) -> Tool:
 
 def make_tools(settings: Settings) -> list[Tool]:
     """Experimental tools, registered only when TINI_EXPERIMENTAL=1."""
-    return [make_delegate_tool(settings), make_run_command(settings)] + [
+    from tini.tools.browser import make_browse_tool
+
+    return [make_delegate_tool(settings), make_run_command(settings), make_browse_tool(settings.home)] + [
         _stub(p["name"], p["description"], p["box"]) for p in PLANNED
     ]

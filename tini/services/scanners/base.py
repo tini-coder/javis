@@ -16,7 +16,7 @@ class RawLead:
     author_name: str
     author_profile_url: str
     content_snippet: str
-    posted_at: datetime = field(default_factory=datetime.now)
+    posted_at: Optional[datetime] = None
     phone_number: str = ""
     email: str = ""
     source_type: str = "POST"  # 'POST' | 'COMMENT'
@@ -26,11 +26,17 @@ class RawLead:
     raw_metadata: dict = field(default_factory=dict)
 
 
+class LoginRequired(RuntimeError):
+    """The scanner's browser profile has no session for this site. The dashboard
+    answers it by opening a login window (scanners/login.py), not with an error."""
+
+
 class BaseSocialScanner(ABC):
     """Abstract base scanner adapter for social channels."""
 
     def __init__(self, channel_id: str):
         self.channel_id = channel_id
+        self.progress = lambda step: None   # the worker swaps in a live reporter
 
     @abstractmethod
     def scan_channel(

@@ -1,0 +1,128 @@
+{
+  "workflow": "speckit",
+  "specName": "Facebook Group Comment Scanner Page",
+  "branch": "subagent",
+  "currentStep": "implement",
+  "status": "implementing",
+  "history": [
+    {
+      "step": "implement",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-09-17T14:10:09.999Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T001",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T14:10:10.220Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T003",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T14:10:10.655Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T004",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T14:10:11.107Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T005",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T14:10:11.553Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T006",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T14:10:40.182Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T007",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T14:10:40.631Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T010",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-09-17T14:10:41.196Z"
+    }
+  ],
+  "telemetryInstanceId": "d713fc28-a872-43b9-8709-8bfd5ae340df",
+  "currentTask": "T010",
+  "task_summaries": {
+    "T001": {
+      "status": "DONE",
+      "did": "Added deterministic Facebook Group comment fixture and normalization coverage.",
+      "files": [
+        "tests/fixtures/facebook_group.py",
+        "tests/test_social_leads.py"
+      ]
+    },
+    "T003": {
+      "status": "DONE",
+      "did": "Added source-faithful comment normalization requiring real ID and URL.",
+      "files": [
+        "tini/services/scanners/facebook.py"
+      ]
+    },
+    "T004": {
+      "status": "DONE",
+      "did": "Blocked unverified Facebook records from CRM persistence and retained provenance path.",
+      "files": [
+        "tini/services/scanners/worker.py"
+      ]
+    },
+    "T005": {
+      "status": "DONE",
+      "did": "Added navigation and Facebook page contract tests.",
+      "files": [
+        "tests/test_social_leads.py"
+      ]
+    },
+    "T006": {
+      "status": "DONE",
+      "did": "Added Facebook item under SOCIAL and crm/facebook title route.",
+      "files": [
+        "tini/ops/static/index.html",
+        "tini/ops/static/js/main.js"
+      ]
+    },
+    "T007": {
+      "status": "DONE",
+      "did": "Added Facebook Group configuration, scan controls, and verified comment table.",
+      "files": [
+        "tini/ops/static/js/views.js"
+      ]
+    },
+    "T010": {
+      "status": "DONE",
+      "did": "Added persistent Playwright profile, Group comment extraction, and blocked-page detection.",
+      "files": [
+        "tini/services/scanners/facebook.py",
+        ".env.example"
+      ]
+    }
+  }
+}
