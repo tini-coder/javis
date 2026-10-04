@@ -1840,6 +1840,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/social-leads/scan-now":
             payload = json.loads(self.rfile.read(length) or "{}")
             ch_id = payload.get("channel_id", "facebook")
+            blocked = social_leads.scan_blocked_reason(ch_id)
+            if blocked:
+                self._send_json({"ok": False, "error": blocked}, 409)
+                return
             conn, _ = self._db_user()
             conn.close()
             # Runs on a thread; the page polls /api/social-leads/jobs/<id> for steps.

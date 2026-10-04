@@ -885,7 +885,8 @@ function renderSocialScannerHTML() {
 
   const formatNum = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
-  const cardsHtml = socialChannelsData.map(ch => {
+  // Switched-off channels go last (the sort is stable, so the rest keep their order).
+  const cardsHtml = [...socialChannelsData].sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled)).map(ch => {
   
     
     // Segments tags
@@ -912,8 +913,9 @@ function renderSocialScannerHTML() {
       ? "Chỉ lưu bài Threads có URL, ID và nội dung quan sát được; không dùng dữ liệu mẫu."
       : ch.description;
 
+    const off = !!ch.disabled;   // switched off server-side: the whole card is dimmed and cannot scan
     return `
-      <div class="social-card ${scanIsActive(socialJobs[ch.id]) ? "scanning" : ""}" data-scan-card="${ch.id}">
+      <div class="social-card ${scanIsActive(socialJobs[ch.id]) ? "scanning" : ""}" data-scan-card="${ch.id}"${off ? ' style="opacity:.5" title="Tạm tắt"' : ""}>
         <div class="social-card-head">
           <div class="social-brand-info">
             <div class="social-icon-box">${socialChannelIcon(ch.id)}</div>
@@ -945,8 +947,8 @@ function renderSocialScannerHTML() {
 
         <div class="social-card-actions">
           <button class="btn-scan-primary" data-scan-btn="${ch.id}" onclick="triggerSocialScan('${ch.id}')"
-            ${scanIsActive(socialJobs[ch.id]) ? "disabled" : ""}>${icon("scan-line")} ${scanIsActive(socialJobs[ch.id]) ? "Đang quét..." : "Quét ngay"}</button>
-          <button class="btn-scan-secondary" onclick="openChannelConfigModal('${ch.id}')">⚙️ Cấu hình</button>
+            ${off || scanIsActive(socialJobs[ch.id]) ? "disabled" : ""}>${icon("scan-line")} ${off ? "Tạm tắt" : scanIsActive(socialJobs[ch.id]) ? "Đang quét..." : "Quét ngay"}</button>
+          <button class="btn-scan-secondary" onclick="openChannelConfigModal('${ch.id}')"${off ? " disabled" : ""}>⚙️ Cấu hình</button>
         </div>
 
         <div id="scan-status-${ch.id}">${scanStatusHTML(ch.id)}</div>

@@ -15,6 +15,20 @@ from tini.services.scanners.threads import ThreadsScanner
 from tini.services.scanners.tiktok import TikTokScanner
 
 
+# What the Scan page offers. Edit these two sets to change it; nothing is deleted from the database.
+HIDDEN_CHANNELS = {"google_maps"}            # no scanner exists, so a card could only fail
+DISABLED_CHANNELS = {"linkedin", "tiktok"}   # scanners exist but are switched off for now
+
+
+def scan_blocked_reason(channel_id: str) -> Optional[str]:
+    """Why this channel cannot be scanned right now, or None when it can."""
+    if channel_id in HIDDEN_CHANNELS:
+        return f"Kênh '{channel_id}' không còn được hỗ trợ quét"
+    if channel_id in DISABLED_CHANNELS:
+        return f"Kênh '{channel_id}' đang tạm tắt"
+    return None
+
+
 def get_social_channels_summary(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
     """Fetch all channel cards summary data for the dashboard with real dynamic lead counts."""
     rows = conn.execute("SELECT * FROM social_channels ORDER BY id ASC").fetchall()
@@ -22,6 +36,9 @@ def get_social_channels_summary(conn: sqlite3.Connection) -> List[Dict[str, Any]
     for r in rows:
         ch = dict(r)
         ch_id = ch["id"]
+        if ch_id in HIDDEN_CHANNELS:
+            continue
+        ch["disabled"] = ch_id in DISABLED_CHANNELS
         
         # Calculate real lead count for channel dynamically from social_leads table
         total_leads = conn.execute(
@@ -76,6 +93,9 @@ def get_social_channels_summary(conn: sqlite3.Connection) -> List[Dict[str, Any]
 
 def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any]:
     """Execute an immediate manual scan job for the given channel ('Quét ngay')."""
+    blocked = scan_blocked_reason(channel_id)
+    if blocked:
+        return {"status": "disabled", "channel_id": channel_id, "error": blocked}
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cur = conn.execute(
         "INSERT INTO scan_jobs (channel_id, trigger_type, status, started_at) VALUES (?, 'MANUAL', 'RUNNING', ?)",
@@ -172,6 +192,10 @@ def start_scan_job(home, channel_id: str) -> Dict[str, Any]:
     """Start a scan on a background thread and return its job row at once. A
     channel already scanning returns that job instead of starting a second."""
     from tini.db import connect
+
+    blocked = scan_blocked_reason(channel_id)
+    if blocked:
+        raise ValueError(blocked)
 
     conn = connect(home)
     try:
