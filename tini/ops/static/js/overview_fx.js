@@ -1,8 +1,8 @@
 // tini dashboard — CRM overview effects (#crm/overview).
 // Loading: skeleton cards and ghost funnel bands, no numbers yet; the right column waits.
 // First visit with data: numbers count up 0,1,2,... (expo-out), funnel bands open
-// outward in sequence with a glow, and the right column's cards rise out of depth at
-// different speeds with their contents trailing (a parallax reveal).
+// outward in sequence with a glow, and the right column's cards rise 30px from below with
+// their contents (20px) trailing a beat behind.
 // After that first play the page renders final values with no motion, so the 5s
 // poll and later visits never replay it. prefers-reduced-motion skips all of it.
 // Classic <script>, shared scope; views.js decides what to render, this file plays it.
@@ -30,28 +30,22 @@ const FX_REDUCED = window.matchMedia && window.matchMedia("(prefers-reduced-moti
 .fx-band polygon{animation:fxBandGlow 1.2s ease-out both;animation-delay:calc(var(--i) * 130ms + 350ms)}
 @keyframes fxBandGlow{0%{filter:brightness(1.45) drop-shadow(0 0 7px var(--c))}100%{filter:none}}
 .fx-ghost{fill:url(#fxSweep)}
-/* Right column parallax. Each card enters from a different depth (--dz): the lower the card,
-   the farther it travels. The card's contents use the same --dz at half distance and arrive
-   later, so the layers separate in flight and settle together. */
+/* Right column reveal: straight up from below, no sideways or tilted travel. Cards rise 30px,
+   their contents 20px and a beat later, so the layers separate slightly and settle together. */
 .fx-par-wait > .ov-card{opacity:0}
-.ov-col.fx-par{perspective:900px}
-.fx-par > .ov-card{--k:0;--dz:40px;transform-origin:50% 0;
-  animation:fxParCard 1s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--k) * 160ms + 120ms)}
-.fx-par > .ov-card:nth-child(2){--k:1;--dz:76px}
-.fx-par > .ov-card:nth-child(3){--k:2;--dz:112px}
-@keyframes fxParCard{
-  from{opacity:0;transform:translate3d(30px,var(--dz),-70px) rotateX(7deg);filter:blur(6px)}
-  to{opacity:1;transform:none;filter:blur(0)}}
+.fx-par > .ov-card{--k:0;
+  animation:fxParCard .8s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--k) * 140ms + 120ms)}
+.fx-par > .ov-card:nth-child(2){--k:1}
+.fx-par > .ov-card:nth-child(3){--k:2}
+@keyframes fxParCard{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:none}}
 .fx-par .ov-card-head,.fx-par .ov-item,.fx-par .ov-empty,.fx-par .ov-foot{
-  animation:fxParInner .9s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--k) * 160ms + 420ms)}
-.fx-par .ov-item:nth-child(2){animation-delay:calc(var(--k) * 160ms + 500ms)}
-.fx-par .ov-item:nth-child(3){animation-delay:calc(var(--k) * 160ms + 580ms)}
-.fx-par .ov-item:nth-child(4){animation-delay:calc(var(--k) * 160ms + 660ms)}
-.fx-par .ov-item:nth-child(n+5){animation-delay:calc(var(--k) * 160ms + 740ms)}
-.fx-par .ov-foot{animation-delay:calc(var(--k) * 160ms + 700ms)}
-@keyframes fxParInner{
-  from{opacity:0;transform:translate3d(16px,calc(var(--dz) * .5),0)}
-  to{opacity:1;transform:none}}
+  animation:fxParInner .8s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--k) * 140ms + 360ms)}
+.fx-par .ov-item:nth-child(2){animation-delay:calc(var(--k) * 140ms + 430ms)}
+.fx-par .ov-item:nth-child(3){animation-delay:calc(var(--k) * 140ms + 500ms)}
+.fx-par .ov-item:nth-child(4){animation-delay:calc(var(--k) * 140ms + 570ms)}
+.fx-par .ov-item:nth-child(n+5){animation-delay:calc(var(--k) * 140ms + 640ms)}
+.fx-par .ov-foot{animation-delay:calc(var(--k) * 140ms + 600ms)}
+@keyframes fxParInner{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}}
 @media (prefers-reduced-motion:reduce){
   .fx-skel,.fx-card,.fx-band,.fx-band polygon,.fx-settle,
   .fx-par > .ov-card,.fx-par .ov-card-head,.fx-par .ov-item,.fx-par .ov-empty,.fx-par .ov-foot{animation:none !important}

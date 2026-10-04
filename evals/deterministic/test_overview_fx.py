@@ -37,3 +37,11 @@ def test_right_column_waits_then_reveals_and_funnel_has_no_scan_line():
     assert "fx-par-wait" in fx and "fx-par" in fx and "crmOverviewColClass()" in views
     assert 'classList.remove("fx-par-wait")' in fx                  # a failed load must not hide the column forever
     assert "fx-scan" not in fx and "fx-scan" not in views
+
+
+def test_right_column_only_travels_straight_up():
+    fx = _read("js", "overview_fx.js")
+    column = fx[fx.index("Right column reveal"):fx.index("@keyframes fxParInner")]
+    assert "translateY(30px)" in column and "translateY(20px)" in fx[fx.index("@keyframes fxParInner"):]
+    for diagonal in ("translateX", "translate3d", "rotate", "perspective"):
+        assert diagonal not in column
