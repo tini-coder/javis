@@ -1,0 +1,14 @@
+{"text": "Mình đang cân nhắc giữa HubSpot và Zoho CRM cho team 10 người, bên nào dễ dùng hơn cho sale B2B nhỉ?", "intent": "comparing_tools"}
+{"text": "Anyone compared Cursor vs Windsurf for a large monorepo? Trying to pick one for the whole team this week.", "intent": "comparing_tools"}
+{"text": "Chatbot đang dùng trả lời sai hoài, support phản hồi chậm, bọn mình muốn bỏ luôn. Có bên nào thay thế tốt không?", "intent": "dissatisfied"}
+{"text": "Fed up with Zapier pricing and constant task limits. Looking to move our automations somewhere else.", "intent": "dissatisfied"}
+{"text": "Phần mềm quản lý kho bên em cho 3 chi nhánh thì báo giá khoảng bao nhiêu ạ? Ai biết cho mình xin báo giá với.", "intent": "asking_price"}
+{"text": "How much does an AI agent for customer support usually cost per month? Need a quote for 5k tickets.", "intent": "asking_price"}
+{"text": "Cần tìm đơn vị làm website bán hàng kèm tích hợp chatbot, bạn nào có kinh nghiệm giới thiệu giúp mình.", "intent": "seeking_recommendation"}
+{"text": "Looking for a dev who can build an MCP server for our internal CRM. Any recommendations?", "intent": "seeking_recommendation"}
+{"text": "Bên em nhận làm website, app, chatbot trọn gói, giá ưu đãi tháng này. Inbox em để được tư vấn nha!", "intent": "seller"}
+{"text": "We offer AI automation services for agencies. DM me for a free audit and 20% off your first month.", "intent": "seller"}
+{"text": "Hôm nay Anthropic ra model mới, benchmark coding tăng khá nhiều, mọi người thấy sao?", "intent": "none"}
+{"text": "Làm sao để debug lỗi CORS khi gọi API từ React sang Flask vậy mọi người?", "intent": "none"}
+{"text": "Cuối tuần này team mình đi ăn lẩu, ai rảnh join không?", "intent": "none"}
+{"text": "Just shipped my side project, a markdown note app. Feedback welcome!", "intent": "none"}

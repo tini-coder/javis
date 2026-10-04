@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Dict, List, Type
 
 from tini.db import connect
-from tini.services.lead_scoring import score_lead_intent
+from tini.services.lead_intent import score_lead
 from tini.services.scanners.base import BaseSocialScanner, RawLead
 from tini.services.scanners.facebook import FacebookScanner
 from tini.services.scanners.linkedin import LinkedInScanner
@@ -101,7 +101,7 @@ def process_scan_job(
                 continue
 
             # Run intent scoring
-            scored = score_lead_intent(r_lead.content_snippet)
+            scored = score_lead(r_lead.content_snippet)
             phone = r_lead.phone_number or scored.phone_number
             email = r_lead.email or scored.email
             posted_at = r_lead.posted_at.isoformat() if r_lead.posted_at else None
