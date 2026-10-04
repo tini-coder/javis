@@ -9,7 +9,10 @@
 PY := $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python)
 
 .PHONY: run voice telegram discord brief dashboard trace eval eval-judge gate lint
-.PHONY: run voice telegram whatsapp brief dashboard trace eval eval-judge gate lint
+.PHONY: install run voice telegram whatsapp brief dashboard trace eval eval-judge gate lint
+
+install:        ## env with every everyday extra (YouTube, Google, MCP, gateways); re-run after pulling
+	uv sync
 
 run:            ## chat with Tini in the terminal
 	$(PY) -m tini
