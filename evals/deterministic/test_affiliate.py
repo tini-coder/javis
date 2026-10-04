@@ -163,3 +163,48 @@ def test_partnerstack_unexpected_shape_is_reported_with_its_keys(conn, monkeypat
     _fake_pages(monkeypatch, [{"status": 200, "data": {"results": [{"x": 1}]}}])
     out = aff.sync_partnerstack(conn)
     assert out["programs_synced"] == 0 and "unexpected shape" in out["note"] and "'results'" in out["note"]
+
+
+def _reward(amount, ms, status="approved", company="Hey Gen", currency="USD"):
+    return {"key": f"r{amount}{ms}", "amount": amount, "currency": currency, "created_at": ms,
+            "reward_status": status, "company": {"name": company}, "partnership_key": "p1"}
+
+
+SEP_1 = 1788220800000   # 2026-09-01 UTC
+OCT_1 = 1790812800000   # 2026-10-01 UTC
+
+
+def test_earnings_sync_sums_cents_per_month_and_keeps_clicks(conn, monkeypatch):
+    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
+    aff.track_program(conn, "hey-gen")
+    aff.add_link(conn, "hey-gen", "partnerstack", content_ref="Video: review")
+    aff.record_stats(conn, "hey-gen", "partnerstack", "2026-09", clicks=250, conversions=10, earnings=1)
+    _fake_pages(monkeypatch, [{"data": {"items": [
+        _reward(1500, SEP_1), _reward(2550, SEP_1 + 1000, "paid"), _reward(900, OCT_1, "pending"),
+        _reward(7000, SEP_1, "declined"), _reward(4000, SEP_1, currency="EUR")], "has_more": False}}])
+    out = aff.sync_earnings(conn)
+    assert out["months_updated"] == 2 and out["skipped_other_currency"] == 1
+    assert out["skipped_declined_or_unknown_status"] == 1
+    rows = {r["month"]: dict(r) for r in conn.execute("SELECT * FROM affiliate_stats")}
+    assert rows["2026-09"]["earnings"] == 40.5                       # 15.00 + 25.50, cents -> dollars
+    assert (rows["2026-09"]["clicks"], rows["2026-09"]["conversions"]) == (250, 10)   # untouched
+    assert rows["2026-10"]["earnings"] == 9.0
+    assert conn.execute("SELECT content_ref FROM affiliate_links").fetchone()[0] == "Video: review"
+
+
+def test_earnings_sync_is_rerun_safe_and_creates_unknown_programs(conn, monkeypatch):
+    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
+    page = {"data": {"items": [_reward(1000, SEP_1, company="SoftSync")], "has_more": False}}
+    for _ in range(2):
+        _fake_pages(monkeypatch, [page])
+        aff.sync_earnings(conn)
+    rep = aff.report(conn)
+    assert [(l["program"], l["earnings"]) for l in rep["links"]] == [("softsync", 10.0)]
+
+
+def test_tool_sync_returns_programs_and_earnings(conn, monkeypatch):
+    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
+    _fake_pages(monkeypatch, [{"data": {"items": [], "has_more": False}},
+                              {"data": {"items": [_reward(500, SEP_1)], "has_more": False}}])
+    out = json.loads(tool.make_tool(conn).fn("sync"))
+    assert out["programs_synced"] == 0 and out["earnings"]["months_updated"] == 1

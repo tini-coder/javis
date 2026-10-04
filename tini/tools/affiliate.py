@@ -22,7 +22,7 @@ def make_tool(conn: sqlite3.Connection) -> Tool:
                 result = aff.search_marketplace(str(kw.get("query", "")), int(kw.get("limit", 5)),
                                                 bool(kw.get("recurring")))
             elif action == "sync":
-                result = aff.sync_partnerstack(conn)
+                result = {**aff.sync_partnerstack(conn), "earnings": aff.sync_earnings(conn)}
             elif action == "track":
                 result = aff.track_program(
                     conn, str(kw.get("program", "")), kw.get("name", ""), kw.get("url", ""),
@@ -48,8 +48,8 @@ def make_tool(conn: sqlite3.Connection) -> Tool:
         description=(
             "Theo dõi affiliate: chương trình, hoa hồng, cookie, và hiệu quả từng link. Dữ liệu lưu ở .tini/state.db. "
             "action='search' {query, recurring?, limit?}: tìm trên marketplace PartnerStack (cần PARTNERSTACK_API_KEY; không có cookie_days, recurring là khớp chữ trong mô tả). "
-            "'sync': kéo các chương trình PartnerStack của người dùng (cần PARTNERSTACK_API_KEY) vào danh sách: trạng thái, hoa hồng, link; "
-            "không có clicks hay earnings. "
+            "'sync': kéo từ PartnerStack (cần PARTNERSTACK_API_KEY) các chương trình của người dùng (trạng thái, hoa hồng, link) và earnings theo tháng (USD, gồm cả reward đang pending); "
+            "clicks và conversions không có trong API nên vẫn nhập bằng record, record ghi đè earnings của tháng đó. "
             "'track' {program(slug), name?, url?, reward_type?, reward_value?, reward_duration?, cookie_days?, tags?, "
             "status? watching|joined|dropped, notes?}: lưu hoặc cập nhật một chương trình, nhập tay nếu thư mục không có. "
             "'link' {program, label, url?, content_ref?, lead_id?}: một link ta đăng; content_ref là video/bài chứa nó, "

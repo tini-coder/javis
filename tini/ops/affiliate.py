@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sqlite3
+from datetime import datetime, timezone
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -159,6 +160,60 @@ def sync_partnerstack(conn: sqlite3.Connection) -> dict[str, Any]:
         out["note"] = ("PartnerStack answered in an unexpected shape "
                        f"({seen.get('shape', 'no response')}); nothing was imported.")
     return out
+
+
+# declined rewards will never be paid; every other status counts as earned (hold/pending included,
+# so the figure can still move until PartnerStack approves it).
+_COUNTED = ("hold", "pending", "approved", "paid")
+EARNINGS_CURRENCY = "USD"
+
+
+def sync_earnings(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Recompute each program's monthly earnings from PartnerStack rewards and store them.
+
+    Re-run safe: every month is rebuilt from the full reward list and SET, so a reward that
+    changes status is picked up next time. Only earnings are written; a month's clicks and
+    conversions (which PartnerStack's partner API does not report) are kept as entered.
+    Months are UTC. Rewards in other currencies are skipped and counted, never converted.
+    """
+    key = os.getenv("PARTNERSTACK_API_KEY", "")
+    if not key:
+        raise AffiliateError("PARTNERSTACK_API_KEY is not set (partner API key from your PartnerStack account)")
+    totals: dict[tuple[str, str], float] = {}
+    names: dict[str, str] = {}
+    skipped_currency = skipped_status = 0
+    try:
+        for r in _partnerstack_pages(key, {}, "rewards"):
+            if r.get("reward_status") not in _COUNTED:
+                skipped_status += 1
+                continue
+            if (r.get("currency") or "").upper() != EARNINGS_CURRENCY:
+                skipped_currency += 1
+                continue
+            name = (r.get("company") or {}).get("name") or ""
+            slug = _slug(name)
+            if not slug or not isinstance(r.get("amount"), int) or not r.get("created_at"):
+                continue
+            month = datetime.fromtimestamp(r["created_at"] / 1000, timezone.utc).strftime("%Y-%m")
+            names[slug] = name
+            totals[(slug, month)] = totals.get((slug, month), 0) + r["amount"] / 100
+    except (OSError, ValueError) as exc:
+        raise _ps_error(exc) from None
+    for (slug, month), amount in sorted(totals.items()):
+        program = track_program(conn, slug, name=names[slug])  # no-op when already tracked
+        conn.execute(
+            "INSERT INTO affiliate_links (program_id, label) VALUES (?, 'partnerstack') "
+            "ON CONFLICT(program_id, label) DO NOTHING", (program["id"],))
+        link_id = conn.execute("SELECT id FROM affiliate_links WHERE program_id = ? AND label = 'partnerstack'",
+                               (program["id"],)).fetchone()["id"]
+        conn.execute(
+            "INSERT INTO affiliate_stats (link_id, month, clicks, conversions, earnings) VALUES (?,?,0,0,?) "
+            "ON CONFLICT(link_id, month) DO UPDATE SET earnings = excluded.earnings", (link_id, month, amount))
+    conn.commit()
+    return {"months_updated": len(totals), "currency": EARNINGS_CURRENCY,
+            "skipped_declined_or_unknown_status": skipped_status, "skipped_other_currency": skipped_currency,
+            "note": "Earnings only; clicks and conversions are not in PartnerStack's partner API. "
+                    "Pending rewards are included and can still change."}
 
 
 def track_program(conn: sqlite3.Connection, slug: str, name: str = "", url: str = "",
