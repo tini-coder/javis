@@ -150,7 +150,7 @@ def test_channels_are_seeded_registered_and_run_through_the_worker(tmp_path, mon
     conn = db.connect(tmp_path)
     rows = {r["id"]: r for r in conn.execute("SELECT * FROM social_channels")}
     assert {"rss", "hn", "github"} <= set(rows)
-    assert "voz.vn/f/lap-trinh-cntt.91" in rows["rss"]["target_sources"]
+    assert "voz.vn/f/lap-trinh-cntt.91" in rows["rss"]["target_sources"] and "reddit.com/r/n8n/new.rss" in rows["rss"]["target_sources"]
     assert json.loads(rows["hn"]["target_keywords"])
     assert {"rss", "hn", "github"} <= set(worker.SCANNER_REGISTRY)
 
@@ -166,3 +166,62 @@ def test_channels_are_seeded_registered_and_run_through_the_worker(tmp_path, mon
     assert lead["ai_reason"] and lead["intent_level"] in ("HIGH", "MEDIUM", "LOW")
     assert worker.process_scan_job(conn, conn.execute("INSERT INTO scan_jobs (channel_id, trigger_type, status) "
                                    "VALUES ('rss','MANUAL','RUNNING')").lastrowid, "rss", limit=10) == 0   # re-scan: deduped
+
+
+def test_reddit_is_paced_and_a_429_is_waited_out_then_retried():
+    now = [0.0]
+    naps = []
+
+    def sleep(seconds):
+        naps.append(round(seconds))
+        now[0] += seconds
+    calls = {"n": 0}
+
+    def fetch(url, headers):
+        calls["n"] += 1
+        if calls["n"] == 2:                                         # the second request is throttled once
+            raise urllib.error.HTTPError(url, 429, "slow down", {}, None)
+        return ATOM
+    scanner = feeds.RssScanner(fetch, sleep=sleep, clock=lambda: now[0])
+    leads = scanner.scan_channel([], ["https://www.reddit.com/r/a/new.rss", "https://www.reddit.com/r/b/new.rss"])
+    assert len(leads) == 2 and calls["n"] == 3 and scanner.last_errors == []
+    assert naps == [30, 60]                                         # 30s gap before the 2nd feed, 60s after the 429
+    other = feeds.RssScanner(fetch, sleep=sleep, clock=lambda: now[0])
+    naps.clear()
+    other.scan_channel([], ["https://voz.vn/a.rss", "https://voz.vn/b.rss"])
+    assert naps == []                                               # no pacing for hosts that do not need it
+
+
+def test_a_persistent_429_is_reported_after_one_retry_and_retry_after_is_honoured():
+    naps = []
+
+    def fetch(url, headers):
+        raise urllib.error.HTTPError(url, 429, "x", {"Retry-After": "7"}, None)
+    scanner = feeds.RssScanner(fetch, sleep=naps.append, clock=lambda: 1000.0)
+    assert scanner.scan_channel([], ["https://www.reddit.com/r/a/new.rss"]) == []
+    assert naps == [7.0] and scanner.last_errors == ["www.reddit.com: HTTP 429"]
+
+
+def test_google_alerts_links_are_unwrapped_and_the_feed_is_kept_whole():
+    alert = (b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>CRM cho doanh nghiep</title>'
+             b'<link href="https://www.google.com/url?rct=j&amp;sa=t&amp;url=https://example.vn/crm&amp;ct=ga"/>'
+             b'<id>tag:google.com,2013:alerts:1</id><updated>2026-10-04T08:00:00Z</updated></entry></feed>')
+    scanner = feeds.RssScanner(fake({"google.com": alert}))
+    leads = scanner.scan_channel(["unrelated"], ["https://www.google.com/alerts/feeds/123/456"])
+    assert [l.post_url for l in leads] == ["https://example.vn/crm"]
+    assert feeds.real_link("https://example.com/x") == "https://example.com/x"
+
+
+def test_reddit_requests_use_a_descriptive_agent(monkeypatch):
+    seen = {}
+
+    class Reply:
+        def read(self):
+            return b""
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(feeds.urllib.request, "urlopen", lambda req, timeout=0: seen.setdefault("ua", req.get_header("User-agent")) and Reply())
+    feeds.http_get("https://www.reddit.com/r/n8n/new.rss")
+    assert seen["ua"].startswith("python:tini-agent")

@@ -4,7 +4,9 @@ Unlike the browser scanners these read documented, public endpoints with plain H
 they need no login, no Playwright and cannot get an account banned. Each one returns
 RawLead objects and the existing worker does the rest (dedupe, intent scoring, storage).
 
-    rss     any RSS/Atom feed: a keyword-alert feed (F5Bot, Syften), a forum (Voz) or a blog.
+    rss     any RSS/Atom feed: a keyword-alert feed (Google Alerts, F5Bot, Syften), a forum
+            (Voz), a blog or a subreddit (reddit.com/r/<name>/new.rss, paced and retried because
+            Reddit throttles anonymous RSS).
             Feeds from f5bot.com and syften.com are already filtered by their keywords, so
             every item is kept; other feeds are filtered by the channel's keywords.
     hn      Hacker News stories and comments through the Algolia search API (no key).
@@ -20,6 +22,7 @@ import html
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -32,14 +35,21 @@ from typing import Iterable, List
 from tini.services.scanners.base import BaseSocialScanner, RawLead
 
 UA = "Mozilla/5.0 (compatible; tini-agent; +https://github.com/tini-coder/tini-agent)"
+# Reddit asks API-style clients for a descriptive agent and throttles anonymous RSS hard: it
+# answered ~2 requests, then 429, then recovered after a pause (measured 2026-10-04).
+REDDIT_UA = "python:tini-agent:v0.1 (personal lead research; github.com/tini-coder/tini-agent)"
+HOST_GAP = {"reddit.com": 30.0}     # minimum seconds between requests to a host
+RETRY_AFTER_429 = 60.0              # wait this long (or the server's Retry-After) before the one retry
 SNIPPET_CHARS = 600
 PREFILTERED_HOSTS = ("f5bot.com", "syften.com")   # alert feeds: the keywords were applied upstream
+PREFILTERED_PATHS = ("/alerts/feeds/",)           # Google Alerts: google.com/alerts/feeds/<id>/<id>
 
 Fetch = Callable[[str, dict], bytes]
 
 
 def http_get(url: str, headers: dict | None = None, timeout: int = 20) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
+    agent = REDDIT_UA if "reddit.com" in urllib.parse.urlparse(url).netloc else UA
+    request = urllib.request.Request(url, headers={"User-Agent": agent, **(headers or {})})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
 
@@ -58,6 +68,15 @@ def first_keyword(text: str, keywords: Iterable[str]) -> str | None:
         if key and re.search(rf"(?<!\w){re.escape(key)}(?!\w)", folded):
             return keyword
     return None
+
+
+def real_link(link: str) -> str:
+    """Google Alerts wraps each link as google.com/url?...&url=<page>; store the page itself."""
+    parts = urllib.parse.urlparse(link)
+    if parts.netloc.endswith("google.com") and parts.path == "/url":
+        target = urllib.parse.parse_qs(parts.query).get("url", [""])[0]
+        return target or link
+    return link
 
 
 def _when(value: str | None) -> datetime | None:
@@ -84,26 +103,48 @@ def _newest(leads: Iterable[RawLead], limit: int) -> list[RawLead]:
 
 
 class _FeedScanner(BaseSocialScanner):
-    def __init__(self, channel_id: str, fetch: Fetch | None = None):
+    def __init__(self, channel_id: str, fetch: Fetch | None = None,
+                 sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
         super().__init__(channel_id)
         self._fetch = fetch or (lambda url, headers: http_get(url, headers))
+        self._sleep, self._clock = sleep, clock
+        self._last_hit: dict[str, float] = {}
         self.last_errors: list[str] = []
         self.last_scan_diagnostics: list[str] = []
 
     def _get(self, url: str, headers: dict | None = None) -> bytes | None:
+        """One request, paced per host; a 429 is waited out and retried once."""
         host = urllib.parse.urlparse(url).netloc or url
-        try:
-            return self._fetch(url, headers or {})
-        except urllib.error.HTTPError as exc:
-            self.last_errors.append(f"{host}: HTTP {exc.code}")
-        except (OSError, ValueError) as exc:
-            self.last_errors.append(f"{host}: {exc}")
+        gap = next((g for h, g in HOST_GAP.items() if host.endswith(h)), 0.0)
+        for attempt in (0, 1):
+            wait = self._last_hit.get(host, float("-inf")) + gap - self._clock()
+            if wait > 0:
+                self.progress(f"{host}: đợi {int(wait) + 1}s để không bị giới hạn tốc độ")
+                self._sleep(wait)
+            self._last_hit[host] = self._clock()
+            try:
+                return self._fetch(url, headers or {})
+            except urllib.error.HTTPError as exc:
+                if exc.code == 429 and attempt == 0:
+                    try:
+                        pause = float((exc.headers or {}).get("Retry-After") or RETRY_AFTER_429)
+                    except (TypeError, ValueError):
+                        pause = RETRY_AFTER_429
+                    self.progress(f"{host}: bị giới hạn tốc độ (429), đợi {int(pause)}s rồi thử lại")
+                    self._sleep(min(pause, 300.0))
+                    self._last_hit.pop(host, None)     # the pause already covers the pacing gap
+                    continue
+                self.last_errors.append(f"{host}: HTTP {exc.code}")
+                return None
+            except (OSError, ValueError) as exc:
+                self.last_errors.append(f"{host}: {exc}")
+                return None
         return None
 
 
 class RssScanner(_FeedScanner):
-    def __init__(self, fetch: Fetch | None = None):
-        super().__init__("rss", fetch)
+    def __init__(self, fetch: Fetch | None = None, **kw):
+        super().__init__("rss", fetch, **kw)
 
     def scan_channel(self, keywords: List[str], source_urls: List[str], limit: int = 50) -> List[RawLead]:
         self.last_errors, self.last_scan_diagnostics = [], []
@@ -121,7 +162,8 @@ class RssScanner(_FeedScanner):
             except ET.ParseError:
                 self.last_errors.append(f"{host}: không phải RSS/Atom hợp lệ")
                 continue
-            prefiltered = any(host.endswith(h) for h in PREFILTERED_HOSTS)
+            prefiltered = (any(host.endswith(h) for h in PREFILTERED_HOSTS)
+                           or any(p in url for p in PREFILTERED_PATHS))
             kept = title_only = 0
             for item in items:
                 text = f"{item['title']}\n{item['body']}".strip()
@@ -152,7 +194,7 @@ class RssScanner(_FeedScanner):
             if tag not in ("item", "entry"):
                 continue
             kid = {c.tag.rsplit("}", 1)[-1]: c for c in node}
-            link = (kid["link"].get("href") or kid["link"].text or "").strip() if "link" in kid else ""
+            link = real_link((kid["link"].get("href") or kid["link"].text or "").strip()) if "link" in kid else ""
             author = ""
             if "creator" in kid:
                 author = (kid["creator"].text or "").strip()
@@ -173,8 +215,8 @@ class HackerNewsScanner(_FeedScanner):
     api = "https://hn.algolia.com/api/v1/search_by_date"
     lookback_days = 7
 
-    def __init__(self, fetch: Fetch | None = None):
-        super().__init__("hn", fetch)
+    def __init__(self, fetch: Fetch | None = None, **kw):
+        super().__init__("hn", fetch, **kw)
 
     def scan_channel(self, keywords: List[str], source_urls: List[str], limit: int = 50) -> List[RawLead]:
         self.last_errors, self.last_scan_diagnostics = [], []
@@ -219,8 +261,8 @@ class GitHubScanner(_FeedScanner):
     api = "https://api.github.com/search/issues"
     lookback_days = 14
 
-    def __init__(self, fetch: Fetch | None = None):
-        super().__init__("github", fetch)
+    def __init__(self, fetch: Fetch | None = None, **kw):
+        super().__init__("github", fetch, **kw)
 
     def scan_channel(self, keywords: List[str], source_urls: List[str], limit: int = 50) -> List[RawLead]:
         self.last_errors, self.last_scan_diagnostics = [], []

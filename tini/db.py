@@ -664,10 +664,14 @@ def _seed_social_channels(conn: sqlite3.Connection) -> None:
     # matched only noise, so these are the phrases that returned a few real posts. Voz feeds
     # carry titles only, so they score less reliably.
     feed_channels = [
-        ("rss", "RSS & Diễn đàn", "RSS", "Đọc RSS: cảnh báo F5Bot/Syften, box Voz, blog. Không cần đăng nhập",
-         '["khóa học", "lộ trình", "học lập trình", "tư vấn phần mềm", "chatbot", "automation", "n8n", "AI agent"]',
-         '["https://voz.vn/f/lap-trinh-cntt.91/index.rss", "https://voz.vn/f/phan-mem.13/index.rss", '
-         '"https://voz.vn/f/tuyen-dung-tim-viec.95/index.rss"]'),
+        ("rss", "RSS, Reddit & Diễn đàn", "RSS",
+         "Đọc RSS miễn phí: subreddit, box Voz, Google Alerts, F5Bot/Syften, blog. Không cần đăng nhập",
+         '["khóa học", "lộ trình", "học lập trình", "tư vấn phần mềm", "chatbot", "automation", "n8n", '
+         '"AI agent", "looking for", "alternative", "recommend"]',
+         '["https://www.reddit.com/r/n8n/new.rss?limit=50", "https://www.reddit.com/r/automation/new.rss?limit=50", '
+         '"https://www.reddit.com/r/SaaS/new.rss?limit=50", "https://www.reddit.com/r/learnprogramming/new.rss?limit=50", '
+         '"https://www.reddit.com/r/vietnam/new.rss?limit=50", "https://voz.vn/f/lap-trinh-cntt.91/index.rss", '
+         '"https://voz.vn/f/phan-mem.13/index.rss", "https://voz.vn/f/tuyen-dung-tim-viec.95/index.rss"]'),
         ("hn", "Hacker News", "HN", "Bài viết và bình luận Hacker News theo từ khóa (API Algolia, không cần key)",
          '["n8n", "chatbot for", "looking for a developer", "hire a developer"]', "[]"),
         ("github", "GitHub Issues", "GH", "Issue đang mở theo từ khóa (API GitHub; GITHUB_TOKEN để tăng hạn mức)",
