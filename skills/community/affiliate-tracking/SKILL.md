@@ -11,12 +11,12 @@ quote clicks, earnings or commission from memory: read them with `report`.
 0. If the user has a PartnerStack account, `sync` first: it imports their
    programs (joined / pending), commission terms and partner links. It never
    imports clicks or earnings; those still come from `record`.
-1. Choose a program: `search` the directory (prefer recurring commission and
-   cookie >= 30 days for software people pay for monthly). If `search` errors
-   (the directory API has been retired), use `search_web` instead, and say the
-   figures come from web snippets. Show 3 at most, with
-   commission, duration and cookie. The directory is community-submitted; tell
-   the user to confirm terms on the program's own page before joining.
+1. Choose a program: `search` the PartnerStack marketplace (prefer recurring
+   commission for software people pay for monthly). Cookie days are not in that
+   data: never state one; ask the user or have them read the program page. If
+   `search` errors (no key), use `search_web` and say the figures come from web
+   snippets. Show 3 at most, with commission and the offer wording. Tell the
+   user to confirm terms on the program's own page before joining.
 2. Save the one they pick with `track` (status watching, then joined once they
    have signed up). Terms the directory lacks are entered by hand, only as given.
 3. Each link we publish gets `link`: a short label, the url, `content_ref` (the

@@ -73,28 +73,10 @@ def test_track_update_keeps_unspecified_fields(conn):
     assert (row["status"], row["reward_value"], row["cookie_days"]) == ("joined", "30%", 60)
 
 
-def test_directory_failure_is_reported_not_invented(monkeypatch):
-    def boom(*a, **k):
-        raise OSError("offline")
-    monkeypatch.setattr(aff.urllib.request, "urlopen", boom)
-    assert "unreachable" in aff.search_directory("ai video")["error"]
-
-
-def test_directory_returning_html_says_the_api_moved(monkeypatch):
-    class Page:
-        def __enter__(self):
-            return self
-        def __exit__(self, *a):
-            return False
-        def read(self):
-            return b"<!DOCTYPE html><html>"
-    monkeypatch.setattr(aff.urllib.request, "urlopen", lambda *a, **k: Page())
-    err = aff.search_directory("ai video")["error"]
-    assert "no longer serves a JSON API" in err and "action=track" in err
-
-
-def test_tool_wrapper_returns_json_errors(conn):
+def test_tool_wrapper_returns_json_errors(conn, monkeypatch):
+    monkeypatch.delenv("PARTNERSTACK_API_KEY", raising=False)
     t = tool.make_tool(conn)
+    assert "PARTNERSTACK_API_KEY" in json.loads(t.fn("search", query="ai"))["error"]
     assert json.loads(t.fn("report"))["links"] == []
     assert "not tracked" in json.loads(t.fn("link", program="x", label="y"))["error"]
     assert "unknown action" in json.loads(t.fn("nope"))["error"]
@@ -175,3 +157,49 @@ def test_partnerstack_empty_answer_says_what_it_saw(conn, monkeypatch):
     out = aff.sync_partnerstack(conn)
     assert out["programs_synced"] == 0
     assert "'results'" in out["note"] and "do not assume" in out["note"]
+
+
+def _listing(key, name, desc, offers, category=()):
+    return {"key": key, "name": name, "description": desc, "website": f"{name.lower()}.com",
+            "category": list(category), "offers": offers}
+
+
+PCT30 = {"base_rate": 30, "currency": "USD", "type_": "percent", "description": "30% of every payment, lifetime"}
+
+
+def test_marketplace_search_matches_whole_words_and_dedupes_offers(monkeypatch):
+    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
+    _fake_pages(monkeypatch, [{"data": {"items": [
+        _listing("a", "SoftSync", "AI video CRM, lifetime recurring", [PCT30, PCT30]),
+        _listing("b", "Said", "said things about trains", [PCT30]),
+        _listing("c", "VideoCo", "AI video editor, one-off $20", [{"base_rate": 20, "currency": "USD", "type_": "flat"}]),
+    ], "has_more": False}}])
+    out = aff.search_marketplace("AI video")
+    assert [p["slug"] for p in out["programs"]] == ["softsync", "videoco"]  # "said" is not the word "ai"
+    assert out["programs"][0]["offers"] == ["30 USD (percent)"]
+    assert "Cookie days are not published" in out["note"]
+
+
+def test_marketplace_recurring_filter_and_limit(monkeypatch):
+    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
+    _fake_pages(monkeypatch, [{"data": {"items": [
+        _listing("a", "SoftSync", "AI video CRM, lifetime recurring", [PCT30]),
+        _listing("c", "VideoCo", "AI video editor, one-off $20", [{"base_rate": 20, "currency": "USD", "type_": "flat"}]),
+    ], "has_more": False}}])
+    assert [p["slug"] for p in aff.search_marketplace("ai video", recurring=True)["programs"]] == ["softsync"]
+    _fake_pages(monkeypatch, [{"data": {"items": [_listing(str(i), f"P{i}", "ai tool", [PCT30]) for i in range(9)],
+                                        "has_more": False}}])
+    assert len(aff.search_marketplace("ai", limit=3)["programs"]) == 3
+
+
+def test_marketplace_search_needs_key_and_reports_http_errors(monkeypatch):
+    monkeypatch.delenv("PARTNERSTACK_API_KEY", raising=False)
+    with pytest.raises(aff.AffiliateError, match="search_web"):
+        aff.search_marketplace("ai")
+    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
+
+    def down(req, timeout=0):
+        raise OSError("offline")
+    monkeypatch.setattr(aff.urllib.request, "urlopen", down)
+    with pytest.raises(aff.AffiliateError, match="unreachable"):
+        aff.search_marketplace("ai")

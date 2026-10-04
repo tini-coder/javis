@@ -1,7 +1,7 @@
 """affiliate — track programs, the links we publish, and what each link earns.
 
 Opt-in: registered when TINI_AFFILIATE=1. Data lives in state.db; the directory
-search is a live read of list.affitor.com. One tool, six actions, so it adds a
+search is a live read of PartnerStack's marketplace. One tool, six actions, so it adds a
 single schema to the prompt. The logic is in tini/ops/affiliate.py.
 """
 
@@ -19,8 +19,8 @@ def make_tool(conn: sqlite3.Connection) -> Tool:
     def affiliate(action: str, **kw: Any) -> str:
         try:
             if action == "search":
-                result = aff.search_directory(str(kw.get("query", "")), int(kw.get("limit", 5)),
-                                              bool(kw.get("recurring")), kw.get("min_cookie"), str(kw.get("tags", "")))
+                result = aff.search_marketplace(str(kw.get("query", "")), int(kw.get("limit", 5)),
+                                                bool(kw.get("recurring")))
             elif action == "sync":
                 result = aff.sync_partnerstack(conn)
             elif action == "track":
@@ -47,7 +47,7 @@ def make_tool(conn: sqlite3.Connection) -> Tool:
         name="affiliate",
         description=(
             "Theo dõi affiliate: chương trình, hoa hồng, cookie, và hiệu quả từng link. Dữ liệu lưu ở .tini/state.db. "
-            "action='search' {query, recurring?, min_cookie?, tags?}: tra thư mục list.affitor.com (chỉ đọc). "
+            "action='search' {query, recurring?, limit?}: tìm trên marketplace PartnerStack (cần PARTNERSTACK_API_KEY; không có cookie_days, recurring là khớp chữ trong mô tả). "
             "'sync': kéo các chương trình PartnerStack của người dùng (cần PARTNERSTACK_API_KEY) vào danh sách: trạng thái, hoa hồng, link; "
             "không có clicks hay earnings. "
             "'track' {program(slug), name?, url?, reward_type?, reward_value?, reward_duration?, cookie_days?, tags?, "
@@ -63,7 +63,6 @@ def make_tool(conn: sqlite3.Connection) -> Tool:
             "properties": {
                 "action": {"type": "string", "enum": ["search", "sync", "track", "link", "record", "report"]},
                 "query": {"type": "string"}, "recurring": {"type": "boolean"},
-                "min_cookie": {"type": "integer"}, "tags": {"type": ["string", "array"]},
                 "limit": {"type": "integer"},
                 "program": {"type": "string", "description": "slug, vd 'heygen'"},
                 "name": {"type": "string"}, "url": {"type": "string"},

@@ -1,7 +1,7 @@
 """Affiliate programs, links and per-link results — one place for all three.
 
-Programs come from the user's PartnerStack account (PARTNERSTACK_API_KEY), the
-list.affitor.com directory (retired, kept behind a clear error), or are typed in by hand. A link ties a
+Programs come from PartnerStack (PARTNERSTACK_API_KEY: marketplace search, and sync of
+the user's own partnerships) or are typed in by hand. A link ties a
 program to the content it lives in (`content_ref`, e.g. a video or post title)
 and optionally the lead it was sent to (`lead_id`), so one report answers
 "which program, which piece of content, which lead paid". Maths comes from
@@ -22,9 +22,6 @@ from typing import Any
 
 from tini.ops import marketing_metrics as mm
 
-# The directory's public JSON API (list.affitor.com/api/v1) was retired in favour of a
-# web marketplace; AFFITOR_API_URL points search at a replacement if one exists.
-API = "https://list.affitor.com/api/v1/programs"
 STATUSES = ("watching", "joined", "dropped")
 
 
@@ -32,47 +29,17 @@ class AffiliateError(ValueError):
     """The request cannot be honoured; the message says why."""
 
 
-def search_directory(query: str, limit: int = 5, recurring: bool = False,
-                     min_cookie: int | None = None, tags: str = "") -> dict[str, Any]:
-    """Live lookup in the Affitor directory. Network errors become {'error': ...}."""
-    params: dict[str, Any] = {"q": query, "limit": max(1, min(limit, 100)), "sort": "top"}
-    if recurring:
-        params["reward_type"] = "cps_recurring"
-    if min_cookie:
-        params["min_cookie_days"] = min_cookie
-    if tags:
-        params["tags"] = tags
-    headers = {"User-Agent": "tini-agent"}
-    if os.getenv("AFFITOR_API_KEY"):
-        headers["Authorization"] = f"Bearer {os.environ['AFFITOR_API_KEY']}"
-    req = urllib.request.Request(f"{os.getenv('AFFITOR_API_URL') or API}?{urllib.parse.urlencode(params)}", headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read())
-    except ValueError:  # 200 but HTML: the endpoint moved, there is no JSON to read
-        return {"error": "Affitor directory no longer serves a JSON API (list.affitor.com now redirects to the "
-                "affitor.com/marketplace web page). Look the program up with search_web, confirm the terms on its "
-                "own affiliate page, then save them with action=track."}
-    except Exception as exc:  # offline, rate-limited, bad key: say so, don't guess
-        return {"error": f"Affitor directory unreachable ({exc}). Enter terms by hand with action=track."}
-    keep = ("slug", "name", "url", "reward_type", "reward_value", "reward_duration", "cookie_days", "tags")
-    out = {"programs": [{k: p.get(k) for k in keep} for p in data.get("data", [])]}
-    if data.get("tier") == "free":
-        out["note"] = "free tier: max 5 results; set AFFITOR_API_KEY for more"
-    return out
-
-
-PS_API = "https://api.partnerstack.com/api/v2/partnerships"
+PS_BASE = "https://api.partnerstack.com/api/v2"
 PS_STATUS = {"active": "joined", "application-pending": "watching", "program-waitlisted": "watching",
              "application-denied": "dropped", "removed": "dropped"}
 
 
-def _partnerstack_pages(key: str, seen: dict, max_pages: int = 20):
-    """Yield every partnership the key can see, following the starting_after cursor."""
+def _partnerstack_pages(key: str, seen: dict, path: str = "partnerships", max_pages: int = 20):
+    """Yield every item of a Partner API list, following the starting_after cursor."""
     after = ""
     for _ in range(max_pages):
         query = {"limit": 250, **({"starting_after": after} if after else {})}
-        req = urllib.request.Request(f"{PS_API}?{urllib.parse.urlencode(query)}",
+        req = urllib.request.Request(f"{PS_BASE}/{path}?{urllib.parse.urlencode(query)}",
                                      headers={"Authorization": f"Bearer {key}", "User-Agent": "tini-agent"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             body = json.loads(resp.read())
@@ -84,6 +51,67 @@ def _partnerstack_pages(key: str, seen: dict, max_pages: int = 20):
         if not data.get("has_more") or not items:
             return
         after = items[-1].get("key", "")
+
+
+def _ps_error(exc: Exception) -> AffiliateError:
+    if isinstance(exc, urllib.error.HTTPError):
+        return AffiliateError("PartnerStack rejected the key (check PARTNERSTACK_API_KEY)" if exc.code in (401, 403)
+                              else f"PartnerStack returned HTTP {exc.code}")
+    return AffiliateError(f"PartnerStack unreachable or sent unreadable data ({exc})")
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def _offer(offer: dict) -> str:
+    rate = offer.get("base_rate")
+    return "" if rate is None else f"{rate} {offer.get('currency') or ''}".strip()
+
+
+def _offer_type(offer: dict) -> str:
+    return str(offer.get("type_") or offer.get("type") or "")
+
+
+# The marketplace has no cookie field and no text filter, so recurrence is read from the
+# listing's own wording; callers are told it is a text match, not a verified term.
+_RECURRING = ("recurring", "lifetime", "every payment", "every customer transaction", "monthly")
+
+
+def search_marketplace(query: str, limit: int = 5, recurring: bool = False) -> dict[str, Any]:
+    """Search PartnerStack's marketplace listings (name, description, categories) for `query`.
+
+    Every word of the query must appear as a whole word. Returns at most `limit` programs with
+    their distinct offers and a slug ready for action=track. Cookie days are NOT available here.
+    """
+    key = os.getenv("PARTNERSTACK_API_KEY", "")
+    if not key:
+        raise AffiliateError("PARTNERSTACK_API_KEY is not set; without it use search_web, confirm the terms on "
+                             "the program's own page, then save them with action=track")
+    words = [re.compile(rf"\b{re.escape(w)}\b") for w in re.findall(r"\w+", query.lower())]
+    found: list[dict[str, Any]] = []
+    scanned = 0
+    try:
+        for item in _partnerstack_pages(key, {}, "marketplace/programs", max_pages=8):
+            scanned += 1
+            offers = item.get("offers") or []
+            text = " ".join([item.get("name") or "", item.get("description") or "", *(item.get("category") or []),
+                             *(o.get("description") or "" for o in offers)]).lower()
+            if not all(w.search(text) for w in words):
+                continue
+            if recurring and not any(t in text for t in _RECURRING):
+                continue
+            distinct = list(dict.fromkeys(f"{_offer(o)} ({_offer_type(o)})" for o in offers if _offer(o)))
+            found.append({"slug": _slug(item.get("name") or ""), "name": item.get("name"),
+                          "website": item.get("website"), "offers": distinct[:4],
+                          "about": (item.get("description") or "")[:280]})
+            if len(found) >= limit:
+                break
+    except (OSError, ValueError) as exc:
+        raise _ps_error(exc) from None
+    return {"programs": found, "scanned": scanned,
+            "note": "PartnerStack marketplace only. Cookie days are not published here; recurring is a text match "
+                    "on the listing, so confirm terms on the program page before joining."}
 
 
 def sync_partnerstack(conn: sqlite3.Connection) -> dict[str, Any]:
@@ -103,14 +131,12 @@ def sync_partnerstack(conn: sqlite3.Connection) -> dict[str, Any]:
         for item in _partnerstack_pages(key, seen):
             company = item.get("company") or {}
             name = company.get("name") or ""
-            slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+            slug = _slug(name)
             if not slug:
                 continue
             offer = (item.get("offers") or [{}])[0]
-            rate = offer.get("base_rate")
-            value = "" if rate is None else f"{rate} {offer.get('currency') or ''}".strip()
-            row = track_program(conn, slug, name=name, reward_type=str(offer.get("type") or ""),
-                                reward_value=value, status=PS_STATUS.get(item.get("status", ""), "watching"))
+            row = track_program(conn, slug, name=name, reward_type=_offer_type(offer),
+                                reward_value=_offer(offer), status=PS_STATUS.get(item.get("status", ""), "watching"))
             programs += 1
             url = (item.get("link") or {}).get("url") or ""
             if url:
@@ -119,11 +145,8 @@ def sync_partnerstack(conn: sqlite3.Connection) -> dict[str, Any]:
                     "ON CONFLICT(program_id, label) DO UPDATE SET url = excluded.url",
                     (row["id"], "partnerstack", url))
                 links += 1
-    except urllib.error.HTTPError as exc:
-        raise AffiliateError("PartnerStack rejected the key (check PARTNERSTACK_API_KEY)" if exc.code in (401, 403)
-                             else f"PartnerStack returned HTTP {exc.code}") from None
     except (OSError, ValueError) as exc:
-        raise AffiliateError(f"PartnerStack unreachable or sent unreadable data ({exc})") from None
+        raise _ps_error(exc) from None
     conn.commit()
     out = {"programs_synced": programs, "links_synced": links,
            "next": "Clicks and earnings are not imported; add them with action=record."}
