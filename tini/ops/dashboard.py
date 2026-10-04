@@ -1234,7 +1234,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
             "/api/radar": "settings.read", "/api/workflows": "settings.read",
             "/api/crm/upcoming": "settings.read", "/api/crm/overdue": "settings.read",
-            "/api/agents": "settings.read",
+            "/api/agents": "settings.read", "/api/affiliate": "settings.read",
             "/api/jev-arena/suites": "settings.read", "/api/jev-arena/history": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
             "/api/roles": "admin.roles", "/api/users": "admin.roles",
@@ -1375,6 +1375,14 @@ class Handler(BaseHTTPRequestHandler):
             from tini.services.scanners import login
             channel = parse_qs(urlparse(self.path).query).get("channel_id", [""])[0]
             self._send_json(login.status(channel))
+        elif self.path == "/api/affiliate" or self.path.startswith("/api/affiliate?"):
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.ops import affiliate
+            conn, _ = self._db_user()
+            month = parse_qs(urlparse(self.path).query).get("month", [""])[0]
+            self._send_json(affiliate.report(conn, month if len(month) == 7 else ""))
+            conn.close()
         elif self.path == "/api/agents" or self.path.startswith("/api/agents/runs"):
             from urllib.parse import parse_qs, urlparse
 

@@ -2343,3 +2343,9 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .vault-color-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vault-color-item input{width:22px;height:22px;border:1px solid var(--line2);border-radius:5px;padding:0;background:none;cursor:pointer;flex-shrink:0}
 .hide-system #nav-group-system,.hide-arena #nav-group-arena{display:none}
+
+.aff-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.aff-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:6px}
+.aff-kpi{padding:10px 12px}
+.aff-kpi-v{font-size:20px;font-weight:650;margin-top:2px}
+.aff h3{margin:16px 0 6px;font-size:14px}

@@ -330,6 +330,7 @@ def report(conn: sqlite3.Connection, month: str = "") -> dict[str, Any]:
     links = [{**dict(r), **_ratios(r["clicks"], r["conversions"], r["earnings"])} for r in rows]
     return {
         "month": month or "all",
+        "months": [r[0] for r in conn.execute("SELECT DISTINCT month FROM affiliate_stats ORDER BY month DESC")],
         "links": links,
         "by_program": _group(rows, "program"),
         "by_content": _group([r for r in rows if r["content_ref"]], "content_ref"),

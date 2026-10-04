@@ -208,3 +208,18 @@ def test_tool_sync_returns_programs_and_earnings(conn, monkeypatch):
                               {"data": {"items": [_reward(500, SEP_1)], "has_more": False}}])
     out = json.loads(tool.make_tool(conn).fn("sync"))
     assert out["programs_synced"] == 0 and out["earnings"]["months_updated"] == 1
+
+
+def test_report_lists_months_newest_first_for_the_dashboard_filter(conn):
+    _setup(conn)
+    for month in ("2026-08", "2026-10", "2026-09"):
+        aff.record_stats(conn, "heygen", "yt-review", month, 10, 1, 5)
+    assert aff.report(conn)["months"] == ["2026-10", "2026-09", "2026-08"]
+
+
+def test_dashboard_wires_the_affiliate_page():
+    root = Path(__file__).resolve().parents[2] / "tini" / "ops" / "static"
+    index = (root / "index.html").read_text()
+    assert 'data-sub="affiliate"' in index and "affiliate.js" in index
+    assert 'activeSub === "affiliate"' in (root / "js" / "views.js").read_text()
+    assert "/api/affiliate" in (root / "js" / "affiliate.js").read_text()

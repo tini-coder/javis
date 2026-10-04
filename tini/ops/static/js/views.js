@@ -2835,6 +2835,10 @@ const VIEWS = {
       setTimeout(loadYoutubeOverview, 50);
       return `<div id="youtube-social-container">${renderYoutubeHTML()}</div>`;
     }
+    if (activeSub === "affiliate") {
+      setTimeout(loadAffiliate, 50);   // js/affiliate.js
+      return `<div id="affiliate-container">${renderAffiliateHTML()}</div>`;
+    }
     if (activeSub === "facebook") {
       setTimeout(loadFacebookPageData, 50);
       return `<div id="facebook-page-container">${renderFacebookPageHTML()}</div>`;

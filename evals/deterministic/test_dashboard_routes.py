@@ -53,6 +53,7 @@ GET_PATHS = {
     "/api/jev-arena/history",
     "/api/feedback",
     "/api/harness-version",
+    "/api/affiliate",
     "/static/",
 }
 
