@@ -8,6 +8,9 @@ description: Affiliate cho IT/AI - chọn chương trình, so hoa hồng và coo
 Everything goes through the `affiliate` tool (needs TINI_AFFILIATE=1). Never
 quote clicks, earnings or commission from memory: read them with `report`.
 
+0. If the user has a PartnerStack account, `sync` first: it imports their
+   programs (joined / pending), commission terms and partner links. It never
+   imports clicks or earnings; those still come from `record`.
 1. Choose a program: `search` the directory (prefer recurring commission and
    cookie >= 30 days for software people pay for monthly). If `search` errors
    (the directory API has been retired), use `search_web` instead, and say the

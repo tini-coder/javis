@@ -1,7 +1,7 @@
 """Affiliate programs, links and per-link results — one place for all three.
 
-Programs come from the list.affitor.com directory (stdlib urllib; a free key in
-AFFITOR_API_KEY lifts the 5-results cap) or are typed in by hand. A link ties a
+Programs come from the user's PartnerStack account (PARTNERSTACK_API_KEY), the
+list.affitor.com directory (retired, kept behind a clear error), or are typed in by hand. A link ties a
 program to the content it lives in (`content_ref`, e.g. a video or post title)
 and optionally the lead it was sent to (`lead_id`), so one report answers
 "which program, which piece of content, which lead paid". Maths comes from
@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
+import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
@@ -58,6 +60,69 @@ def search_directory(query: str, limit: int = 5, recurring: bool = False,
     if data.get("tier") == "free":
         out["note"] = "free tier: max 5 results; set AFFITOR_API_KEY for more"
     return out
+
+
+PS_API = "https://api.partnerstack.com/api/v2/partnerships"
+PS_STATUS = {"active": "joined", "application-pending": "watching", "program-waitlisted": "watching",
+             "application-denied": "dropped", "removed": "dropped"}
+
+
+def _partnerstack_pages(key: str, max_pages: int = 20):
+    """Yield every partnership the key can see, following the starting_after cursor."""
+    after = ""
+    for _ in range(max_pages):
+        query = {"limit": 250, **({"starting_after": after} if after else {})}
+        req = urllib.request.Request(f"{PS_API}?{urllib.parse.urlencode(query)}",
+                                     headers={"Authorization": f"Bearer {key}", "User-Agent": "tini-agent"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = (json.loads(resp.read()).get("data") or {})
+        items = data.get("items") or []
+        yield from items
+        if not data.get("has_more") or not items:
+            return
+        after = items[-1].get("key", "")
+
+
+def sync_partnerstack(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Mirror the user's PartnerStack partnerships into programs and links.
+
+    Status follows PartnerStack (active -> joined, pending/waitlisted -> watching,
+    denied/removed -> dropped). Terms and the partner link are refreshed; cookie days,
+    notes, a link's content_ref and lead_id are never touched, because PartnerStack
+    does not know them. Clicks and earnings are not imported: use action=record.
+    """
+    key = os.getenv("PARTNERSTACK_API_KEY", "")
+    if not key:
+        raise AffiliateError("PARTNERSTACK_API_KEY is not set (partner API key from your PartnerStack account)")
+    programs = links = 0
+    try:
+        for item in _partnerstack_pages(key):
+            company = item.get("company") or {}
+            name = company.get("name") or ""
+            slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+            if not slug:
+                continue
+            offer = (item.get("offers") or [{}])[0]
+            rate = offer.get("base_rate")
+            value = "" if rate is None else f"{rate} {offer.get('currency') or ''}".strip()
+            row = track_program(conn, slug, name=name, reward_type=str(offer.get("type") or ""),
+                                reward_value=value, status=PS_STATUS.get(item.get("status", ""), "watching"))
+            programs += 1
+            url = (item.get("link") or {}).get("url") or ""
+            if url:
+                conn.execute(
+                    "INSERT INTO affiliate_links (program_id, label, url) VALUES (?,?,?) "
+                    "ON CONFLICT(program_id, label) DO UPDATE SET url = excluded.url",
+                    (row["id"], "partnerstack", url))
+                links += 1
+    except urllib.error.HTTPError as exc:
+        raise AffiliateError("PartnerStack rejected the key (check PARTNERSTACK_API_KEY)" if exc.code in (401, 403)
+                             else f"PartnerStack returned HTTP {exc.code}") from None
+    except (OSError, ValueError) as exc:
+        raise AffiliateError(f"PartnerStack unreachable or sent unreadable data ({exc})") from None
+    conn.commit()
+    return {"programs_synced": programs, "links_synced": links,
+            "next": "Clicks and earnings are not imported; add them with action=record."}
 
 
 def track_program(conn: sqlite3.Connection, slug: str, name: str = "", url: str = "",

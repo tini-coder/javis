@@ -110,3 +110,60 @@ def test_tool_is_opt_in(tmp_path, monkeypatch):
 def test_skill_trigger():
     loader = SkillLoader([Path(__file__).resolve().parents[2] / "skills"])
     assert "affiliate-tracking" in str(loader.match("link affiliate nào hiệu quả nhất, cookie bao nhiêu ngày"))
+
+
+def _fake_pages(monkeypatch, pages):
+    calls = []
+
+    class Page:
+        def __init__(self, body):
+            self.body = body
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            return json.dumps(self.body).encode()
+
+    def opener(req, timeout=0):
+        calls.append(req.full_url)
+        return Page(pages[len(calls) - 1])
+    monkeypatch.setattr(aff.urllib.request, "urlopen", opener)
+    return calls
+
+
+def _ps(key, name, status, url="", rate=30):
+    return {"key": key, "company": {"name": name}, "status": status,
+            "offers": [{"base_rate": rate, "currency": "usd", "type": "percentage"}],
+            "link": {"url": url} if url else None}
+
+
+def test_partnerstack_sync_maps_status_terms_links_and_follows_cursor(conn, monkeypatch):
+    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
+    calls = _fake_pages(monkeypatch, [
+        {"data": {"items": [_ps("p1", "Hey Gen", "active", "https://hg.co/me")], "has_more": True}},
+        {"data": {"items": [_ps("p2", "Zoom", "application-pending")], "has_more": False}}])
+    aff.track_program(conn, "hey-gen", notes="mine", cookie_days=60)
+    aff.add_link(conn, "hey-gen", "partnerstack", content_ref="Video: review")
+    out = aff.sync_partnerstack(conn)
+    assert out["programs_synced"] == 2 and out["links_synced"] == 1
+    assert "starting_after=p1" in calls[1]
+    rows = {r["slug"]: dict(r) for r in conn.execute("SELECT * FROM affiliate_programs")}
+    assert (rows["hey-gen"]["status"], rows["hey-gen"]["reward_value"]) == ("joined", "30 usd")
+    assert (rows["hey-gen"]["notes"], rows["hey-gen"]["cookie_days"]) == ("mine", 60)
+    assert rows["zoom"]["status"] == "watching"
+    link = conn.execute("SELECT url, content_ref FROM affiliate_links").fetchone()
+    assert (link["url"], link["content_ref"]) == ("https://hg.co/me", "Video: review")
+
+
+def test_partnerstack_sync_errors_are_plain(conn, monkeypatch):
+    monkeypatch.delenv("PARTNERSTACK_API_KEY", raising=False)
+    with pytest.raises(aff.AffiliateError, match="not set"):
+        aff.sync_partnerstack(conn)
+    monkeypatch.setenv("PARTNERSTACK_API_KEY", "bad")
+
+    def denied(req, timeout=0):
+        raise aff.urllib.error.HTTPError(req.full_url, 401, "no", {}, None)
+    monkeypatch.setattr(aff.urllib.request, "urlopen", denied)
+    with pytest.raises(aff.AffiliateError, match="rejected the key"):
+        aff.sync_partnerstack(conn)
