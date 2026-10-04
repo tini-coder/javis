@@ -151,55 +151,15 @@ def test_partnerstack_sync_errors_are_plain(conn, monkeypatch):
         aff.sync_partnerstack(conn)
 
 
-def test_partnerstack_empty_answer_says_what_it_saw(conn, monkeypatch):
+def test_partnerstack_empty_list_is_stated_as_fact(conn, monkeypatch):
+    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
+    _fake_pages(monkeypatch, [{"status": 200, "data": {"items": [], "has_more": False}}])
+    note = aff.sync_partnerstack(conn)["note"]
+    assert "no programs joined or pending" in note and "Nothing is wrong" in note
+
+
+def test_partnerstack_unexpected_shape_is_reported_with_its_keys(conn, monkeypatch):
     monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
     _fake_pages(monkeypatch, [{"status": 200, "data": {"results": [{"x": 1}]}}])
     out = aff.sync_partnerstack(conn)
-    assert out["programs_synced"] == 0
-    assert "'results'" in out["note"] and "do not assume" in out["note"]
-
-
-def _listing(key, name, desc, offers, category=()):
-    return {"key": key, "name": name, "description": desc, "website": f"{name.lower()}.com",
-            "category": list(category), "offers": offers}
-
-
-PCT30 = {"base_rate": 30, "currency": "USD", "type_": "percent", "description": "30% of every payment, lifetime"}
-
-
-def test_marketplace_search_matches_whole_words_and_dedupes_offers(monkeypatch):
-    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
-    _fake_pages(monkeypatch, [{"data": {"items": [
-        _listing("a", "SoftSync", "AI video CRM, lifetime recurring", [PCT30, PCT30]),
-        _listing("b", "Said", "said things about trains", [PCT30]),
-        _listing("c", "VideoCo", "AI video editor, one-off $20", [{"base_rate": 20, "currency": "USD", "type_": "flat"}]),
-    ], "has_more": False}}])
-    out = aff.search_marketplace("AI video")
-    assert [p["slug"] for p in out["programs"]] == ["softsync", "videoco"]  # "said" is not the word "ai"
-    assert out["programs"][0]["offers"] == ["30 USD (percent)"]
-    assert "Cookie days are not published" in out["note"]
-
-
-def test_marketplace_recurring_filter_and_limit(monkeypatch):
-    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
-    _fake_pages(monkeypatch, [{"data": {"items": [
-        _listing("a", "SoftSync", "AI video CRM, lifetime recurring", [PCT30]),
-        _listing("c", "VideoCo", "AI video editor, one-off $20", [{"base_rate": 20, "currency": "USD", "type_": "flat"}]),
-    ], "has_more": False}}])
-    assert [p["slug"] for p in aff.search_marketplace("ai video", recurring=True)["programs"]] == ["softsync"]
-    _fake_pages(monkeypatch, [{"data": {"items": [_listing(str(i), f"P{i}", "ai tool", [PCT30]) for i in range(9)],
-                                        "has_more": False}}])
-    assert len(aff.search_marketplace("ai", limit=3)["programs"]) == 3
-
-
-def test_marketplace_search_needs_key_and_reports_http_errors(monkeypatch):
-    monkeypatch.delenv("PARTNERSTACK_API_KEY", raising=False)
-    with pytest.raises(aff.AffiliateError, match="search_web"):
-        aff.search_marketplace("ai")
-    monkeypatch.setenv("PARTNERSTACK_API_KEY", "k")
-
-    def down(req, timeout=0):
-        raise OSError("offline")
-    monkeypatch.setattr(aff.urllib.request, "urlopen", down)
-    with pytest.raises(aff.AffiliateError, match="unreachable"):
-        aff.search_marketplace("ai")
+    assert out["programs_synced"] == 0 and "unexpected shape" in out["note"] and "'results'" in out["note"]

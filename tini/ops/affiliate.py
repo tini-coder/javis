@@ -45,6 +45,7 @@ def _partnerstack_pages(key: str, seen: dict, path: str = "partnerships", max_pa
             body = json.loads(resp.read())
         data = body.get("data") or {}
         items = data.get("items") or []
+        seen.setdefault("documented", isinstance(data.get("items"), list))
         seen.setdefault("shape", f"top-level keys {sorted(body)[:6]}, data keys "
                                  f"{sorted(data)[:6] if isinstance(data, dict) else type(data).__name__}")
         yield from items
@@ -150,10 +151,13 @@ def sync_partnerstack(conn: sqlite3.Connection) -> dict[str, Any]:
     conn.commit()
     out = {"programs_synced": programs, "links_synced": links,
            "next": "Clicks and earnings are not imported; add them with action=record."}
-    if not programs:
-        out["note"] = ("PartnerStack answered but returned no partnerships the tool could read "
-                       f"({seen.get('shape', 'no response')}). Either the account has none yet, or the "
-                       "response is shaped differently than documented; do not assume which.")
+    if not programs and seen.get("documented"):
+        out["note"] = ("PartnerStack accepted the key and returned an empty partnership list: this account has no "
+                       "programs joined or pending yet. Nothing is wrong with the key or the tool. Join a program "
+                       "on PartnerStack (action=search finds some), then sync again.")
+    elif not programs:
+        out["note"] = ("PartnerStack answered in an unexpected shape "
+                       f"({seen.get('shape', 'no response')}); nothing was imported.")
     return out
 
 
