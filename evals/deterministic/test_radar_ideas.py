@@ -203,3 +203,16 @@ def test_a_stored_run_with_an_old_unparsed_layout_is_split_in_place(tmp_path):
     assert run["notes"].startswith("## Worth watching") and "Hermes" not in run["notes"]
     ri.delete_idea(conn, run["ideas"][0]["id"])
     assert ri.reparse_unparsed(conn) == 0                                        # a deleted idea does not come back
+
+
+def test_the_prompt_asks_for_the_shape_the_parser_reads():
+    from tini.graph.workflows.radar import REPORT_PROMPT
+    filled = REPORT_PROMPT.format(topics="t", language="Vietnamese", today="2026-10-05",
+                                  own_text="o", yt_text="y", hn_text="h", gh_text="g")
+    assert "### Idea 1" in filled and "**Title**:" in filled and "- Why now:" in filled
+    assert "do not use a\nbulleted or numbered list" in filled
+    # the template itself, with the placeholders filled in, must split into ideas
+    sample = ("## 5 video ideas\n\n### Idea 1\n**Title**: T1\n- Why now: a\n- Build angle: b\n- Format: c\n- Sources: d\n\n"
+              "### Idea 2\n**Title**: T2\n- Why now: a\n\n## Worth watching\nx\n")
+    ideas, notes = ri.parse_report(sample)
+    assert [i["title"] for i in ideas] == ["T1", "T2"] and notes.startswith("## Worth watching")
