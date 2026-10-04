@@ -109,6 +109,10 @@ class Settings:
     youtube: bool = field(
         default_factory=lambda: os.getenv("TINI_YOUTUBE", "") in ("1", "true", "yes")
     )
+    # Affiliate tracker: programs, links (tied to content and leads), per-link results.
+    affiliate: bool = field(
+        default_factory=lambda: os.getenv("TINI_AFFILIATE", "") in ("1", "true", "yes")
+    )
     # Read-only Gmail inbox for the CRM section. Token cached in .tini/gmail-token.json;
     # credentials file path mirrors the Google Drive convention.
     gmail: bool = field(

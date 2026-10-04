@@ -1,0 +1,99 @@
+"""DETERMINISTIC EVAL — affiliate tracker: terms, links tied to content and leads, per-link EPC/CVR."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from evals.helpers import ScriptedClient, make_tini, response, text_block
+from tini import db
+from tini.memory.procedural.loader import SkillLoader
+from tini.ops import affiliate as aff
+from tini.tools import affiliate as tool
+
+
+@pytest.fixture
+def conn(tmp_path):
+    return db.connect(tmp_path)
+
+
+def _setup(conn):
+    aff.track_program(conn, "HeyGen", name="HeyGen", reward_type="cps_recurring", reward_value="30%", cookie_days=60)
+    aff.add_link(conn, "heygen", "yt-review", "https://x.co/a", content_ref="Video: HeyGen review")
+    aff.add_link(conn, "heygen", "post-tips", content_ref="Video: HeyGen review")
+
+
+def test_report_ratios_and_rollups(conn):
+    _setup(conn)
+    aff.record_stats(conn, "heygen", "yt-review", "2026-09", clicks=250, conversions=10, earnings=500_000)
+    aff.record_stats(conn, "heygen", "post-tips", "2026-09", clicks=50, conversions=0, earnings=0)
+    rep = aff.report(conn)
+    top = rep["links"][0]
+    assert (top["label"], top["cvr"], top["epc"]) == ("yt-review", 0.04, 2000)
+    assert rep["by_program"][0]["clicks"] == 300 and rep["by_content"][0]["links"] == 2
+    assert rep["links"][1]["epc"] == 0
+
+
+def test_record_replaces_month_and_report_filters_by_month(conn):
+    _setup(conn)
+    aff.record_stats(conn, "heygen", "yt-review", "2026-08", 100, 1, 100)
+    aff.record_stats(conn, "heygen", "yt-review", "2026-09", 100, 2, 200)
+    aff.record_stats(conn, "heygen", "yt-review", "2026-09", 100, 3, 300)
+    assert aff.report(conn, "2026-09")["links"][0]["earnings"] == 300
+    assert aff.report(conn)["links"][0]["earnings"] == 400
+
+
+def test_links_tie_to_leads_and_unlinked_joined_programs_surface(conn):
+    _setup(conn)
+    conn.execute("INSERT INTO social_leads (channel_id, author_name, content_snippet) VALUES ('facebook','a','need a video tool')")
+    lead = conn.execute("SELECT id FROM social_leads").fetchone()["id"]
+    aff.add_link(conn, "heygen", "dm-lead", lead_id=lead)
+    aff.record_stats(conn, "heygen", "dm-lead", "2026-09", 5, 1, 120)
+    aff.track_program(conn, "synthesia", status="joined")
+    rep = aff.report(conn)
+    assert rep["from_leads"] == {"links": 1, "earnings": 120}
+    assert rep["programs_without_links"] == [{"slug": "synthesia", "status": "joined"}]
+    with pytest.raises(aff.AffiliateError):
+        aff.add_link(conn, "heygen", "bad", lead_id=999)
+
+
+def test_bad_input_is_refused(conn):
+    _setup(conn)
+    for args in (("heygen", "yt-review", "2026-13", 1, 1, 1), ("heygen", "yt-review", "2026-09", 1, 5, 1),
+                 ("heygen", "nope", "2026-09", 1, 1, 1), ("ghost", "x", "2026-09", 1, 1, 1)):
+        with pytest.raises(aff.AffiliateError):
+            aff.record_stats(conn, *args)
+    with pytest.raises(aff.AffiliateError):
+        aff.track_program(conn, "heygen", status="maybe")
+
+
+def test_track_update_keeps_unspecified_fields(conn):
+    _setup(conn)
+    row = aff.track_program(conn, "heygen", status="joined")
+    assert (row["status"], row["reward_value"], row["cookie_days"]) == ("joined", "30%", 60)
+
+
+def test_directory_failure_is_reported_not_invented(monkeypatch):
+    def boom(*a, **k):
+        raise OSError("offline")
+    monkeypatch.setattr(aff.urllib.request, "urlopen", boom)
+    assert "unreachable" in aff.search_directory("ai video")["error"]
+
+
+def test_tool_wrapper_returns_json_errors(conn):
+    t = tool.make_tool(conn)
+    assert json.loads(t.fn("report"))["links"] == []
+    assert "not tracked" in json.loads(t.fn("link", program="x", label="y"))["error"]
+    assert "unknown action" in json.loads(t.fn("nope"))["error"]
+
+
+def test_tool_is_opt_in(tmp_path, monkeypatch):
+    monkeypatch.delenv("TINI_AFFILIATE", raising=False)
+    assert "affiliate" not in make_tini(tmp_path / "a", client=ScriptedClient([response([text_block("ok")])])).tools._tools
+    monkeypatch.setenv("TINI_AFFILIATE", "1")
+    assert "affiliate" in make_tini(tmp_path / "b", client=ScriptedClient([response([text_block("ok")])])).tools._tools
+
+
+def test_skill_trigger():
+    loader = SkillLoader([Path(__file__).resolve().parents[2] / "skills"])
+    assert "affiliate-tracking" in str(loader.match("link affiliate nào hiệu quả nhất, cookie bao nhiêu ngày"))
