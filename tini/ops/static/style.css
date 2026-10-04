@@ -2229,6 +2229,10 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 
 /* CRM > Scan: live scan progress on each channel card (views.js scanStatusHTML) */
 .social-card.scanning{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+/* While a scan runs, one bar at a time lights up like a hover, left to right, on a loop. */
+@keyframes social-bar-sweep{0%,4.1%{opacity:1;background:var(--accent)}4.2%,100%{opacity:.55;background:var(--ink3)}}
+.social-card.scanning .social-bar-col{animation:social-bar-sweep 1.2s linear infinite;animation-delay:calc(var(--i) * .05s);transition:none}
+@media (prefers-reduced-motion:reduce){.social-card.scanning .social-bar-col{animation:none}}
 .scan-status{border-top:1px solid var(--line);padding-top:10px;font-size:12.5px;color:var(--ink2)}
 .scan-status.idle{color:var(--ink3)}
 .scan-status-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;color:var(--ink)}
