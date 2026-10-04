@@ -45,9 +45,9 @@ function renderAffiliateHTML(){
   const epc = total.clicks ? total.earn / total.clicks : null;
   const kpi = (label, value) => `<div class="card aff-kpi"><div class="meta">${label}</div><div class="aff-kpi-v">${value}</div></div>`;
 
-  const monthSel = `<select onchange="affSetMonth(this.value)">
+  const monthSel = `<label class="fld" style="margin:0"><select onchange="affSetMonth(this.value)">
     <option value="" ${affMonth ? "" : "selected"}>Tất cả các tháng</option>
-    ${months.map(m => `<option value="${esc(m)}" ${m === affMonth ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>`;
+    ${months.map(m => `<option value="${esc(m)}" ${m === affMonth ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>`;
 
   const linkRows = links.map(l => `<tr>
     <td><b>${esc(l.program)}</b> ${affStatus(l.status)}</td>
