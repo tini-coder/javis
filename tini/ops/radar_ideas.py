@@ -3,13 +3,17 @@
 The radar still writes its markdown report (tini/ops/radar.py); this module reads that report
 into SQLite so the Signals page can treat each idea on its own: flag it to pin it to the top,
 or delete it. Parsing goes by structure, not by label text, so a report written in another
-language still splits into the same ideas:
+language still splits into the same ideas. The model does not always use the same layout, so
+two are understood (the first "##" section is where ideas are looked for):
 
-    ## 5 video ideas         <- the first "##" section that holds "###" blocks
-    ### Idea 1               <- one idea per "###"
-    **Title**: ...           <- the title (else the heading text)
-    - Why now: ...           <- every bullet becomes a {label, text} field, in order
-    ## Worth watching        <- every other "##" section is kept as the run's notes
+    ### Idea 1               <- layout 1: one idea per "###" block; **Title**: ... gives the title
+    **Title**: ...              (else the heading); every "- label: text" bullet is a field
+    - Why now: ...
+
+    - **Title:** ...         <- layout 2: one idea per top-level list item ("-", "*" or "1.");
+      - Why now: ...            its first line is the title, the indented bullets are fields
+
+Every other "##" section is kept as the run's notes.
 
 A report that cannot be split still becomes a run whose notes hold the whole text, so nothing
 the model wrote is ever lost. Reports from before this table existed are imported once.
@@ -26,6 +30,7 @@ from typing import Any
 
 _BOLD = re.compile(r"^\*\*(.+?)\*\*\s*:?\s*(.*)$")
 _BULLET = re.compile(r"^\s*[-*]\s+(.*)$")
+_TOP_ITEM = re.compile(r"^(?:[-*]|\d+[.)])\s+(.*)$")    # a list item at column 0
 
 
 def _clean(text: str) -> str:
@@ -42,37 +47,70 @@ def _sections(md: str) -> list[tuple[str, str]]:
     return out
 
 
-def _idea(heading: str, body: str) -> dict[str, Any]:
-    title = ""
+def _title(line: str) -> str:
+    """A title from the first line of an item: "**Label:** text" gives the text, "**Text**" gives
+    the text, anything else is the line itself."""
+    line = line.strip()
+    bold = _BOLD.match(line)
+    return _clean(bold.group(2) or bold.group(1)) if bold else _clean(line)
+
+
+def _fields(lines: list[str]) -> list[dict[str, str]]:
+    """Every "- label: text" bullet in order; an indented line that is not a bullet continues the
+    field before it."""
     fields: list[dict[str, str]] = []
-    for line in body.splitlines():
-        stripped = line.strip()
-        bold = _BOLD.match(stripped)
-        if bold and not title:
-            title = _clean(bold.group(2) or bold.group(1))
-            continue
+    for line in lines:
         bullet = _BULLET.match(line)
         if bullet:
             label, sep, text = bullet.group(1).partition(":")
             fields.append({"label": _clean(label), "text": _clean(text)} if sep
                           else {"label": "", "text": _clean(label)})
-    return {"title": title or _clean(heading), "fields": fields}
+        elif line.strip() and fields:
+            fields[-1]["text"] = f"{fields[-1]['text']} {_clean(line)}".strip()
+    return fields
+
+
+def _heading_idea(heading: str, body: str) -> dict[str, Any]:
+    """Layout 1: a "###" block. The title is its first bold line, else the heading."""
+    title, rest = "", []
+    for line in body.splitlines():
+        bold = _BOLD.match(line.strip())
+        if bold and not title:
+            title = _clean(bold.group(2) or bold.group(1))
+        else:
+            rest.append(line)
+    return {"title": title or _clean(heading), "fields": _fields(rest)}
+
+
+def _list_ideas(body: str) -> list[dict[str, Any]]:
+    """Layout 2: one idea per top-level list item; indented lines belong to the item above."""
+    items: list[tuple[str, list[str]]] = []
+    for line in body.splitlines():
+        mark = _TOP_ITEM.match(line)
+        if mark:
+            items.append((mark.group(1), []))
+        elif items:
+            items[-1][1].append(line)
+    return [{"title": _title(first), "fields": _fields(rest)} for first, rest in items]
 
 
 def parse_report(md: str) -> tuple[list[dict[str, Any]], str]:
-    """(ideas, notes): the ideas from the first section that has "###" blocks, and the rest."""
+    """(ideas, notes): the ideas from the first "##" section (either layout) and the rest."""
     ideas: list[dict[str, Any]] = []
     notes: list[str] = []
-    found = False
-    for heading, body in _sections(md or ""):
-        if not found and re.search(r"^###\s", body, flags=re.M):
-            found = True
-            for block in re.split(r"^###\s+", body, flags=re.M)[1:]:
-                head, _, rest = block.partition("\n")
-                ideas.append(_idea(head, rest))
+    for index, (heading, body) in enumerate(_sections(md or "")):
+        found: list[dict[str, Any]] = []
+        if not ideas:
+            if re.search(r"^###\s", body, flags=re.M):
+                found = [_heading_idea(*block.partition("\n")[::2])
+                         for block in re.split(r"^###\s+", body, flags=re.M)[1:]]
+            elif index == 0:       # layout 2 only in the first section, so a later list of repos is not ideas
+                found = _list_ideas(body)
+        if found:
+            ideas = found
         else:
             notes.append(f"## {heading}\n{body}".rstrip())
-    if not found:                      # nothing to split: keep the whole report as notes
+    if not ideas:                      # nothing to split: keep the whole report as notes
         return [], (md or "").strip()
     return ideas, "\n\n".join(notes).strip()
 
@@ -91,6 +129,28 @@ def save_run(conn: sqlite3.Connection, md: str, created_at: str | None = None,
          for i, idea in enumerate(ideas)])
     conn.commit()
     return run_id
+
+
+def reparse_unparsed(conn: sqlite3.Connection) -> int:
+    """Split runs that were stored without ideas (their report had a layout an older parser did not
+    know). Their notes still hold the whole report, so nothing is lost; runs that parse now get
+    their ideas and keep only the remaining sections as notes."""
+    fixed = 0
+    for run in conn.execute("SELECT id, notes_md FROM radar_runs WHERE idea_count = 0").fetchall():
+        if conn.execute("SELECT 1 FROM radar_ideas WHERE run_id = ? LIMIT 1", (run["id"],)).fetchone():
+            continue
+        ideas, notes = parse_report(run["notes_md"] or "")
+        if not ideas:
+            continue
+        conn.executemany(
+            "INSERT INTO radar_ideas (run_id, position, title, fields_json) VALUES (?,?,?,?)",
+            [(run["id"], i, idea["title"], json.dumps(idea["fields"], ensure_ascii=False))
+             for i, idea in enumerate(ideas)])
+        conn.execute("UPDATE radar_runs SET idea_count = ?, notes_md = ? WHERE id = ?",
+                     (len(ideas), notes, run["id"]))
+        fixed += 1
+    conn.commit()
+    return fixed
 
 
 def import_legacy(conn: sqlite3.Connection, home: Path) -> int:

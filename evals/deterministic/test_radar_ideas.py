@@ -145,3 +145,61 @@ def test_page_and_routes_are_wired():
     assert "radarIdeaAction" in js and 'fetch("/api/radar/idea"' in js and '"unflag" : "flag"' in js and "'delete'" in js
     assert '"/api/radar/idea": "settings.write"' in dashboard and 'self.path == "/api/radar/idea"' in dashboard
     assert "radar_ideas.import_legacy" in dashboard and "radar_ideas.page_payload" in dashboard
+
+
+LIST_REPORT = """# Content Radar - 2026-10-04
+
+## 5 video ideas
+- **Tiêu đề:** Xây dựng Mod Claude Code để tự động hoá trò chơi  
+  - Why now: universal-modder đạt 2791 stars, HN có 220 điểm https://news.ycombinator.com/item?id=1  
+  - Build angle: cài universal-modder, tạo một mod đơn giản, đo thời gian  
+  - Format: video dài (khoảng 20-30 phút)  
+  - Sources: https://github.com/o/r https://youtu.be/x  
+
+- **Tiêu đề:** Tạo Bot CS khách hàng bằng Hermes Agent
+  - Why now: video có 46.725 lượt xem
+    và một dòng nối tiếp
+  - Format: tập phim series
+
+## Worth watching
+- Every Size Local AI - Tina - 586561 - https://youtu.be/r
+- Another video - Chan - 100 - https://youtu.be/s
+
+## New repos
+- o/r - 10 - a repo - https://github.com/o/r
+"""
+
+
+def test_list_layout_one_idea_per_top_level_item_with_indented_fields():
+    ideas, notes = ri.parse_report(LIST_REPORT)
+    assert [i["title"] for i in ideas] == ["Xây dựng Mod Claude Code để tự động hoá trò chơi",
+                                           "Tạo Bot CS khách hàng bằng Hermes Agent"]
+    assert [f["label"] for f in ideas[0]["fields"]] == ["Why now", "Build angle", "Format", "Sources"]
+    assert ideas[0]["fields"][0]["text"] == "universal-modder đạt 2791 stars, HN có 220 điểm https://news.ycombinator.com/item?id=1"
+    assert ideas[1]["fields"][0]["text"] == "video có 46.725 lượt xem và một dòng nối tiếp"      # continuation joins
+    assert notes.startswith("## Worth watching") and "Tina" in notes and "Hermes" not in notes
+
+
+def test_numbered_and_plain_bold_titles_also_split():
+    ideas, _ = ri.parse_report("## Ideas\n1. **Learn MCP in a day**\n   - Why now: x\n2. **Build a CRM bot**\n   - Why now: y\n")
+    assert [i["title"] for i in ideas] == ["Learn MCP in a day", "Build a CRM bot"]
+    assert ideas[1]["fields"] == [{"label": "Why now", "text": "y"}]
+
+
+def test_a_later_list_of_repos_is_never_mistaken_for_ideas():
+    ideas, notes = ri.parse_report("## 5 video ideas\njust a paragraph, no list\n\n## New repos\n- a/b - 10 - desc\n- c/d - 5 - desc\n")
+    assert ideas == [] and "New repos" in notes                                  # kept whole instead of guessed
+
+
+def test_a_stored_run_with_an_old_unparsed_layout_is_split_in_place(tmp_path):
+    conn = db.connect(tmp_path)
+    run_id = conn.execute("INSERT INTO radar_runs (created_at, notes_md, idea_count) VALUES ('2026-10-04 18:24:16', ?, 0)",
+                          (LIST_REPORT,)).lastrowid
+    conn.commit()
+    assert [len(r["ideas"]) for r in ri.page_payload(conn)["runs"]] == [0]       # one blob, as the user saw
+    assert ri.reparse_unparsed(conn) == 1 and ri.reparse_unparsed(conn) == 0     # fixed once, then a no-op
+    run = ri.page_payload(conn)["runs"][0]
+    assert run["id"] == run_id and len(run["ideas"]) == 2
+    assert run["notes"].startswith("## Worth watching") and "Hermes" not in run["notes"]
+    ri.delete_idea(conn, run["ideas"][0]["id"])
+    assert ri.reparse_unparsed(conn) == 0                                        # a deleted idea does not come back

@@ -1429,6 +1429,7 @@ class Handler(BaseHTTPRequestHandler):
             conn, _ = self._db_user()
             try:
                 radar_ideas.import_legacy(conn, load_settings().home)   # reports from before the table
+                radar_ideas.reparse_unparsed(conn)                       # scans a past parser could not split
                 self._send_json({**radar.background_status(), **radar_ideas.page_payload(conn)})
             finally:
                 conn.close()
