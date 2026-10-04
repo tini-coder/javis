@@ -40,6 +40,7 @@ POST_ROUTES = {
     "/api/subagents",
     "/api/feedback",
     "/api/youtube/comments/export/drive",
+    "/api/radar/idea",
 }
 
 # Paths served on GET, either exactly or as a prefix.

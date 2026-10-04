@@ -199,6 +199,25 @@ CREATE TABLE IF NOT EXISTS affiliate_stats (
     PRIMARY KEY (link_id, month)
 );
 
+-- Content radar: one run per scan, one row per idea (tini/ops/radar_ideas.py)
+CREATE TABLE IF NOT EXISTS radar_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    source_file TEXT,
+    notes_md TEXT DEFAULT '',
+    idea_count INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS radar_ideas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES radar_runs(id),
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    fields_json TEXT DEFAULT '[]',
+    flagged INTEGER DEFAULT 0,
+    flagged_at TEXT
+);
+
 -- Knowledge source brain: user-managed source records and immutable versions
 CREATE TABLE IF NOT EXISTS knowledge_groups (
     id TEXT PRIMARY KEY,

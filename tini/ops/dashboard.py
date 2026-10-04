@@ -1425,9 +1425,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"events": workflows.run_events(conn, run_id)})
             conn.close()
         elif self.path == "/api/radar":
-            from tini.ops import radar
-            self._send_json({**radar.background_status(),
-                             "reports": radar.list_reports(load_settings().home)})
+            from tini.ops import radar, radar_ideas
+            conn, _ = self._db_user()
+            try:
+                radar_ideas.import_legacy(conn, load_settings().home)   # reports from before the table
+                self._send_json({**radar.background_status(), **radar_ideas.page_payload(conn)})
+            finally:
+                conn.close()
         elif self.path == "/api/signal-intelligence/overview" or self.path.startswith("/api/signal-intelligence/overview?"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1657,7 +1661,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         required = {
             "/api/chat": "chat.use", "/api/chat/stream": "chat.use", "/api/voice": "chat.use",
-            "/api/radar/run": "settings.write",
+            "/api/radar/run": "settings.write", "/api/radar/idea": "settings.write",
             "/api/agents/save": "settings.write", "/api/agents/delete": "settings.write",
             "/api/agents/run": "settings.write",
             "/api/workflows/save": "settings.write", "/api/workflows/delete": "settings.write",
@@ -1770,6 +1774,21 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(out)
             except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
                 self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path == "/api/radar/idea":
+            from tini.ops import radar_ideas
+            payload = json.loads(self.rfile.read(length) or "{}")
+            action, idea_id = payload.get("action"), payload.get("id")
+            if action not in ("flag", "unflag", "delete") or not isinstance(idea_id, int):
+                self._send_json({"ok": False, "error": "need id (int) and action flag|unflag|delete"}, 400)
+                return
+            conn, _ = self._db_user()
+            try:
+                done = (radar_ideas.delete_idea(conn, idea_id) if action == "delete"
+                        else radar_ideas.set_flag(conn, idea_id, action == "flag"))
+            finally:
+                conn.close()
+            self._send_json({"ok": done}, 200 if done else 404)
             return
         if self.path == "/api/radar/run":
             from tini.ops import radar
