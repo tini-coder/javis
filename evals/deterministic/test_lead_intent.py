@@ -83,3 +83,10 @@ def test_live_jev_separates_buyers_from_the_rest():
     assert judged >= len(CASES) - 3
     assert right / judged >= 0.85
     assert group_right == judged        # never mistakes a buyer for a non-buyer or the reverse
+
+
+def test_vietnamese_gate_and_learner_posts():
+    from tini.services.lead_scoring import is_vietnamese, score_lead_intent
+    assert is_vietnamese("Mình muốn học AI, bắt đầu từ đâu?")
+    assert not is_vietnamese("Looking for a developer to build a chatbot")
+    assert score_lead_intent("Mình muốn học ChatGPT và n8n, có khóa học nào không?").intent_level == "HIGH"

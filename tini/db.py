@@ -6,8 +6,11 @@ Open it yourself anytime:  sqlite3 .tini/state.db '.tables'
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
+
+from tini.services.lead_scoring import LEARNER_KEYWORDS
 
 SCHEMA = """
 -- Flagship-task artifact: events the calendar tool creates. The deterministic
@@ -661,6 +664,9 @@ def connect(home: Path, check_same_thread: bool = True) -> sqlite3.Connection:
     return conn
 
 
+_LEARNER_KEYWORDS_JSON = json.dumps(LEARNER_KEYWORDS, ensure_ascii=False)
+
+
 def _seed_social_channels(conn: sqlite3.Connection) -> None:
     """Seed initial Social Lead Scanner channels and mock segments matching UI mockup."""
     channels = [
@@ -685,16 +691,15 @@ def _seed_social_channels(conn: sqlite3.Connection) -> None:
     feed_channels = [
         ("rss", "RSS, Reddit & Diễn đàn", "RSS",
          "Đọc RSS miễn phí: subreddit, box Voz, Google Alerts, F5Bot/Syften, blog. Không cần đăng nhập",
-         '["khóa học", "lộ trình", "học lập trình", "tư vấn phần mềm", "chatbot", "automation", "n8n", '
-         '"AI agent", "looking for", "alternative", "recommend"]',
+         _LEARNER_KEYWORDS_JSON,
          '["https://www.reddit.com/r/n8n/new.rss?limit=50", "https://www.reddit.com/r/automation/new.rss?limit=50", '
          '"https://www.reddit.com/r/SaaS/new.rss?limit=50", "https://www.reddit.com/r/learnprogramming/new.rss?limit=50", '
          '"https://www.reddit.com/r/vietnam/new.rss?limit=50", "https://voz.vn/f/lap-trinh-cntt.91/index.rss", '
          '"https://voz.vn/f/phan-mem.13/index.rss", "https://voz.vn/f/tuyen-dung-tim-viec.95/index.rss"]'),
         ("hn", "Hacker News", "HN", "Bài viết và bình luận Hacker News theo từ khóa (API Algolia, không cần key)",
-         '["n8n", "chatbot for", "looking for a developer", "hire a developer"]', "[]"),
+         _LEARNER_KEYWORDS_JSON, "[]"),
         ("github", "GitHub Issues", "GH", "Issue đang mở theo từ khóa (API GitHub; GITHUB_TOKEN để tăng hạn mức)",
-         '["looking for a developer", "hire a developer", "n8n consultant", "looking for an automation"]', "[]"),
+         _LEARNER_KEYWORDS_JSON, "[]"),
     ]
     conn.executemany(
         """INSERT OR IGNORE INTO social_channels
@@ -702,6 +707,17 @@ def _seed_social_channels(conn: sqlite3.Connection) -> None:
            VALUES (?, ?, ?, ?, NULL, 'ACTIVE', ?, ?)""",
         feed_channels,
     )
+
+    # Channels still on an empty or the previous default keyword list move to the learner
+    # keywords; anything the user edited is left alone.
+    conn.execute(
+        "UPDATE social_channels SET target_keywords = ? WHERE target_keywords IN ('[]', '') OR target_keywords IN "
+        "('[\"n8n\", \"chatbot for\", \"looking for a developer\", \"hire a developer\"]', "
+        "'[\"looking for a developer\", \"hire a developer\", \"n8n consultant\", \"looking for an automation\"]', "
+        "'[\"khóa học\", \"lộ trình\", \"học lập trình\", \"tư vấn phần mềm\", \"chatbot\", \"automation\", \"n8n\", "
+        "\"AI agent\", \"looking for\", \"alternative\", \"recommend\"]')",
+        (_LEARNER_KEYWORDS_JSON,))
+    conn.commit()
 
     # Seed segments if empty
     seg_check = conn.execute("SELECT COUNT(*) FROM lead_segments").fetchone()[0]

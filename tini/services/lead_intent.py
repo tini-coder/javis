@@ -34,17 +34,18 @@ QUESTION = {
     "intent": {
         "type": "choice",
         "instructions": (
-            "A public post (Vietnamese or English) from a forum, group or comment thread about "
-            "software, IT or AI tools and services. What is the author's buying intent?"
+            "A public post from a Vietnamese forum, group or comment thread. The audience is "
+            "people who want to learn AI tools (ChatGPT, Claude, Cursor, n8n, agents) to improve "
+            "their skills or career. What is the author's intent to learn or buy training?"
         ),
         "criteria": {
-            "asking_price": "Asks what it costs, for a quote, a plan or a discount on a tool or service.",
-            "comparing_tools": "Is choosing between named or described tools, or asks which of "
-                               "several is better for their need.",
+            "asking_price": "Asks what a course, mentor, class or AI tool plan costs.",
+            "comparing_tools": "Is choosing between courses, mentors or AI tools, or asks which "
+                               "is better to learn.",
             "dissatisfied": "Complains about, or wants to leave, the tool or service they use now "
                             "and is looking for something else.",
-            "seeking_recommendation": "Looks for a tool, vendor or developer to solve a need, "
-                                      "or asks if one is any good, without naming a price or a shortlist.",
+            "seeking_recommendation": "Wants to learn AI tools and asks where to start, for a roadmap, "
+                                      "a course, a teacher or learning material.",
             "seller": "Advertises or offers their own product, service, course or referral link.",
             "none": "Chit-chat, news, a how-to question, or anything with no intent to buy.",
         },

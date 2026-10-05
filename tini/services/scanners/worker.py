@@ -10,6 +10,7 @@ from typing import Dict, List, Type
 
 from tini.db import connect
 from tini.services.lead_intent import score_lead
+from tini.services.lead_scoring import LEARNER_KEYWORDS, is_vietnamese
 from tini.services.scanners.base import BaseSocialScanner, RawLead
 from tini.services.scanners.facebook import FacebookScanner
 from tini.services.scanners.feeds import GitHubScanner, HackerNewsScanner, RssScanner
@@ -68,7 +69,7 @@ def process_scan_job(
                 pass
 
         if not keywords:
-            keywords = ["phần mềm", "CRM", "Lead Scanner", "AI", "Website"]
+            keywords = list(LEARNER_KEYWORDS)
 
         # Select scanner adapter
         scanner_cls = SCANNER_REGISTRY.get(channel_id)
@@ -91,7 +92,11 @@ def process_scan_job(
         duplicates = 0
         current_hour = datetime.now().hour
 
+        not_vietnamese = 0
         for r_lead in raw_leads:
+            if not is_vietnamese(r_lead.content_snippet):
+                not_vietnamese += 1   # the audience is the Vietnamese market
+                continue
             if channel_id in {"facebook", "linkedin"} and not r_lead.raw_metadata.get("source_verified"):
                 raise RuntimeError(f"{channel_id.title()} scanner returned an unverified result")
 
@@ -174,6 +179,8 @@ def process_scan_job(
             # "0 new" is ambiguous on its own: nothing matched, or all already saved?
             source_diagnostics.append(f"{len(raw_leads)} matched, {duplicates} already saved, "
                                       f"{inserted_count} new")
+            if not_vietnamese:
+                source_diagnostics.append(f"{not_vietnamese} bỏ qua vì không phải tiếng Việt")
         job_status = "PARTIAL" if source_errors else "COMPLETED"
         report(f"Xong: {inserted_count} lead mới, {duplicates} đã có từ trước")
 
