@@ -2646,14 +2646,14 @@ function crmAgentRunsHTML(){
   // the left, when it ran on the right. Icon colour carries the level (red urgent/failed, amber warning).
   const rows = runs.slice(0, 6).map(r => {
     const failed = r.status === "failed";
-    const kind = failed || r.level === "urgent" ? ["circle-alert", "bad"]
-      : r.level === "warning" ? ["triangle-alert", "warn"] : ["bot", "info"];
+    // The icon says WHICH agent ran (set per agent); a dot on it says how it went.
+    const dot = failed || r.level === "urgent" ? "bad" : r.level === "warning" ? "warn" : "";
     const m = /^\d{4}-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(r.started_at || "");
     const when = m ? `${m[2]}/${m[1]}, ${m[3]}` : "";
     const sub = failed ? (r.result || "").slice(0, 90) : (r.title || "")
       + (r.notified ? " · đã báo vào chat" : r.note === "deduped" ? " · trùng, không báo" : "");
     return `<a class="ov-tl-row" href="#tools/subagents" title="${esc((r.result || "").slice(0, 300))}">
-      <span class="ov-tl-icon ${kind[1]}">${icon(kind[0])}</span>
+      <span class="ov-tl-icon">${icon(r.agent_icon || "bot")}${dot ? `<i class="ov-tl-dot ${dot}"></i>` : ""}</span>
       <span class="ov-tl-main"><b>${esc(r.agent_name || r.agent_id)}</b><span>${esc(sub) || "&nbsp;"}</span></span>
       <span class="ov-tl-when">${esc(when)}</span>
     </a>`;

@@ -1420,6 +1420,7 @@ class Handler(BaseHTTPRequestHandler):
             conn, _ = self._db_user()
             if self.path == "/api/agents":
                 self._send_json({"agents": background.list_agents(conn), "runs": background.list_runs(conn),
+                                 "icons": background.AGENT_ICONS,
                                  "tools": background.allowed_tools(sorted(getattr(get_agent().tools, "_tools", {})))})
             else:
                 aid = parse_qs(urlparse(self.path).query).get("agent_id", [""])[0]
