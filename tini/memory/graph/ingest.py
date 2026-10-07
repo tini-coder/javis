@@ -18,9 +18,18 @@ def _edge_count(conn: sqlite3.Connection) -> int:
 
 
 def ingest_contacts(conn: sqlite3.Connection) -> None:
-    """Contact (+ their company as a Client, linked WORKS_AT)."""
-    for c in conn.execute("SELECT * FROM contacts").fetchall():
-        who = upsert_entity(conn, "Contact", c["name"], email=c["email"] or "")
+    """Contact (+ their company as a Client, linked WORKS_AT). What the source lead said they
+    want rides along as props, so a contact with no links still has something to tell the agent.
+    Phone and email stay out of the prompt (see render_subgraph)."""
+    rows = conn.execute(
+        """SELECT c.*, l.channel_id, l.intent_level, l.content_snippet
+           FROM contacts c LEFT JOIN social_leads l ON l.id = c.source_lead_id""").fetchall()
+    for c in rows:
+        props = {"company": c["company_name"] or "", "since": (c["created_at"] or "")[:10],
+                 "channel": c["channel_id"] or "", "intent": c["intent_level"] or "",
+                 "need": (c["content_snippet"] or "")[:200]}
+        who = upsert_entity(conn, "Contact", c["name"], email=c["email"] or "",
+                            props={k: v for k, v in props.items() if v})
         company = (c["company_name"] or "").strip()
         if company and normalize(company) != normalize(c["name"]):   # a business that is its own contact
             client = upsert_entity(conn, "Client", company)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime
 
@@ -50,19 +51,29 @@ def _ago(ts: str, now: datetime) -> str:
     return f"{ts[:10]} ({'today' if days <= 0 else '1 day ago' if days == 1 else f'{days} days ago'})"
 
 
+def _profile(entity: dict) -> list[str]:
+    """Plain facts stored on the entity itself (not phone or email: those leave the database
+    only when a message needs them)."""
+    props = json.loads(entity.get("props") or "{}")
+    labels = (("company", "company"), ("since", "contact since"), ("channel", "came from"),
+              ("intent", "buying intent"), ("need", "what they asked for"))
+    return [f"- {label}: {props[key]}" for key, label in labels if props.get(key)]
+
+
 def render_subgraph(sg: dict, now: datetime | None = None, budget_tokens: int = 400) -> str:
     """One line per fact, newest first, each ending with its source. Over budget, the oldest
     facts are dropped first (about 4 characters to a token)."""
     now = now or datetime.now(UTC)
     nodes = sg["nodes"]
     root = nodes[sg["root"]]
-    head = f"{root['name']} ({root['type']}) - what is linked to it:"
+    head = f"{root['name']} ({root['type']}) - what is known about it:"
+    details = _profile(root)
     lines = [f"- {_ago(e['ts'], now)}: {nodes[e['src']]['name']} ({nodes[e['src']]['type']}) "
              f"{e['rel']} {nodes[e['dst']]['name']} ({nodes[e['dst']]['type']}) [{e['source_ref']}]"
              for e in sg["edges"]]
     while lines and (len(head) + sum(len(x) + 1 for x in lines)) > budget_tokens * 4:
         lines.pop()
-    return "\n".join([head, *lines]) if lines else ""
+    return "\n".join([head, *details, *lines]) if (lines or details) else ""
 
 
 def match_entities(conn: sqlite3.Connection, message: str, limit: int = 3) -> list[int]:

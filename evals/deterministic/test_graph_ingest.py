@@ -88,3 +88,25 @@ def test_the_ingested_client_neighbourhood_reads_like_the_spec_example(conn):
     client = match_entities(conn, "hợp đồng với Cty Alpha")[0]
     text = render_subgraph(subgraph(conn, client), now=None)
     assert "Họp giá với Cty Alpha (2026-10-06) (Meeting)" in text and "[calendar:" in text
+
+
+def test_a_contact_with_no_links_still_tells_the_agent_who_they_are(conn):
+    conn.execute("UPDATE social_leads SET company_name = '', phone_number = '0908 111 222', "
+                 "content_snippet = 'Hỏi mua căn 2PN, ngân sách 3.2 tỷ', intent_level = 'HIGH' WHERE id = 900")
+    conn.execute("UPDATE contacts SET company_name = '', phone = '0908 111 222' WHERE source_lead_id = 900")
+    conn.commit()
+    ingest_all(conn)
+    from tini.memory.graph import context_for
+    text, names = context_for(conn, "Tạo hợp đồng với Lan giúp tôi")
+    assert names == ["Lan"]
+    assert "ngân sách 3.2 tỷ" in text and "came from: facebook" in text and "buying intent: HIGH" in text
+    assert "0908" not in text and "lan@alpha.vn" not in text, "phone and email stay out of the prompt"
+
+
+def test_the_contract_skill_matches_a_vietnamese_request():
+    from pathlib import Path
+
+    from tini.memory.procedural.loader import SkillLoader
+    loader = SkillLoader([Path(__file__).resolve().parents[2] / "skills"])
+    assert "create-contract" in [s.name for s in loader.match("Tạo hợp đồng với Nguyễn Minh giúp tôi")]
+    assert "create-contract" not in [s.name for s in loader.match("Lên lịch họp với Minh chiều mai")]
