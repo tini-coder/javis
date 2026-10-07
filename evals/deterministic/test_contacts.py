@@ -78,3 +78,18 @@ def test_listing_carries_the_source_lead_fields_the_page_shows(conn):
     contacts.convert_lead(conn, _lead_id(conn))
     (c,) = _lan(conn)
     assert c["channel_id"] == "facebook" and c["content_snippet"] == "Cần CRM"
+
+
+def test_sidebar_counts_match_the_pages_in_one_query(conn):
+    from tini.ops.social_leads import get_crm_lead_stats, get_sidebar_counts
+    social_leads.update_lead_status(conn, _lead_id(conn), "WON")
+    counts = get_sidebar_counts(conn)
+    stats = get_crm_lead_stats(conn)
+    assert counts == {"leads": stats["total"], "new": stats["new"], "contacts": len(contacts.list_contacts(conn))}
+    assert counts["leads"] >= 1 and counts["contacts"] >= 1
+
+
+def test_the_dashboard_payload_carries_the_sidebar_counts(tmp_path, monkeypatch):
+    monkeypatch.setenv("TINI_HOME", str(tmp_path))
+    from tini.ops.dashboard import collect
+    assert set(collect()["crm_counts"]) == {"leads", "new", "contacts"}

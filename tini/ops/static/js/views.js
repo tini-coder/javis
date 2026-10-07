@@ -1123,7 +1123,10 @@ async function loadCrmLeadsData() {
   try {
     const sres = await fetch("/api/crm/leads/stats");
     const sdata = await sres.json();
-    if (sdata) crmLeadStatsData = sdata;
+    if (sdata) {
+      crmLeadStatsData = sdata;
+      if (D && D.crm_counts) { D.crm_counts.leads = sdata.total; D.crm_counts.new = sdata.new; paintCrmCounts(); }
+    }
 
     const lres = await fetch("/api/social-leads/leads?limit=100");
     const ldata = await lres.json();

@@ -601,6 +601,7 @@ def collect(permissions: set[str] | None = None) -> dict:
         } if live is not None else {"status": "not_run", "selected_rows": 0,
                                   "facts_written": 0, "pending_rows": 0, "error": ""}),
         "calendar": rows('SELECT title, start, "end", attendees, created_at FROM calendar_events ORDER BY start'),
+        "crm_counts": social_leads.get_sidebar_counts(conn),   # sidebar badges ride the 5s poll, no extra request
         "outbox": outbox,
         "skills": skills,
         "eval_report": eval_report,

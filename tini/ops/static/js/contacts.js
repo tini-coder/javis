@@ -9,6 +9,7 @@ async function loadCrmContacts() {
   try {
     const res = await fetch("/api/crm/contacts");
     crmContacts = (await res.json()).contacts || [];
+    if (D && D.crm_counts) { D.crm_counts.contacts = crmContacts.length; paintCrmCounts(); }
   } catch (e) {
     console.error("Failed to load contacts:", e);
   }

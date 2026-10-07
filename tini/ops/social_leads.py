@@ -291,6 +291,16 @@ def get_crm_lead_stats(conn: sqlite3.Connection) -> Dict[str, int]:
     }
 
 
+def get_sidebar_counts(conn: sqlite3.Connection) -> Dict[str, int]:
+    """The three numbers beside Scan / Lead / Contact in the sidebar, in one query. Same rules as
+    the pages: real leads only (no is_demo), and every contact."""
+    row = conn.execute(
+        """SELECT (SELECT COUNT(*) FROM social_leads WHERE COALESCE(is_demo, 0) = 0),
+                  (SELECT COUNT(*) FROM social_leads WHERE COALESCE(is_demo, 0) = 0 AND status = 'NEW'),
+                  (SELECT COUNT(*) FROM contacts)""").fetchone()
+    return {"leads": row[0], "new": row[1], "contacts": row[2]}
+
+
 def update_lead_status(conn: sqlite3.Connection, lead_id: int, new_status: str) -> bool:
     """Update lead CRM status (NEW, CONTACTED, RESPONDED, WON, CANCELLED)."""
     conn.execute("UPDATE social_leads SET status = ? WHERE id = ?", (new_status, lead_id))

@@ -40,6 +40,16 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 roles:"Roles & access",
                 users:"Users",
                 database:"Database — everything Tini stores (state.db)"};
+// Scan / Lead / Contact badges. The numbers arrive with /api/data (D.crm_counts), so they show on
+// every page without a request of their own; a page that changes them (status change, new contact)
+// updates D.crm_counts and calls this instead of waiting for the next poll.
+function paintCrmCounts(){
+  const c = (D && D.crm_counts) || {};
+  [["n-crm", c.new], ["n-leads", c.leads], ["n-contacts", c.contacts]].forEach(([id, n]) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = Number(n || 0).toLocaleString();
+  });
+}
 function render(){
   if (!D) return;
   const routeParts = (location.hash||"#overview").slice(1).split("/");
@@ -110,10 +120,7 @@ function render(){
   refreshIcons();
 
   document.getElementById("model").textContent = `${D.provider} · ${D.model}`;
-  const crmNew = Number(crmLeadStatsData && crmLeadStatsData.new ? crmLeadStatsData.new : 0);
-  const crmTotal = Number(crmLeadStatsData && crmLeadStatsData.total ? crmLeadStatsData.total : 0);
-  const ncrm = document.getElementById("n-crm"); if (ncrm) ncrm.textContent = crmNew.toLocaleString();
-  const nleads = document.getElementById("n-leads"); if (nleads) nleads.textContent = crmTotal.toLocaleString();
+  paintCrmCounts();
   document.getElementById("n-gw").textContent = (D.chat_log||[]).length;
   document.getElementById("n-loop").textContent = D.stats.turns;
   document.getElementById("n-graph").textContent =
