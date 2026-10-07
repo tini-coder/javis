@@ -36,6 +36,7 @@ from tini import db
 from tini.config import load_settings
 from tini.db import connect
 from tini.ops import signal_intelligence, social_leads
+from tini.memory.graph import proposals as kg_proposals
 from tini.services import contacts
 from tini.integrations import (
     apply_integration,
@@ -1360,6 +1361,12 @@ class Handler(BaseHTTPRequestHandler):
             leads = social_leads.get_channel_leads(conn, channel_id=ch_id)
             conn.close()
             self._send_json({"leads": leads})
+        elif self.path == "/api/kg/proposals":
+            conn, _ = self._db_user()
+            try:
+                self._send_json({"proposals": kg_proposals.list_proposals(conn)})
+            finally:
+                conn.close()
         elif self.path == "/api/crm/contacts":
             conn, _ = self._db_user()
             try:
@@ -1691,6 +1698,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/subagents": "chat.use",
             "/api/feedback": "chat.use",
             "/api/crm/leads/export/drive": "memory.read",
+            "/api/kg/proposals/approve": "settings.write",
+            "/api/kg/proposals/reject": "settings.write",
             "/api/crm/gmail/status": "memory.read",
             "/api/crm/gmail/labels": "memory.read",
             "/api/crm/gmail/connect": "settings.write",
@@ -2137,6 +2146,21 @@ class Handler(BaseHTTPRequestHandler):
             social_leads.update_lead_status(conn, lead_id, new_status)
             conn.close()
             self._send_json({"ok": True, "lead_id": lead_id, "status": new_status})
+            return
+        if self.path in ("/api/kg/proposals/approve", "/api/kg/proposals/reject"):
+            try:
+                proposal_id = int(json.loads(self.rfile.read(length) or "{}").get("id"))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self._send_json({"error": "id must be an integer"}, 400)
+                return
+            conn, _ = self._db_user()
+            try:
+                decide = kg_proposals.approve_proposal if self.path.endswith("approve") else kg_proposals.reject_proposal
+                self._send_json({"ok": True, "proposal": decide(conn, proposal_id)})
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, 404)
+            finally:
+                conn.close()
             return
         if self.path == "/api/crm/leads/convert":
             try:

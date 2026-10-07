@@ -86,7 +86,7 @@ có email hỏi báo giá" trừ khi người dùng kể lại.
 | ID | Requirement |
 |---|---|
 | FR-14 | Ingestor xác định (không model), idempotent theo `source_ref`: contact (+ công ty) → `Contact`/`Client` + `WORKS_AT`; calendar event nhắc tới thực thể đã biết → `Meeting` + `DISCUSSED_IN` / `ATTENDED` / `MENTIONED_NEED`; draft đã gửi cho contact → `Email` + `ABOUT`. Không tạo thực thể mới từ văn bản tự do. Chạy tối đa mỗi phút một lần trong `Memory.graph_context`. Gmail chưa vào (cần API, để sau). |
-| FR-15 | `consolidation.py` (mỗi N lượt) đề xuất thêm bộ ba (thực thể, quan hệ, thực thể) từ hội thoại. Bộ ba LLM trích ra có `confidence`; dưới ngưỡng thì vào hàng đợi duyệt thay vì ghi thẳng. |
+| FR-15 | `consolidation.py` (mỗi N lượt) đề xuất thêm bộ ba (thực thể, quan hệ, thực thể) từ hội thoại. Bộ ba LLM trích ra có `confidence`; từ 0.85 trở lên ghi thẳng (`source_ref = chat:<id>`), dưới ngưỡng vào `kg_proposals` chờ duyệt (API `/api/kg/proposals`, approve / reject). Loại/quan hệ ngoài danh sách đóng bị bỏ; ngày tương đối được đổi thành ngày tuyệt đối trong prompt. |
 | FR-16 | Dashboard `#tools/graph`: tìm thực thể, xem đồ thị con (đúng văn bản LLM nhận), gộp alias, đánh dấu edge `superseded`. |
 
 ## 5. Safety & cost

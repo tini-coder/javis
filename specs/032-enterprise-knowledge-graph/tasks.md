@@ -19,6 +19,6 @@
 - [ ] T12 Trace: số node/edge và thực thể khớp vào `meta` của lượt chat
 
 ## Phase 4 — Điền bằng model + UI
-- [ ] T13 `consolidation.py`: đề xuất bộ ba có `confidence`, hàng đợi duyệt
+- [x] T13 `consolidation.py`: đề xuất bộ ba có `confidence`, hàng đợi duyệt
 - [ ] T14 API `/api/graph/*` + `js/graph.js` (`#tools/graph`: tìm, xem đồ thị con, gộp alias, superseded)
 - [ ] T15 Kiểm tra trực tiếp trên dashboard; cập nhật `ARCHITECHURE.md` / README mục memory

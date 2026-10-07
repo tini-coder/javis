@@ -203,6 +203,18 @@ CREATE TABLE IF NOT EXISTS kg_edges (
     props TEXT NOT NULL DEFAULT '{}',
     UNIQUE (src, rel, dst, source_ref)
 );
+-- Triples a model proposed from chat that were not confident enough to write directly.
+CREATE TABLE IF NOT EXISTS kg_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    src_type TEXT NOT NULL, src_name TEXT NOT NULL,
+    rel TEXT NOT NULL,
+    dst_type TEXT NOT NULL, dst_name TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    source_ref TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | rejected
+    created_at TEXT DEFAULT (datetime('now'))
+);
 CREATE INDEX IF NOT EXISTS idx_kg_edges_src ON kg_edges(src);
 CREATE INDEX IF NOT EXISTS idx_kg_edges_dst ON kg_edges(dst);
 

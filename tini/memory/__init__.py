@@ -270,6 +270,7 @@ class Memory:
             self.facts,
             self.episodes,
             self.settings.consolidate_batch_rows,
+            graph=getattr(self.settings, "knowledge_graph", True),
         )
         if notify and self.last_consolidation.status != "not_due":
             notify("consolidation", {
@@ -277,4 +278,6 @@ class Memory:
                 "new_facts": self.last_consolidation.facts_written,
                 "selected_rows": self.last_consolidation.selected_rows,
                 "error": self.last_consolidation.error,
+                "graph_edges": self.last_consolidation.graph_edges,
+                "graph_proposed": self.last_consolidation.graph_proposed,
             })

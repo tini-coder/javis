@@ -6,6 +6,12 @@ meetings and emails together. See specs/032-enterprise-knowledge-graph.
 """
 
 from tini.memory.graph.ingest import ingest_all
+from tini.memory.graph.proposals import (
+    apply_relations,
+    approve_proposal,
+    list_proposals,
+    reject_proposal,
+)
 from tini.memory.graph.query import context_for, match_entities, render_subgraph, subgraph
 from tini.memory.graph.store import (
     ENTITY_TYPES,
@@ -17,5 +23,6 @@ from tini.memory.graph.store import (
     upsert_entity,
 )
 
-__all__ = ["ENTITY_TYPES", "RELATIONS", "add_alias", "add_edge", "context_for", "find_entity",
+__all__ = ["ENTITY_TYPES", "RELATIONS", "add_alias", "add_edge", "apply_relations", "approve_proposal",
+           "context_for", "list_proposals", "reject_proposal", "find_entity",
            "ingest_all", "match_entities", "render_subgraph", "subgraph", "supersede_edge", "upsert_entity"]
