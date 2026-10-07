@@ -2377,3 +2377,17 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .ov-tl-main em.warn{color:#a8670a}
 .ov-tl-when{font-size:11px;line-height:1.25;color:var(--ink3);white-space:nowrap;text-align:right}
 .ov-tl-row:hover .ov-tl-main b{color:var(--accent)}
+
+/* Chat dock composer: one rounded card, text on top, + on the left, mic and a round send on the right */
+#dock .chatbar{align-items:stretch}
+.composer{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px;background:var(--panel);border:1px solid var(--line2);border-radius:20px;padding:14px 14px 10px 16px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.composer:focus-within{border-color:var(--accent)}
+#dock .composer input{flex:none;background:transparent;border:none;border-radius:0;padding:0;font-size:14px;color:var(--ink)}
+.composer-row{display:flex;align-items:center;gap:6px}
+.composer-gap{flex:1}
+#dock .composer-row button{width:34px;height:34px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:transparent;border:none;color:var(--ink2);cursor:pointer;flex-shrink:0}
+#dock .composer-row button:hover{background:var(--bg);color:var(--ink)}
+#dock .composer-row #mic.rec{background:var(--bad);color:#fff}
+#dock .composer-row #dsend{background:var(--ink);color:var(--panel)}
+#dock .composer-row #dsend:hover{background:var(--ink);opacity:.85}
+#dock .composer-row #dsend:disabled{opacity:.4}
