@@ -35,7 +35,7 @@ function bgAgentsHTML(load = true){
     const last = (runsBy[a.id] || [])[0];
     return `<article class="card bg-agent ${a.enabled ? "" : "off"}">
       <div class="bg-agent-head">
-        <b>${esc(a.name)}</b>
+        <b>${icon(a.icon || "bot")} ${esc(a.name)}</b>
         <label class="vault-switch" title="${a.enabled ? "Đang bật" : "Đang tắt"}"><input type="checkbox" ${a.enabled ? "checked" : ""}
           onchange="toggleBgAgent('${esc(a.id)}', this.checked)"><span></span></label>
       </div>
@@ -77,6 +77,8 @@ function bgEditorHTML(){
   return `<div class="crm-modal-back" onclick="if(event.target===this)closeBgEditor()"><section class="crm-modal bg-editor" onclick="event.stopPropagation()">
     <h3 style="margin:0 0 10px">${a.id ? "Sửa agent" : "Agent mới"}</h3>
     <label class="fld">Tên<input id="bg-name" value="${esc(a.name || "")}" oninput="markEditing()"></label>
+    <label class="fld">Icon (hiện trên timeline ở Overview)<select id="bg-icon" onchange="markEditing()">
+      ${Object.entries(bgAgents.icons || {bot: "Chung"}).map(([k, label]) => opt(k, a.icon || "bot", esc(label))).join("")}</select></label>
     <label class="fld">Mục tiêu (agent sẽ làm gì, báo gì)<textarea id="bg-goal" rows="5" oninput="markEditing()">${esc(a.goal || "")}</textarea></label>
     <div class="subagent-fields">
       <label class="fld">Lịch<select id="bg-schedule" onchange="markEditing()">
@@ -116,7 +118,7 @@ function closeBgEditor(){ bgEditing = null; editing = false; bgRepaint(); }
 
 async function saveBgAgent(){
   const val = id => document.getElementById(id).value;
-  const body = {id: bgEditing.id, name: val("bg-name"), goal: val("bg-goal"), schedule: val("bg-schedule"),
+  const body = {id: bgEditing.id, name: val("bg-name"), icon: val("bg-icon"), goal: val("bg-goal"), schedule: val("bg-schedule"),
                 every_minutes: Number(val("bg-every")), daily_at: val("bg-daily"), notify_level: val("bg-level"),
                 tools: [...document.getElementById("bg-tools").selectedOptions].map(o => o.value),
                 enabled: document.getElementById("bg-enabled").checked};

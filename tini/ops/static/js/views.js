@@ -2642,21 +2642,26 @@ function crmAgentRunsHTML(){
   const {agents = [], runs = []} = crmAgentRuns;
   const on = agents.filter(a => a.enabled).length;
   const running = agents.filter(a => a.running).map(a => a.name);
+  // A vertical timeline: a status icon per run joined by a line, name and what it found on
+  // the left, when it ran on the right. Icon colour carries the level (red urgent/failed, amber warning).
   const rows = runs.slice(0, 6).map(r => {
     const failed = r.status === "failed";
-    const tag = failed ? ["lỗi", "var(--bad-soft)", "var(--bad)"]
-      : r.level === "urgent" ? ["urgent", "var(--bad-soft)", "var(--bad)"]
-      : r.level === "warning" ? ["warning", "#fdf4dc", "#a8670a"]
-      : ["info", "var(--bg)", "var(--ink3)"];
-    const when = (r.started_at || "").replace("T", " ").slice(5, 16);
-    return `<a class="ov-item link" href="#tools/subagents" title="${esc((r.result || "").slice(0, 300))}">
-      <span class="ov-when">${esc(when)}</span>
-      <span class="ov-main"><span class="ov-text">${esc(r.agent_name || r.agent_id)}</span>
-        <span class="ov-tag" style="background:${tag[1]};color:${tag[2]}">${tag[0]}</span>
-        <span class="ov-meta">${esc(failed ? (r.result || "").slice(0, 90) : (r.title || ""))}${r.notified ? " · đã báo vào chat" : r.note === "deduped" ? " · trùng, không báo" : ""}</span></span>
+    // The icon says WHICH agent ran (set per agent). How it went is a coloured word in the
+    // subtitle, so the icons stay neutral like the reference timeline.
+    const lvl = failed ? ["lỗi", "bad"] : r.level === "urgent" ? ["urgent", "bad"]
+      : r.level === "warning" ? ["warning", "warn"] : null;
+    const m = /^\d{4}-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(r.started_at || "");
+    const when = m ? `${m[2]}/${m[1]}<br>${m[3]}` : "";   // two short lines: the column is narrow
+    const text = failed ? (r.result || "").slice(0, 90) : (r.title || "")
+      + (r.notified ? " · đã báo vào chat" : r.note === "deduped" ? " · trùng, không báo" : "");
+    const sub = (lvl ? `<em class="${lvl[1]}">${lvl[0]}</em>${text ? " · " : ""}` : "") + esc(text);
+    return `<a class="ov-tl-row" href="#tools/subagents" title="${esc((r.result || "").slice(0, 300))}">
+      <span class="ov-tl-icon">${icon(r.agent_icon || "bot")}</span>
+      <span class="ov-tl-main"><b>${esc(r.agent_name || r.agent_id)}</b><span>${sub || "&nbsp;"}</span></span>
+      <span class="ov-tl-when">${when}</span>
     </a>`;
   }).join("");
-  return `<div class="ov-list">${rows || `<div class="ov-empty">Chưa có lần chạy nào. Bật agent ở Tools · Agents.</div>`}</div>
+  return `<div class="ov-tl">${rows || `<div class="ov-empty">Chưa có lần chạy nào. Bật agent ở Tools · Agents.</div>`}</div>
     <div class="ov-foot"><span class="ov-badge">${on}</span><span>agent đang bật${running.length ? ` · đang chạy: ${esc(running.join(", "))}` : ""}</span></div>`;
 }
 async function loadCrmAgentRuns(){

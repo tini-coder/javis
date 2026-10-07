@@ -2359,3 +2359,19 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .kg-off{opacity:.5}
 @media (max-width:760px){.kg-layout{grid-template-columns:1fr}}
 .kg-alias-row{display:flex;gap:8px;align-items:flex-end;max-width:420px;margin-bottom:8px}.kg-alias-row .fld{flex:1;margin-bottom:0}
+
+/* Background agents as a timeline (CRM overview, 3rd column) */
+.ov-tl{display:flex;flex-direction:column}
+.ov-tl-row{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:14px;align-items:start;padding:0 0 26px;text-decoration:none;color:inherit}
+.ov-tl-row:last-child{padding-bottom:4px}
+.ov-tl-row:not(:last-child)::before{content:"";position:absolute;left:19px;top:46px;height:14px;width:1px;background:var(--line2)}
+.ov-tl-icon{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--ink)}
+.ov-tl-icon .ui-icon{width:18px;height:18px}
+.ov-tl-main{display:flex;flex-direction:column;gap:3px;min-width:0;padding-top:2px}
+.ov-tl-main b{font-size:14px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-tl-main > span{font-size:12px;color:var(--ink3);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ov-tl-main em{font-style:normal;font-weight:600}
+.ov-tl-main em.bad{color:var(--bad)}
+.ov-tl-main em.warn{color:#a8670a}
+.ov-tl-when{font-size:12px;line-height:1.35;color:var(--ink3);white-space:nowrap;text-align:right;padding-top:2px}
+.ov-tl-row:hover .ov-tl-main b{color:var(--accent)}

@@ -46,22 +46,32 @@ Use "urgent" only when the user should act today, "warning" for something worth 
 attention soon, "info" when nothing needs them. Do not invent findings; if you found
 nothing new, say so and use LEVEL: info."""
 
+# Each agent shows one of these (Lucide names) on the overview timeline, so a kind of agent is
+# recognised by its icon. A closed list: an unknown name falls back to "bot".
+AGENT_ICONS = {
+    "bot": "Chung", "users": "Lead / khách hàng", "mail": "Email", "newspaper": "Tin tức",
+    "calendar-clock": "Lịch", "search": "Tìm kiếm", "chart-line": "Số liệu",
+    "megaphone": "Marketing / nội dung", "shield-check": "An ninh",
+}
+
 SEED_AGENTS = [
     {"id": "lead-watcher", "name": "Lead watcher",
      "goal": "Run a lead scan for the facebook channel, then look at the newest leads. Report people "
              "who clearly want to BUY (software, CRM, website, chatbot, automation): who, what they "
              "need, and the post link. Ignore sellers and chit-chat.",
      "tools": ["trigger_lead_scan", "list_leads"], "schedule": "interval", "every_minutes": 180,
-     "notify_level": "warning"},
+     "notify_level": "warning", "icon": "users"},
     {"id": "inbox-watcher", "name": "Inbox watcher",
      "goal": "Read today's Gmail inbox. Report emails from real people that need a reply or a "
              "decision today (clients, payments, deadlines). Skip newsletters and notifications.",
-     "tools": ["read_gmail_today"], "schedule": "daily", "daily_at": "08:00", "notify_level": "warning"},
+     "tools": ["read_gmail_today"], "schedule": "daily", "daily_at": "08:00", "notify_level": "warning",
+     "icon": "mail"},
     {"id": "niche-news", "name": "Niche news",
      "goal": "Search the web for news from the last 24 hours about AI agents, Claude, MCP and LLM "
              "tooling. Report only major items (new model or tool releases, outages, pricing "
              "changes) with links. Normal news is info.",
-     "tools": ["search_web"], "schedule": "daily", "daily_at": "07:00", "notify_level": "warning"},
+     "tools": ["search_web"], "schedule": "daily", "daily_at": "07:00", "notify_level": "warning",
+     "icon": "newspaper"},
 ]
 
 
@@ -168,7 +178,8 @@ def save_agent(conn: sqlite3.Connection, data: dict, now: datetime | None = None
     enabled = bool(data.get("enabled"))
     fields = {"name": str(data.get("name") or "Agent").strip(), "goal": str(data.get("goal") or "").strip(),
               "tools": json.dumps(tools), "schedule": schedule, "every_minutes": every, "daily_at": daily_at,
-              "notify_level": notify, "enabled": int(enabled)}
+              "notify_level": notify, "enabled": int(enabled),
+              "icon": data.get("icon") if data.get("icon") in AGENT_ICONS else "bot"}
     if not fields["goal"]:
         raise ValueError("goal must not be empty")
     nxt = next_run({**fields, "schedule": schedule}, now) if enabled else None
@@ -195,7 +206,7 @@ def seed_agents(conn: sqlite3.Connection) -> None:
 
 
 def list_runs(conn: sqlite3.Connection, agent_id: str = "", limit: int = 50) -> list[dict]:
-    q = "SELECT r.*, a.name AS agent_name FROM background_agent_runs r LEFT JOIN background_agents a ON a.id = r.agent_id"
+    q = "SELECT r.*, a.name AS agent_name, a.icon AS agent_icon FROM background_agent_runs r LEFT JOIN background_agents a ON a.id = r.agent_id"
     args: tuple = ()
     if agent_id:
         q += " WHERE r.agent_id = ?"
