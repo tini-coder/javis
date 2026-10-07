@@ -134,8 +134,14 @@ class Memory:
         if not getattr(self.settings, "knowledge_graph", True):
             return ""
         try:
-            from tini.memory.graph import context_for
+            import time
 
+            from tini.memory.graph import context_for, ingest_all
+
+            # Pull in new contacts / meetings / sent messages, at most once a minute.
+            if time.monotonic() - getattr(self, "_graph_ingested_at", -1e9) > 60:
+                ingest_all(self.conn)
+                self._graph_ingested_at = time.monotonic()
             text, names = context_for(self.conn, message)
         except Exception as exc:
             if notify:

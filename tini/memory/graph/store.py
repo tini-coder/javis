@@ -63,6 +63,13 @@ def upsert_entity(conn: sqlite3.Connection, type_: str, name: str, email: str = 
     cur = conn.execute("INSERT INTO kg_entities (type, name, key, props) VALUES (?, ?, ?, ?)",
                        (type_, name, normalize(email or name), json.dumps(props, ensure_ascii=False)))
     conn.commit()
+    if email:
+        # Identity is the email, but people say the name: make the name findable too.
+        # Two people sharing a name keep the first claim; the second is found by email only.
+        try:
+            add_alias(conn, cur.lastrowid, name)
+        except ValueError:
+            pass
     return cur.lastrowid
 
 

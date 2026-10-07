@@ -193,3 +193,11 @@ def test_graph_can_be_switched_off_and_never_breaks_the_turn(conn, world):
     events = []
     assert "knowledge graph" not in _system(conn, "Tạo hợp đồng với Client A", events=events)
     assert events and events[0][1]["status"] == "failed"
+
+
+def test_a_contact_with_an_email_is_still_found_by_name_and_a_namesake_is_not_hijacked(conn):
+    first = upsert_entity(conn, "Contact", "Lan", email="lan@a.vn")
+    second = upsert_entity(conn, "Contact", "Lan", email="lan@b.vn")
+    assert first != second
+    assert match_entities(conn, "gọi Lan") == [first], "the name stays with the first claim"
+    assert match_entities(conn, "mail lan@b.vn") == [second]
