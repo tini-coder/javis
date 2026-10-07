@@ -445,7 +445,6 @@ CREATE TABLE IF NOT EXISTS background_agents (
     every_minutes INTEGER DEFAULT 60,
     daily_at TEXT DEFAULT '08:00',               -- HH:MM, machine local time
     notify_level TEXT NOT NULL DEFAULT 'warning',
-    icon TEXT NOT NULL DEFAULT 'bot',            -- one of background.AGENT_ICONS
     enabled INTEGER NOT NULL DEFAULT 0,
     running INTEGER NOT NULL DEFAULT 0,
     next_run_at TEXT,                            -- local ISO time
@@ -601,13 +600,6 @@ CREATE TABLE IF NOT EXISTS signal_crm_handoffs (
 def _migrate(conn: sqlite3.Connection) -> None:
     """Additive, idempotent column upgrades for databases created before a
     column existed. SQLite has no 'ADD COLUMN IF NOT EXISTS', so we check."""
-    agent_cols = {r[1] for r in conn.execute("PRAGMA table_info(background_agents)").fetchall()}
-    if "icon" not in agent_cols:
-        # each kind of background agent has its own icon on the overview timeline
-        conn.execute("ALTER TABLE background_agents ADD COLUMN icon TEXT NOT NULL DEFAULT 'bot'")
-        for agent_id, icon in (("lead-watcher", "users"), ("inbox-watcher", "mail"), ("niche-news", "newspaper")):
-            conn.execute("UPDATE background_agents SET icon = ? WHERE id = ?", (icon, agent_id))
-        conn.commit()
     cols = {r[1] for r in conn.execute("PRAGMA table_info(chat_log)").fetchall()}
     if "session_id" not in cols:
         conn.execute("ALTER TABLE chat_log ADD COLUMN session_id TEXT DEFAULT 'default'")
