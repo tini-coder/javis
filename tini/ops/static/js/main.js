@@ -52,15 +52,27 @@ function paintCrmCounts(){
 }
 // The Signals link shows the Content Radar's state wherever you are: a spinner while a run is going,
 // a check when it finished, an alert when it failed. Opening Signals acknowledges a finished run.
-const RADAR_ICONS = {
-  run: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`,
-  done: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`,
-  fail: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>`,
-};
+// The state is kept here, not read from D, so a dashboard poll that lacks it (a server that predates
+// the field, or a slow reply) cannot wipe it, and a run seen ending is a finished run even when the
+// server sent no timestamp.
+const RADAR_ICONS = ["run", "done", "fail"].reduce((icons, kind) => {
+  const body = {run: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+                done: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+                fail: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>'}[kind];
+  icons[kind] = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  return icons;
+}, {});
+let radarState = {running: false, error: "", finished_at: ""};
+function setRadarState(next){
+  if (!next) return;
+  const wasRunning = radarState.running;
+  radarState = {running: !!next.running, error: next.error || "", finished_at: next.finished_at || ""};
+  if (wasRunning && !radarState.running && !radarState.finished_at) radarState.finished_at = new Date().toISOString();
+}
 function paintRadarBadge(acknowledge = false){
   const el = document.getElementById("n-signals");
   if (!el) return;
-  const r = (D && D.radar) || {};
+  const r = radarState;
   let seen = "";
   try { seen = localStorage.getItem("tini-radar-seen") || ""; } catch (e) { /* storage off: badge just stays */ }
   if (acknowledge && r.finished_at && !r.running) {
@@ -68,6 +80,10 @@ function paintRadarBadge(acknowledge = false){
     try { localStorage.setItem("tini-radar-seen", seen); } catch (e) { /* ignore */ }
   }
   const kind = r.running ? "run" : (r.finished_at && r.finished_at !== seen) ? (r.error ? "fail" : "done") : "";
+  // Touch the DOM only when something changed: replacing the svg every poll made the spinner restart (a blink).
+  const sig = kind + "|" + (kind === "fail" ? r.error : "");
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
   el.className = "n nav-status" + (kind ? " " + kind : "");
   el.innerHTML = kind ? RADAR_ICONS[kind] : "";
   el.title = {run: "Content radar đang chạy", done: "Content radar đã chạy xong", fail: r.error || ""}[kind] || "";
@@ -143,6 +159,7 @@ function render(){
 
   document.getElementById("model").textContent = `${D.provider} · ${D.model}`;
   paintCrmCounts();
+  setRadarState(D.radar);
   paintRadarBadge(view === "crm" && effSub === "signals" && subChanged);
   document.getElementById("n-gw").textContent = (D.chat_log||[]).length;
   document.getElementById("n-loop").textContent = D.stats.turns;

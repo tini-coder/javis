@@ -46,3 +46,14 @@ def test_the_dashboard_payload_and_sidebar_carry_the_radar_state(tmp_path, monke
     main = (STATIC / "js" / "main.js").read_text(encoding="utf-8")
     assert "function paintRadarBadge(" in main and "paintRadarBadge(" in main.split("function render(){")[1]
     assert 'id="n-signals"' in (STATIC / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_badge_survives_a_poll_without_radar_data_and_does_not_blink():
+    main = (STATIC / "js" / "main.js").read_text(encoding="utf-8")
+    radar_js = (STATIC / "js" / "radar.js").read_text(encoding="utf-8")
+    assert "let radarState" in main and "setRadarState(D.radar)" in main, "state is kept outside D"
+    assert "if (!next) return;" in main, "a poll that lacks radar data must not wipe the state"
+    assert "wasRunning && !radarState.running" in main, "a run seen ending counts as finished even without a timestamp"
+    assert "el.dataset.sig === sig" in main, "the svg is replaced only when the state changes, so the spinner never restarts"
+    assert "setRadarState(radarData)" in radar_js
+    assert 'stroke-width="1.5"' in main
