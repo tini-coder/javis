@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import UTC, datetime
+from difflib import SequenceMatcher
 
 from tini.memory.graph.store import normalize
 
@@ -88,16 +89,70 @@ def match_entities(conn: sqlite3.Connection, message: str, limit: int = 3) -> li
     return sorted(found, key=lambda i: -found[i])[:limit]
 
 
-def context_for(conn: sqlite3.Connection, message: str, hops: int = 2, max_nodes: int = 25,
-                budget_tokens: int = 400, now: datetime | None = None) -> tuple[str, list[str]]:
-    """(text for the system prompt, names matched). Empty text when the message names nothing
-    the graph knows, so an unrelated turn costs nothing."""
-    ids = match_entities(conn, message)
+FUZZY_MIN = 0.85       # how alike a typed phrase and a known name must be (difflib ratio)
+FUZZY_MIN_LEN = 5      # shorter names are never fuzzy-matched: "Lan" vs "Lam" is a different person
+
+
+def fuzzy_candidates(conn: sqlite3.Connection, message: str) -> list[tuple[int, str]]:
+    """Known entities whose name looks like something typed in the message but is not an exact
+    hit ("Fiuine" for "Fine"). Compares each name with every run of words of the same length.
+    Returns [(entity id, the phrase that resembled it)], best first."""
+    words = normalize(message).split()
+    runs: dict[int, list[str]] = {}
+    best: dict[int, tuple[float, str]] = {}
+    rows = conn.execute("SELECT id, key FROM kg_entities UNION ALL SELECT entity_id, alias_key FROM kg_aliases")
+    for entity_id, key in rows:
+        if len(key) < FUZZY_MIN_LEN:
+            continue
+        k = len(key.split())
+        if k not in runs:
+            runs[k] = [" ".join(words[i:i + k]) for i in range(len(words) - k + 1)]
+        for phrase in runs[k]:
+            m = SequenceMatcher(None, phrase, key)
+            if m.real_quick_ratio() >= FUZZY_MIN and m.quick_ratio() >= FUZZY_MIN and m.ratio() >= FUZZY_MIN:
+                if m.ratio() > best.get(entity_id, (0, ""))[0]:
+                    best[entity_id] = (m.ratio(), phrase)
+    return [(i, best[i][1]) for i in sorted(best, key=lambda i: -best[i][0])]
+
+
+def _describe(conn: sqlite3.Connection, entity_id: int) -> str:
+    e = conn.execute("SELECT * FROM kg_entities WHERE id = ?", (entity_id,)).fetchone()
+    props = json.loads(e["props"] or "{}")
+    hint = props.get("company") or props.get("need") or ""
+    return f"{e['name']} ({e['type']}{', ' + hint[:60] if hint else ''})"
+
+
+def context_with_status(conn: sqlite3.Connection, message: str, hops: int = 2, max_nodes: int = 25,
+                        budget_tokens: int = 400, now: datetime | None = None) -> tuple[str, list[str], str]:
+    """(prompt text, entity names, how) where how is "exact", "fuzzy", "ambiguous" or "none".
+
+    An exact name wins. With none, a near-miss resolves only when exactly one entity is near;
+    when two or more are, nothing is guessed: the text tells the agent to ask the user which."""
+    ids, how, typed = match_entities(conn, message), "exact", {}
+    if not ids:
+        close = fuzzy_candidates(conn, message)
+        if len(close) > 1:
+            options = "; ".join(f"{n}) {_describe(conn, i)}" for n, (i, _) in enumerate(close[:4], 1))
+            text = ("The message does not match a known name exactly but could mean one of: " + options
+                    + ". Ask the user which one they mean before doing anything else. Do not pick one yourself.")
+            return text, [subgraph(conn, i, hops=0)["nodes"][i]["name"] for i, _ in close[:4]], "ambiguous"
+        if close:
+            ids, how, typed = [close[0][0]], "fuzzy", {close[0][0]: close[0][1]}
     blocks, names = [], []
     for entity_id in ids:
         text = render_subgraph(subgraph(conn, entity_id, hops=hops, max_nodes=max_nodes), now=now,
                                budget_tokens=budget_tokens // len(ids))
         if text:
+            name = subgraph(conn, entity_id, hops=0)["nodes"][entity_id]["name"]
+            if how == "fuzzy":
+                text = f'(The user wrote "{typed[entity_id]}"; read as "{name}". Say so in your answer.)\n' + text
             blocks.append(text)
-            names.append(subgraph(conn, entity_id, hops=0)["nodes"][entity_id]["name"])
-    return "\n\n".join(blocks), names
+            names.append(name)
+    return "\n\n".join(blocks), names, (how if blocks else "none")
+
+
+def context_for(conn: sqlite3.Connection, message: str, **kwargs) -> tuple[str, list[str]]:
+    """(text for the system prompt, names matched). Empty text when the message names nothing
+    the graph knows, so an unrelated turn costs nothing."""
+    text, names, _ = context_with_status(conn, message, **kwargs)
+    return text, names

@@ -136,19 +136,20 @@ class Memory:
         try:
             import time
 
-            from tini.memory.graph import context_for, ingest_all
+            from tini.memory.graph import context_with_status, ingest_all
 
             # Pull in new contacts / meetings / sent messages, at most once a minute.
             if time.monotonic() - getattr(self, "_graph_ingested_at", -1e9) > 60:
                 ingest_all(self.conn)
                 self._graph_ingested_at = time.monotonic()
-            text, names = context_for(self.conn, message)
+            text, names, how = context_with_status(self.conn, message)
         except Exception as exc:
             if notify:
                 notify("graph_context", {"status": "failed", "error": str(exc)})
             return ""
         if names and notify:
-            notify("graph_context", {"status": "ok", "entities": names, "lines": text.count("\n- ")})
+            notify("graph_context", {"status": "ok" if how == "exact" else how, "entities": names,
+                                     "lines": text.count("\n- ")})
         return text
 
     # ---- procedural

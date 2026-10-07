@@ -201,3 +201,49 @@ def test_a_contact_with_an_email_is_still_found_by_name_and_a_namesake_is_not_hi
     assert first != second
     assert match_entities(conn, "gọi Lan") == [first], "the name stays with the first claim"
     assert match_entities(conn, "mail lan@b.vn") == [second]
+
+
+# ---- near-misses: one candidate is used and said so; two are put back to the user
+
+from tini.memory.graph import context_with_status  # noqa: E402
+
+
+@pytest.fixture
+def venues(conn):
+    fine = upsert_entity(conn, "Contact", "Cơ sở Fine Dining An Nhiên", props={"need": "suất ăn và rượu vang"})
+    upsert_entity(conn, "Contact", "Nguyễn Minh Khoa", props={"company": "Cty Sao"})
+    upsert_entity(conn, "Contact", "Nguyễn Minh Khánh", props={"company": "Cty Biển"})
+    return fine
+
+
+def test_exact_names_never_go_through_the_fuzzy_path(conn, venues):
+    text, names, how = context_with_status(conn, "hợp đồng với Cơ sở Fine Dining An Nhiên")
+    assert how == "exact" and names == ["Cơ sở Fine Dining An Nhiên"]
+
+
+def test_one_close_name_is_used_and_the_agent_is_told_to_say_so(conn, venues):
+    text, names, how = context_with_status(conn, "Tạo hợp đồng với Cơ sở FIuine Dining AN Nhiên")
+    assert how == "fuzzy" and names == ["Cơ sở Fine Dining An Nhiên"]
+    assert 'read as "Cơ sở Fine Dining An Nhiên"' in text and "rượu vang" in text
+
+
+def test_two_close_names_are_not_guessed_the_user_is_asked(conn, venues):
+    text, names, how = context_with_status(conn, "Tạo hợp đồng với Nguyễn Minh Khao")
+    assert how == "ambiguous" and set(names) == {"Nguyễn Minh Khoa", "Nguyễn Minh Khánh"}
+    assert "Ask the user which one" in text and "Cty Sao" in text and "Cty Biển" in text
+    assert "what is known about" not in text, "no profile of either is leaked while undecided"
+
+
+def test_short_and_unrelated_text_never_fuzzy_matches(conn, venues):
+    upsert_entity(conn, "Contact", "Lan")
+    assert context_with_status(conn, "gọi Lam giúp tôi")[2] == "none"
+    assert context_with_status(conn, "what's the weather in Hanoi")[2] == "none"
+
+
+def test_a_prompt_for_an_ambiguous_name_carries_the_question_and_is_traced(conn, venues):
+    events = []
+    system = _system(conn, "Tạo hợp đồng với Nguyễn Minh Khao", events=events)
+    assert "Ask the user which one they mean" in system
+    assert events[0] == ("graph_context", {"status": "ambiguous",
+                                           "entities": events[0][1]["entities"], "lines": 0})
+    assert len(events[0][1]["entities"]) == 2
