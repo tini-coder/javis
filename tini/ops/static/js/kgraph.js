@@ -85,9 +85,12 @@ function kgDetailHTML() {
         : `<button class="save ghost" onclick="kgAct('/api/kg/edge/status',{id:${x.id},status:'superseded'})">Ẩn</button>`}
         <button class="save ghost" onclick="if(confirm('Xoá hẳn fact này?'))kgAct('/api/kg/edge/delete',{id:${x.id}})">Xoá</button></td></tr>`).join("");
   return `<h2>${esc(e.name)} <span class="meta">${esc(e.type)}</span></h2>
-    <div class="meta" style="margin-bottom:8px">Tên khác: ${v.aliases.map(esc).join(", ") || "chưa có"}
-      <input id="kg-alias" placeholder="Thêm tên khác (vd: Công ty A)" onfocus="markEditing()" style="margin-left:8px">
-      <button class="save ghost" onclick="kgAddAlias()">Thêm</button></div>
+    <div class="meta" style="margin-bottom:8px">Tên khác: ${v.aliases.map(esc).join(", ") || "chưa có"}</div>
+    <div class="kg-alias-row">
+      <label class="fld">Thêm tên khác
+        <input id="kg-alias" placeholder="vd: Công ty A" onfocus="markEditing()" onkeydown="if(event.key==='Enter')kgAddAlias()"></label>
+      <button class="save" onclick="kgAddAlias()">Thêm</button>
+    </div>
     <h3>Agent nhìn thấy gì</h3>
     <pre class="kg-context">${esc(v.context) || "(không có gì: thực thể này chưa có thông tin hay liên kết nào)"}</pre>
     <h3>Các fact liên quan</h3>

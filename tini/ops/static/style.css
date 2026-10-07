@@ -2358,3 +2358,4 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .kg-context{white-space:pre-wrap;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12px}
 .kg-off{opacity:.5}
 @media (max-width:760px){.kg-layout{grid-template-columns:1fr}}
+.kg-alias-row{display:flex;gap:8px;align-items:flex-end;max-width:420px;margin-bottom:8px}.kg-alias-row .fld{flex:1;margin-bottom:0}
