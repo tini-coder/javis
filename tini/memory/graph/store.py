@@ -38,7 +38,7 @@ def find_entity(conn: sqlite3.Connection, type_: str, name: str, email: str = ""
     """Entity id by (type, email or name), falling back to an alias; None when unknown."""
     key = normalize(email or name)
     row = conn.execute("SELECT id FROM kg_entities WHERE type = ? AND key = ?", (type_, key)).fetchone()
-    if row is None:
+    if row is None and not email:   # a different email is a different person, whatever the name
         row = conn.execute(
             "SELECT e.id FROM kg_aliases a JOIN kg_entities e ON e.id = a.entity_id "
             "WHERE a.alias_key = ? AND e.type = ?", (normalize(name), type_)).fetchone()
