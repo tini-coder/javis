@@ -82,14 +82,13 @@
 <div class="resizer" id="dock-resizer" title="Drag to resize chat"></div>
 <aside id="dock">
   <div class="dockhead">
-    <span class="dt">Chat</span>
+    <button class="sessbtn" onclick="newChat()">+ New chat</button>
+    <button class="sessbtn" onclick="toggleSessMenu(event)">History &#9662;</button>
+    <button class="sessbtn teletoggle" id="teletoggle" onclick="toggleTele()" title="Show/hide per-turn stats: gate decision, seconds, iterations, tools">stats</button>
     <span class="arch-status"></span>
     <button id="dock-close" title="Collapse chat">&rsaquo;</button>
   </div>
   <div class="sesshead" style="padding:8px 2px 0">
-    <button class="sessbtn" onclick="newChat()">+ New chat</button>
-    <button class="sessbtn" onclick="toggleSessMenu(event)">History &#9662;</button>
-    <button class="sessbtn teletoggle" id="teletoggle" onclick="toggleTele()" title="Show/hide per-turn stats: gate decision, seconds, iterations, tools">stats</button>
     <button class="modelchip" id="modelchip" onclick="toggleModelMenu(event)" title="Switch the model for this chat">&hellip;</button>
   </div>
   <div class="chatlog" id="docklog"></div>
