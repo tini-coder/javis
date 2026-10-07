@@ -79,6 +79,7 @@ có email hỏi báo giá" trừ khi người dùng kể lại.
 |---|---|
 | FR-11 | Nhận diện thực thể (mọi loại) chạy độc lập với cổng model của `retrieval_gate` vì là tra chuỗi, không tốn gì: khớp tên/email/alias trong tin nhắn với `kg_entities` (không cần model). Khớp → lấy `subgraph`, thêm vào mục `Relevant context (graph)` ngay sau `Relevant memory`. Không khớp → không tốn gì. |
 | FR-11b | Khớp gần đúng (lỗi gõ) chỉ chạy khi không có khớp chính xác; tên < 5 ký tự không bao giờ khớp mờ. Đúng **một** ứng viên: dùng và bảo agent nói rõ "đọc là X". **Hai ứng viên trở lên**: không đoán, không nạp hồ sơ nào; prompt bảo agent hỏi người dùng chọn (kèm công ty/nhu cầu để phân biệt). Chi phí khoảng 130 ms mỗi lượt không khớp ở 2000 thực thể. |
+| FR-11c | Câu hỏi không có tên ("khách nào hỏi mua căn hộ?") tìm theo nội dung: chỉ mục FTS5 `kg_entities_fts` (tên + props, không email), nạp vào `gated_retrieve` bằng query của cổng. Mỗi hit kèm tối đa 3 thực thể liên kết. Khớp từ khóa, chưa hiểu nghĩa. |
 | FR-12 | Tắt/bật bằng `TINI_KNOWLEDGE_GRAPH=0/1` (không đặt tên `TINI_GRAPH` vì đã có `TINI_GRAPH_WORKFLOWS`) (mặc định bật nhưng rỗng thì vô hình). Lỗi graph → bỏ qua, loop chạy như cũ (fail open, giống `tini/graph/`). |
 | FR-13 | Trace ghi số node/edge đã nạp và thực thể khớp vào `meta` của lượt chat. |
 

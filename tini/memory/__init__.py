@@ -126,6 +126,13 @@ class Memory:
         except Exception as exc:
             if notify:
                 notify("knowledge_retrieval", {"status": "failed", "error": str(exc)})
+        if getattr(self.settings, "knowledge_graph", True):
+            try:   # questions with no name in them ("which customer asked about ...") search the graph's words
+                from tini.memory.graph import search_entities
+
+                found += search_entities(self.conn, query)
+            except Exception:
+                pass
         return "\n".join(found)
 
     def graph_context(self, message: str, notify=None) -> str:

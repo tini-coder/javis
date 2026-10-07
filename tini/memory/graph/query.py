@@ -156,3 +156,29 @@ def context_for(conn: sqlite3.Connection, message: str, **kwargs) -> tuple[str, 
     the graph knows, so an unrelated turn costs nothing."""
     text, names, _ = context_with_status(conn, message, **kwargs)
     return text, names
+
+
+def search_entities(conn: sqlite3.Connection, text: str, limit: int = 5) -> list[str]:
+    """Entities whose name or known details match the words in `text`, as one line each, best
+    first: "which customer asked about apartments?" has no name to look up, so look in the words.
+    FTS5 keyword match (accent-insensitive); a hit also names what it is linked to, so a meeting
+    about pricing leads to the client who had it."""
+    from tini.memory.semantic.store import _fts_query   # same tokenizing as facts: Unicode-aware
+
+    fts = _fts_query(text)
+    if not fts:
+        return []
+    lines = []
+    for row in conn.execute(
+            "SELECT e.* FROM kg_entities_fts f JOIN kg_entities e ON e.id = f.rowid "
+            "WHERE kg_entities_fts MATCH ? ORDER BY rank LIMIT ?", (fts, limit)).fetchall():
+        entity = dict(row)
+        near = conn.execute(
+            "SELECT DISTINCT o.name, o.type FROM kg_edges e JOIN kg_entities o "
+            "ON o.id = CASE WHEN e.src = ? THEN e.dst ELSE e.src END "
+            "WHERE (e.src = ? OR e.dst = ?) AND e.status = 'active' LIMIT 3", (entity["id"],) * 3).fetchall()
+        facts = "; ".join(p[2:] for p in _profile(entity))
+        linked = ", ".join(f"{n['name']} ({n['type']})" for n in near)
+        lines.append(f"[graph] {entity['name']} ({entity['type']})"
+                     + (f": {facts}" if facts else "") + (f" | linked to {linked}" if linked else ""))
+    return lines

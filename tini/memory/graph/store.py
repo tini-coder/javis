@@ -34,6 +34,27 @@ def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _index(conn: sqlite3.Connection, entity_id: int) -> None:
+    """(Re)write the search row for one entity: its name and its props, never the email."""
+    e = conn.execute("SELECT name, props FROM kg_entities WHERE id = ?", (entity_id,)).fetchone()
+    props = json.loads(e["props"] or "{}")
+    body = " ".join(str(v) for k, v in props.items() if k != "email" and v)
+    conn.execute("DELETE FROM kg_entities_fts WHERE rowid = ?", (entity_id,))
+    conn.execute("INSERT INTO kg_entities_fts (rowid, name, body) VALUES (?, ?, ?)", (entity_id, e["name"], body))
+
+
+def reindex_entities(conn: sqlite3.Connection) -> int:
+    """Rebuild the whole search index when it has drifted from the entities (cheap check first)."""
+    n = conn.execute("SELECT COUNT(*) FROM kg_entities").fetchone()[0]
+    if n == conn.execute("SELECT COUNT(*) FROM kg_entities_fts").fetchone()[0]:
+        return 0
+    conn.execute("DELETE FROM kg_entities_fts")
+    for (entity_id,) in conn.execute("SELECT id FROM kg_entities").fetchall():
+        _index(conn, entity_id)
+    conn.commit()
+    return n
+
+
 def find_entity(conn: sqlite3.Connection, type_: str, name: str, email: str = "") -> int | None:
     """Entity id by (type, email or name), falling back to an alias; None when unknown."""
     key = normalize(email or name)
@@ -58,10 +79,12 @@ def upsert_entity(conn: sqlite3.Connection, type_: str, name: str, email: str = 
         old = json.loads(conn.execute("SELECT props FROM kg_entities WHERE id = ?", (existing,)).fetchone()[0])
         conn.execute("UPDATE kg_entities SET props = ?, updated_at = ? WHERE id = ?",
                      (json.dumps({**old, **props}, ensure_ascii=False), _now(), existing))
+        _index(conn, existing)
         conn.commit()
         return existing
     cur = conn.execute("INSERT INTO kg_entities (type, name, key, props) VALUES (?, ?, ?, ?)",
                        (type_, name, normalize(email or name), json.dumps(props, ensure_ascii=False)))
+    _index(conn, cur.lastrowid)
     conn.commit()
     if email:
         # Identity is the email, but people say the name: make the name findable too.

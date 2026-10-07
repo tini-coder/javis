@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlite3
 
 from tini.memory.graph.query import match_entities
-from tini.memory.graph.store import add_edge, normalize, upsert_entity
+from tini.memory.graph.store import add_edge, normalize, reindex_entities, upsert_entity
 
 
 def _edge_count(conn: sqlite3.Connection) -> int:
@@ -75,6 +75,7 @@ def ingest_sent_messages(conn: sqlite3.Connection) -> None:
 def ingest_all(conn: sqlite3.Connection) -> int:
     """Run every source (contacts first, so calendar can link to them). Returns new edges."""
     before = _edge_count(conn)
+    reindex_entities(conn)   # no-op unless the search index drifted
     ingest_contacts(conn)
     ingest_calendar(conn)
     ingest_sent_messages(conn)

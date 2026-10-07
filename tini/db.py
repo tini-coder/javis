@@ -188,6 +188,8 @@ CREATE TABLE IF NOT EXISTS kg_entities (
     updated_at TEXT DEFAULT (datetime('now')),
     UNIQUE (type, key)
 );
+-- Words about each entity (name + what is known), searchable by content. rowid = kg_entities.id.
+CREATE VIRTUAL TABLE IF NOT EXISTS kg_entities_fts USING fts5(name, body);
 CREATE TABLE IF NOT EXISTS kg_aliases (
     alias_key TEXT PRIMARY KEY,
     entity_id INTEGER NOT NULL REFERENCES kg_entities(id) ON DELETE CASCADE
