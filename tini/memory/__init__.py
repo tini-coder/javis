@@ -128,6 +128,23 @@ class Memory:
                 notify("knowledge_retrieval", {"status": "failed", "error": str(exc)})
         return "\n".join(found)
 
+    def graph_context(self, message: str, notify=None) -> str:
+        """Knowledge-graph facts around entities the message names ("" when none). Free to
+        call every turn: matching is string lookup, and any failure just means no context."""
+        if not getattr(self.settings, "knowledge_graph", True):
+            return ""
+        try:
+            from tini.memory.graph import context_for
+
+            text, names = context_for(self.conn, message)
+        except Exception as exc:
+            if notify:
+                notify("graph_context", {"status": "failed", "error": str(exc)})
+            return ""
+        if names and notify:
+            notify("graph_context", {"status": "ok", "entities": names, "lines": text.count("\n- ")})
+        return text
+
     # ---- procedural
     def matching_skills(self, message: str) -> str:
         from tini.memory.procedural.loader import references_for

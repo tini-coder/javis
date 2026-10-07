@@ -77,8 +77,8 @@ có email hỏi báo giá" trừ khi người dùng kể lại.
 
 | ID | Requirement |
 |---|---|
-| FR-11 | `retrieval_gate` có thêm khả năng nhận diện thực thể: khớp tên/alias trong tin nhắn với `kg_entities` (không cần model). Khớp → lấy `subgraph`, thêm vào mục `Relevant context (graph)` ngay sau `Relevant memory`. Không khớp → không tốn gì. |
-| FR-12 | Tắt/bật bằng `TINI_GRAPH=0/1` (mặc định bật nhưng rỗng thì vô hình). Lỗi graph → bỏ qua, loop chạy như cũ (fail open, giống `tini/graph/`). |
+| FR-11 | Nhận diện thực thể (mọi loại) chạy độc lập với cổng model của `retrieval_gate` vì là tra chuỗi, không tốn gì: khớp tên/email/alias trong tin nhắn với `kg_entities` (không cần model). Khớp → lấy `subgraph`, thêm vào mục `Relevant context (graph)` ngay sau `Relevant memory`. Không khớp → không tốn gì. |
+| FR-12 | Tắt/bật bằng `TINI_KNOWLEDGE_GRAPH=0/1` (không đặt tên `TINI_GRAPH` vì đã có `TINI_GRAPH_WORKFLOWS`) (mặc định bật nhưng rỗng thì vô hình). Lỗi graph → bỏ qua, loop chạy như cũ (fail open, giống `tini/graph/`). |
 | FR-13 | Trace ghi số node/edge đã nạp và thực thể khớp vào `meta` của lượt chat. |
 
 ### 4d. Điền dữ liệu

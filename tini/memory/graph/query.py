@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime
 
+from tini.memory.graph.store import normalize
+
 
 def subgraph(conn: sqlite3.Connection, entity_id: int, hops: int = 2, max_nodes: int = 25,
              since: str | None = None, include_superseded: bool = False) -> dict:
@@ -61,3 +63,30 @@ def render_subgraph(sg: dict, now: datetime | None = None, budget_tokens: int = 
     while lines and (len(head) + sum(len(x) + 1 for x in lines)) > budget_tokens * 4:
         lines.pop()
     return "\n".join([head, *lines]) if lines else ""
+
+
+def match_entities(conn: sqlite3.Connection, message: str, limit: int = 3) -> list[int]:
+    """Ids of known entities (any type) whose name, email or alias appears in the message as
+    whole words. No model call. Longest names first, so "Client A Holdings" beats "Client A"."""
+    padded = f" {normalize(message)} "
+    found: dict[int, int] = {}
+    rows = conn.execute("SELECT id, key FROM kg_entities UNION ALL SELECT entity_id, alias_key FROM kg_aliases")
+    for entity_id, key in rows:
+        if len(key) >= 2 and f" {key} " in padded:
+            found[entity_id] = max(found.get(entity_id, 0), len(key))
+    return sorted(found, key=lambda i: -found[i])[:limit]
+
+
+def context_for(conn: sqlite3.Connection, message: str, hops: int = 2, max_nodes: int = 25,
+                budget_tokens: int = 400, now: datetime | None = None) -> tuple[str, list[str]]:
+    """(text for the system prompt, names matched). Empty text when the message names nothing
+    the graph knows, so an unrelated turn costs nothing."""
+    ids = match_entities(conn, message)
+    blocks, names = [], []
+    for entity_id in ids:
+        text = render_subgraph(subgraph(conn, entity_id, hops=hops, max_nodes=max_nodes), now=now,
+                               budget_tokens=budget_tokens // len(ids))
+        if text:
+            blocks.append(text)
+            names.append(subgraph(conn, entity_id, hops=0)["nodes"][entity_id]["name"])
+    return "\n\n".join(blocks), names

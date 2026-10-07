@@ -5,7 +5,7 @@ the business knows, linked, so one lookup around "Client A" returns its drafts,
 meetings and emails together. See specs/032-enterprise-knowledge-graph.
 """
 
-from tini.memory.graph.query import render_subgraph, subgraph
+from tini.memory.graph.query import context_for, match_entities, render_subgraph, subgraph
 from tini.memory.graph.store import (
     ENTITY_TYPES,
     RELATIONS,
@@ -16,5 +16,5 @@ from tini.memory.graph.store import (
     upsert_entity,
 )
 
-__all__ = ["ENTITY_TYPES", "RELATIONS", "add_alias", "add_edge", "find_entity",
-           "render_subgraph", "subgraph", "supersede_edge", "upsert_entity"]
+__all__ = ["ENTITY_TYPES", "RELATIONS", "add_alias", "add_edge", "context_for", "find_entity",
+           "match_entities", "render_subgraph", "subgraph", "supersede_edge", "upsert_entity"]

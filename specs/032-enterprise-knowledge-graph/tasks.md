@@ -13,8 +13,8 @@
 - [x] T8 `evals/deterministic/test_knowledge_graph.py`: ví dụ Client A, vòng, ngân sách, `superseded`
 
 ## Phase 3 — Nạp vào agent
-- [ ] T9 `match_entities` + `context_for`, nối vào `session.build_system` (fail open, `TINI_GRAPH`)
-- [ ] T10 Test: có thực thể ⇒ có đoạn graph; không nhắc ⇒ system prompt không đổi
+- [x] T9 `match_entities` + `context_for`, nối vào `session.build_system` (fail open, `TINI_GRAPH`)
+- [x] T10 Test: có thực thể ⇒ có đoạn graph; không nhắc ⇒ system prompt không đổi
 - [ ] T11 Ingestor xác định từ lead / calendar / drafts (idempotent theo `source_ref`)
 - [ ] T12 Trace: số node/edge và thực thể khớp vào `meta` của lượt chat
 

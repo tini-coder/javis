@@ -161,6 +161,11 @@ class Settings:
     graph_workflows: bool = field(
         default_factory=lambda: os.getenv("TINI_GRAPH_WORKFLOWS", "") in ("1", "true", "yes")
     )
+    # Put the knowledge-graph neighbourhood of any entity named in a message into the system
+    # prompt (tini/memory/graph). On by default; an empty graph adds nothing. TINI_KNOWLEDGE_GRAPH=0 turns it off.
+    knowledge_graph: bool = field(
+        default_factory=lambda: os.getenv("TINI_KNOWLEDGE_GRAPH", "1") not in ("0", "false", "no")
+    )
     # Use TypeSafe JEV as the structured classifier before the existing triage
     # route. Failures fall back to the current small-model classifier.
     jev_enabled: bool = field(

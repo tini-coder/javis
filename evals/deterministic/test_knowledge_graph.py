@@ -125,3 +125,71 @@ def test_render_drops_the_oldest_facts_when_over_budget(conn, world):
 def test_a_lone_entity_renders_nothing(conn):
     lone = upsert_entity(conn, "Client", "Nobody")
     assert render_subgraph(subgraph(conn, lone), now=NOW) == ""
+
+
+# ---- naming an entity pulls its neighbourhood into the prompt
+
+from tini.memory.graph import context_for, match_entities  # noqa: E402
+
+
+def test_message_naming_an_entity_matches_it_whole_word_only(conn, world):
+    assert match_entities(conn, "Tạo hợp đồng với client a nhé") == [world["client"]]
+    assert match_entities(conn, "what is 2+2") == []
+    assert match_entities(conn, "tuanvu is a different person") == [], "'tuan' inside a word must not match"
+    add_alias(conn, world["client"], "Công ty A")
+    assert match_entities(conn, "gọi cho công ty a") == [world["client"]]
+
+
+def test_any_entity_type_matches_and_longest_name_wins(conn, world):
+    big = upsert_entity(conn, "Client", "Client A Holdings")
+    assert match_entities(conn, "việc với Client A Holdings", limit=1) == [big]
+    assert match_entities(conn, "Tuấn đâu?") == [world["tuan"]]
+
+
+def test_context_for_gives_the_three_events_or_nothing(conn, world):
+    text, names = context_for(conn, "Tạo hợp đồng với Client A", now=NOW)
+    assert names == ["Client A"]
+    assert text.count("\n- ") >= 3 and "[gmail:abc]" in text and "[calendar:5]" in text
+    assert context_for(conn, "what's the weather", now=NOW) == ("", [])
+
+
+class _Memory:
+    """Just enough Memory for Session.build_system, with a real graph behind it."""
+    def __init__(self, conn, enabled=True):
+        from types import SimpleNamespace
+
+        from tini.memory import Memory
+        self.conn, self.settings = conn, SimpleNamespace(knowledge_graph=enabled)
+        self.graph_context = lambda m, notify=None: Memory.graph_context(self, m, notify)
+
+    def gated_retrieve(self, *a, **k):
+        return ""
+
+    def matching_skills(self, *a, **k):
+        return ""
+
+
+def _system(conn, message, enabled=True, events=None):
+    from tini.config import load_settings
+    from tini.runtime.session import Session
+
+    settings = load_settings()
+    settings.ensure_home()
+    notify = (lambda kind, data: events.append((kind, data))) if events is not None else None
+    return Session(settings, memory=_Memory(conn, enabled)).build_system(message, notify=notify)
+
+
+def test_system_prompt_carries_the_graph_only_when_an_entity_is_named(conn, world):
+    events = []
+    named = _system(conn, "Tạo hợp đồng với Client A", events=events)
+    assert "Relevant context (knowledge graph):" in named and "[gmail:abc]" in named
+    assert ("graph_context", {"status": "ok", "entities": ["Client A"], "lines": 5}) in events
+    assert "knowledge graph" not in _system(conn, "what's 2+2")
+
+
+def test_graph_can_be_switched_off_and_never_breaks_the_turn(conn, world):
+    assert "knowledge graph" not in _system(conn, "Tạo hợp đồng với Client A", enabled=False)
+    conn.execute("DROP TABLE kg_edges")
+    events = []
+    assert "knowledge graph" not in _system(conn, "Tạo hợp đồng với Client A", events=events)
+    assert events and events[0][1]["status"] == "failed"
