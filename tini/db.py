@@ -165,6 +165,17 @@ CREATE TABLE IF NOT EXISTS social_leads (
     is_demo INTEGER DEFAULT 0
 );
 
+-- A lead that became a customer (tini/services/contacts.py). One contact per lead.
+CREATE TABLE IF NOT EXISTS contacts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    company_name TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    phone TEXT DEFAULT '',
+    source_lead_id INTEGER UNIQUE REFERENCES social_leads(id) ON DELETE SET NULL,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
 -- Affiliate: programs being watched/joined, the links we publish, monthly numbers per link.
 -- A link can point at the content it lives in (content_ref) and the lead it was sent to (lead_id).
 CREATE TABLE IF NOT EXISTS affiliate_programs (
@@ -661,6 +672,8 @@ def connect(home: Path, check_same_thread: bool = True) -> sqlite3.Connection:
     _seed_auth_roles(conn)
     _seed_social_channels(conn)
     _migrate(conn)
+    from tini.services.contacts import convert_won_leads
+    convert_won_leads(conn)
     return conn
 
 

@@ -8,6 +8,7 @@ import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from tini.services.contacts import convert_won_leads
 from tini.services.lead_scoring import score_lead_intent
 from tini.services.scanners.base import LoginRequired
 from tini.services.scanners.facebook import FacebookScanner
@@ -294,11 +295,14 @@ def update_lead_status(conn: sqlite3.Connection, lead_id: int, new_status: str) 
     """Update lead CRM status (NEW, CONTACTED, RESPONDED, WON, CANCELLED)."""
     conn.execute("UPDATE social_leads SET status = ? WHERE id = ?", (new_status, lead_id))
     conn.commit()
+    if new_status == "WON":
+        convert_won_leads(conn)  # a won lead becomes a contact
     return True
 
 
 def delete_lead(conn: sqlite3.Connection, lead_id: int) -> bool:
     """Permanently delete one CRM lead and report whether it existed."""
+    conn.execute("UPDATE contacts SET source_lead_id = NULL WHERE source_lead_id = ?", (lead_id,))
     cursor = conn.execute("DELETE FROM social_leads WHERE id = ?", (lead_id,))
     conn.commit()
     return cursor.rowcount > 0

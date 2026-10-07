@@ -27,6 +27,8 @@ import sqlite3
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from tini.services.contacts import convert_won_leads
+
 NODE_TYPES = ("action", "delay", "condition", "mutation", "safeguard")
 LEAD_STATUSES = ("NEW", "CONTACTED", "RESPONDED", "WON", "CANCELLED")
 CONDITIONS = {"replied": ("RESPONDED", "WON"), "converted": ("WON",)}
@@ -313,6 +315,8 @@ def _mutate(conn: sqlite3.Connection, lead: sqlite3.Row, cfg: dict) -> str:
     status = str(cfg.get("status") or "").strip().upper()
     if status in LEAD_STATUSES:
         conn.execute("UPDATE social_leads SET status = ? WHERE id = ?", (status, lead["id"]))
+        if status == "WON":
+            convert_won_leads(conn)
         done.append(f"status -> {status}")
     tag = str(cfg.get("tag") or "").strip()
     if tag:

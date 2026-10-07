@@ -36,6 +36,7 @@ from tini import db
 from tini.config import load_settings
 from tini.db import connect
 from tini.ops import signal_intelligence, social_leads
+from tini.services import contacts
 from tini.integrations import (
     apply_integration,
     apply_provider,
@@ -1359,6 +1360,12 @@ class Handler(BaseHTTPRequestHandler):
             leads = social_leads.get_channel_leads(conn, channel_id=ch_id)
             conn.close()
             self._send_json({"leads": leads})
+        elif self.path == "/api/crm/contacts":
+            conn, _ = self._db_user()
+            try:
+                self._send_json({"contacts": contacts.list_contacts(conn)})
+            finally:
+                conn.close()
         elif self.path == "/api/crm/leads/stats":
             conn, _ = self._db_user()
             stats = social_leads.get_crm_lead_stats(conn)
@@ -2130,6 +2137,21 @@ class Handler(BaseHTTPRequestHandler):
             social_leads.update_lead_status(conn, lead_id, new_status)
             conn.close()
             self._send_json({"ok": True, "lead_id": lead_id, "status": new_status})
+            return
+        if self.path == "/api/crm/leads/convert":
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                lead_id = int(payload.get("lead_id"))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self._send_json({"error": "lead_id must be an integer"}, 400)
+                return
+            conn, _ = self._db_user()
+            try:
+                self._send_json({"ok": True, "contact": contacts.convert_lead(conn, lead_id)})
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, 404 if "not found" in str(exc) else 409)
+            finally:
+                conn.close()
             return
         if self.path == "/api/crm/leads/delete":
             try:
