@@ -26,3 +26,9 @@ def test_the_mode_buttons_come_from_the_one_list_so_a_new_mode_cannot_go_missing
     assert "VAULT_MODES.map(m => document.getElementById(`btn-graph-mode-${m}`))" in markdown_graph
     assert 'typeof VAULT_MODES !== "undefined" ? VAULT_MODES' in views
     assert '["galaxy", "cosmos", "grid", "orbit"].map(mode' not in views
+
+
+def test_ring_labels_follow_the_arc_and_never_read_upside_down():
+    src = (STATIC / "markdown_graph.js").read_text(encoding="utf-8")
+    assert "function arcLabel(" in src and "<textPath" in src
+    assert "Math.sin(mid) > 0" in src, "the lower half walks its path the other way so text stays upright"

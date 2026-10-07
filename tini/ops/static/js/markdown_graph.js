@@ -178,6 +178,20 @@ function setVaultGraphMode(mode) {
   }
 }
 
+// A label that runs along the ring, centred on `mid`, just outside the coloured band. On the lower
+// half the path is walked the other way round so the text never reads upside down; there the
+// glyphs point towards the centre, so the baseline sits a cap-height further out.
+function arcLabel(text, id, point, ringR, mid, color) {
+  const lower = Math.sin(mid) > 0;
+  const r = ringR + (lower ? 21 : 13);
+  const half = Math.min(1.4, (text.length * 6.4) / 2 / r);   // about 6.4px per bold 10px character
+  const [x0, y0] = point(r, mid - half), [x1, y1] = point(r, mid + half);
+  const d = lower ? `M${x1.toFixed(1)} ${y1.toFixed(1)} A${r} ${r} 0 0 0 ${x0.toFixed(1)} ${y0.toFixed(1)}`
+                  : `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  return `<path id="${id}" d="${d}" fill="none" stroke="none"/>
+      <text font-size="10" font-weight="700" fill="${color}"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${esc(text)}</textPath></text>`;
+}
+
 // A pointy-top regular hexagon (circumradius r) whose corners are rounded: each corner is a
 // quadratic curve whose control point is the sharp corner, starting a fraction of an edge away.
 function roundedHexagon(cx, cy, r, rounding = 0.26) {
@@ -213,7 +227,7 @@ function drawVaultRadial(width, height) {
   const weights = groups.reduce((sum, g) => sum + weight(g), 0);
   const point = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
   let start = -Math.PI / 2, deco = "";
-  groups.forEach(([name, members]) => {
+  groups.forEach(([name, members], gi) => {
     const span = usable * weight([name, members]) / weights, mid = start + span / 2;
     const color = getVaultFolderColor(name).fill;
     // the blob: anchored towards the arc, hubs in the middle, golden-angle spiral outwards
@@ -228,11 +242,10 @@ function drawVaultRadial(width, height) {
       n.radialY = ay + rr * Math.sin(a);
     });
     const [x1, y1] = point(ringR, start), [x2, y2] = point(ringR, start + span);
-    const [lx, ly] = point(ringR + 16, mid), side = Math.cos(mid);
     deco += `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A${ringR} ${ringR} 0 ${span > Math.PI ? 1 : 0} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}"
         fill="none" stroke="${color}" stroke-width="10" stroke-linecap="round" opacity="0.85"/>
-      <text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" font-size="10" font-weight="700" fill="${color}"
-        text-anchor="${Math.abs(side) < 0.25 ? "middle" : side > 0 ? "start" : "end"}">${esc(name.length > 18 ? name.slice(0, 17) + "…" : name)} · ${members.length}</text>
+      ${arcLabel(`${name.length > 18 ? name.slice(0, 17) + "…" : name} · ${members.length}`, `vault-radial-label-${gi}`,
+                 point, ringR, mid, color)}
       <path d="${roundedHexagon(ax, ay, (blobR + 14) * 1.12)}" fill="${color}" fill-opacity="0.05"
         stroke="${color}" stroke-opacity="0.45" stroke-width="1.5" stroke-linejoin="round"/>`;
     start += span + gap;
