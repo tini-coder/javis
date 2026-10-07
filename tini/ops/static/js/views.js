@@ -2858,7 +2858,7 @@ function renderCrmOverviewHTML() {
       <div style="grid-column: 2; display:flex; flex-direction:column; gap:18px;">
         <div style="display:flex; justify-content: center; margin-top: 12px;">
           <div style="display:flex;align-items:center;background:var(--bg);border-radius:8px;padding:4px;gap:4px;">
-            ${["galaxy", "cosmos", "grid", "orbit"].map(mode => {
+            ${(typeof VAULT_MODES !== "undefined" ? VAULT_MODES : ["galaxy", "cosmos", "grid", "orbit"]).map(mode => {
               // Active button = the mode the graph is in (or will open in: the saved default),
               // not always Galaxy. setVaultGraphMode restyles these when the mode changes.
               const current = (typeof activeVaultGraph !== "undefined" && activeVaultGraph) ? vaultGraphMode
