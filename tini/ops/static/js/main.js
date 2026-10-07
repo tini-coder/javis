@@ -13,6 +13,7 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 "crm/overview":"CRM — Overview",
                 "crm/scan":"CRM — Scan Social Leads",
                 "crm/leads":"CRM — Quản lý tệp Lead",
+                "crm/contacts":"CRM — Contact",
                 "crm/signals":"CRM — Content Radar",
                 "crm/workflows":"CRM — Workflows",
                 "crm/workflows/new":"CRM — New workflow",
@@ -80,6 +81,8 @@ function render(){
     // Keep the builder canvas and ticked leads; js/workflows.js repaints itself.
   } else if (view === "crm" && effSub === "leads" && !subChanged && document.getElementById("crm-leads-container")){
     // Preserve open lead filters and menus while the dashboard refreshes data.
+  } else if (view === "crm" && effSub === "contacts" && !subChanged && document.getElementById("crm-contacts-container")){
+    // Keep the contact search text while the dashboard refreshes data.
   } else if (view === "crm" && effSub === "knowledge" && !subChanged && typeof knowledgeViewMode !== "undefined" && knowledgeViewMode === "vault"){
     // Preserve the interactive markdown vault graph and its animation loop
   } else if (view === "crm" && effSub === "overview" && !subChanged && document.getElementById("crm-overview-container")){

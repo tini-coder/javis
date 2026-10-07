@@ -2927,6 +2927,10 @@ const VIEWS = {
       setTimeout(loadCrmLeadsData, 50);
       return `<div id="crm-leads-container">${renderCrmLeadsHTML()}</div>`;
     }
+    if (activeSub === "contacts") {
+      setTimeout(loadCrmContacts, 50);   // js/contacts.js
+      return `<div id="crm-contacts-container">${renderCrmContactsHTML()}</div>`;
+    }
     if (activeSub === "signals") {
       setTimeout(loadRadar, 50);   // js/radar.js
       return `<div id="radar-container">${renderRadarHTML()}</div>`;

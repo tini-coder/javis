@@ -72,3 +72,9 @@ def test_deleting_the_lead_keeps_the_contact(conn):
     social_leads.delete_lead(conn, _lead_id(conn))
     (c,) = _lan(conn)
     assert c["source_lead_id"] is None
+
+
+def test_listing_carries_the_source_lead_fields_the_page_shows(conn):
+    contacts.convert_lead(conn, _lead_id(conn))
+    (c,) = _lan(conn)
+    assert c["channel_id"] == "facebook" and c["content_snippet"] == "Cần CRM"
