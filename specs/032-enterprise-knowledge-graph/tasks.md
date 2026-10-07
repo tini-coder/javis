@@ -7,10 +7,10 @@
 - [ ] T4 `evals/deterministic/test_contacts.py`
 
 ## Phase 2 — Graph core
-- [ ] T5 Schema `kg_entities`, `kg_edges`, `kg_aliases` + chỉ mục
-- [ ] T6 `memory/graph/store.py`: upsert + chuẩn hoá + alias; từ chối edge thiếu `source_ref`
-- [ ] T7 `memory/graph/query.py`: `subgraph` (recursive CTE, chống vòng, `max_nodes`), `render_subgraph`
-- [ ] T8 `evals/deterministic/test_knowledge_graph.py`: ví dụ Client A, vòng, ngân sách, `superseded`
+- [x] T5 Schema `kg_entities`, `kg_edges`, `kg_aliases` + chỉ mục
+- [x] T6 `memory/graph/store.py`: upsert + chuẩn hoá + alias; từ chối edge thiếu `source_ref`
+- [x] T7 `memory/graph/query.py`: `subgraph` (BFS theo bước, chống vòng, `max_nodes`), `render_subgraph`
+- [x] T8 `evals/deterministic/test_knowledge_graph.py`: ví dụ Client A, vòng, ngân sách, `superseded`
 
 ## Phase 3 — Nạp vào agent
 - [ ] T9 `match_entities` + `context_for`, nối vào `session.build_system` (fail open, `TINI_GRAPH`)

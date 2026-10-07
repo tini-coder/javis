@@ -69,7 +69,7 @@ có email hỏi báo giá" trừ khi người dùng kể lại.
 | FR-5 | Bảng `kg_entities(id, type, name, props JSON, created_at, updated_at)` và `kg_edges(id, src, rel, dst, ts, source_ref, props JSON)`; chỉ mục theo `src`, `dst`, `(rel)`. `type` và `rel` thuộc danh sách đóng (hằng số trong code) để tránh trôi nghĩa. |
 | FR-6 | Mỗi edge **bắt buộc** có `source_ref` (ví dụ `social_leads:12`, `gmail:<msg id>`, `calendar:5`, `chat:<id>`) để truy ngược. Thiếu → từ chối ghi. |
 | FR-7 | `upsert_entity` chống trùng theo `(type, khoá chuẩn hoá)`: email nếu có, nếu không thì tên đã bỏ dấu/chữ hoa. Có bảng `kg_aliases` để gộp tay "Công ty A" = "Client A". |
-| FR-8 | `subgraph(entity_id, hops=2, max_nodes=25, since=None)`: duyệt hai chiều bằng recursive CTE, xếp theo `ts` mới nhất rồi theo số bước, cắt ở `max_nodes`. Không đệ quy vô hạn khi có vòng. |
+| FR-8 | `subgraph(entity_id, hops=2, max_nodes=25, since=None)`: duyệt hai chiều, xếp theo `ts` mới nhất rồi theo số bước, cắt ở `max_nodes`. BFS từng bước (mỗi bước một truy vấn SQL), không thăm node hai lần nên vòng tự dừng. |
 | FR-9 | `render_subgraph(sg, budget_tokens=400)` ra văn bản gọn, mỗi dòng một sự kiện kèm ngày tương đối và `source_ref`. Vượt ngân sách → bỏ edge cũ nhất trước. |
 | FR-10 | Edge có trạng thái (`active` / `superseded`); edge `superseded` không vào ngữ cảnh mặc định (tránh nhắc bản nháp đã ký). |
 

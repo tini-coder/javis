@@ -176,6 +176,36 @@ CREATE TABLE IF NOT EXISTS contacts (
     created_at TEXT DEFAULT (datetime('now'))
 );
 
+-- Enterprise knowledge graph (tini/memory/graph/): entities, other names for them, and
+-- typed relations. Every edge carries the record it came from (source_ref).
+CREATE TABLE IF NOT EXISTS kg_entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    key TEXT NOT NULL,                 -- email, else the accent-free lowercase name
+    props TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now')),
+    UNIQUE (type, key)
+);
+CREATE TABLE IF NOT EXISTS kg_aliases (
+    alias_key TEXT PRIMARY KEY,
+    entity_id INTEGER NOT NULL REFERENCES kg_entities(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS kg_edges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    src INTEGER NOT NULL REFERENCES kg_entities(id) ON DELETE CASCADE,
+    rel TEXT NOT NULL,
+    dst INTEGER NOT NULL REFERENCES kg_entities(id) ON DELETE CASCADE,
+    ts TEXT NOT NULL DEFAULT (datetime('now')),
+    source_ref TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',   -- active | superseded
+    props TEXT NOT NULL DEFAULT '{}',
+    UNIQUE (src, rel, dst, source_ref)
+);
+CREATE INDEX IF NOT EXISTS idx_kg_edges_src ON kg_edges(src);
+CREATE INDEX IF NOT EXISTS idx_kg_edges_dst ON kg_edges(dst);
+
 -- Affiliate: programs being watched/joined, the links we publish, monthly numbers per link.
 -- A link can point at the content it lives in (content_ref) and the lead it was sent to (lead_id).
 CREATE TABLE IF NOT EXISTS affiliate_programs (

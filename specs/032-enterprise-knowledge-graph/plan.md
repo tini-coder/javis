@@ -12,7 +12,7 @@ session.build_system ──► memory.gated_retrieve (như cũ)
    │
    └─► graph.context_for(message)         # tini/memory/graph/ (mới)
           ├─ match_entities(message)      # tên/alias, không model
-          ├─ subgraph(entity, hops, max)  # recursive CTE trên kg_edges
+          ├─ subgraph(entity, hops, max)  # BFS theo bước trên kg_edges
           └─ render_subgraph(budget)      # vài dòng văn bản + source_ref
                   │
                   ▼
@@ -40,7 +40,7 @@ ghi (không qua agent):
 
 ## Key decisions
 
-- **SQLite, không graph DB.** Quy mô lead/khách cỡ nghìn node; recursive CTE đủ. Giữ nguyên
+- **SQLite, không graph DB.** Quy mô lead/khách cỡ nghìn node; truy vấn SQL theo từng bước đủ. Giữ nguyên
   "stdlib + anthropic/openai", không dependency mới.
 - **Nhận diện thực thể bằng khớp chuỗi, không model.** Rẻ, xác định, test được; model chỉ
   tham gia khi *điền* graph (consolidation), không khi *đọc*.
