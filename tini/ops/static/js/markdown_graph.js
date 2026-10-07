@@ -178,9 +178,23 @@ function setVaultGraphMode(mode) {
   }
 }
 
+// A pointy-top regular hexagon (circumradius r) whose corners are rounded: each corner is a
+// quadratic curve whose control point is the sharp corner, starting a fraction of an edge away.
+function roundedHexagon(cx, cy, r, rounding = 0.26) {
+  const v = i => [cx + r * Math.cos(-Math.PI / 2 + i * Math.PI / 3), cy + r * Math.sin(-Math.PI / 2 + i * Math.PI / 3)];
+  const toward = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  const f = ([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+  let d = "";
+  for (let i = 0; i < 6; i++) {
+    const prev = v((i + 5) % 6), at = v(i), next = v((i + 1) % 6);
+    d += `${i ? "L" : "M"}${f(toward(at, prev, rounding))} Q${f(at)} ${f(toward(at, next, rounding))} `;
+  }
+  return d + "Z";
+}
+
 // "Radial" mode: each top-level folder is an arc on an outer ring (length = its share of the
-// notes), its notes (hexagons) are gathered in a blob facing that arc (most-linked in the middle)
-// with a faint circle round it. Positions are computed, not simulated, so the picture is stable.
+// notes), its notes are gathered in a blob facing that arc (most-linked in the middle) inside a
+// faint rounded hexagon. Positions are computed, not simulated, so the picture is stable.
 function drawVaultRadial(width, height) {
   const nodes = activeVaultGraph.nodes;
   const svg = document.querySelector("#vault-graph-svg-container #vault-viewport-group");
@@ -219,15 +233,11 @@ function drawVaultRadial(width, height) {
         fill="none" stroke="${color}" stroke-width="10" stroke-linecap="round" opacity="0.85"/>
       <text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" font-size="10" font-weight="700" fill="${color}"
         text-anchor="${Math.abs(side) < 0.25 ? "middle" : side > 0 ? "start" : "end"}">${esc(name.length > 18 ? name.slice(0, 17) + "…" : name)} · ${members.length}</text>
-      <circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="${(blobR + 14).toFixed(1)}" fill="${color}" fill-opacity="0.04"
-        stroke="${color}" stroke-opacity="0.35" stroke-width="1"/>`;
+      <path d="${roundedHexagon(ax, ay, (blobR + 14) * 1.12)}" fill="${color}" fill-opacity="0.05"
+        stroke="${color}" stroke-opacity="0.45" stroke-width="1.5" stroke-linejoin="round"/>`;
     start += span + gap;
   });
-  // Notes are hexagons in this mode: the same circle, clipped to a regular hexagon. The rule
-  // lives inside the decoration group, so leaving the mode (which removes the group) removes it.
-  const hex = "polygon(50% 0%, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%)";
-  svg.insertAdjacentHTML("afterbegin",
-    `<g id="vault-radial-deco" pointer-events="none"><style>.vault-node-group circle{clip-path:${hex}}</style>${deco}</g>`);
+  svg.insertAdjacentHTML("afterbegin", `<g id="vault-radial-deco" pointer-events="none">${deco}</g>`);
 }
 
 // Exclude patterns for local folder traversal

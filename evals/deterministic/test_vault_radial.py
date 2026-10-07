@@ -13,11 +13,10 @@ def test_radial_is_a_vault_mode_with_its_layout_and_animation_branch():
     assert "mode === 'radial'" in src, "switching to the mode must compute the layout"
 
 
-def test_radial_notes_are_hexagons_and_only_while_the_mode_is_on():
+def test_radial_groups_are_rounded_hexagons_and_notes_stay_circles():
     src = (STATIC / "markdown_graph.js").read_text(encoding="utf-8")
-    assert ".vault-node-group circle{clip-path:${hex}}" in src and "polygon(50% 0%, 93.3% 25%" in src
-    # the rule is a <style> inside the decoration group, which every mode switch removes
-    assert src.index("<style>.vault-node-group circle") > src.index('id="vault-radial-deco"')
+    assert "function roundedHexagon(" in src and "roundedHexagon(ax, ay," in src
+    assert "clip-path" not in src, "notes are not reshaped; only the group outline is a hexagon"
     assert 'document.getElementById("vault-radial-deco")?.remove()' in src
 
 
