@@ -179,8 +179,8 @@ function setVaultGraphMode(mode) {
 }
 
 // "Radial" mode: each top-level folder is an arc on an outer ring (length = its share of the
-// notes), its notes are gathered in a blob facing that arc (most-linked in the middle) with a
-// faint circle round it. Positions are computed, not simulated, so the picture is stable.
+// notes), its notes (hexagons) are gathered in a blob facing that arc (most-linked in the middle)
+// with a faint circle round it. Positions are computed, not simulated, so the picture is stable.
 function drawVaultRadial(width, height) {
   const nodes = activeVaultGraph.nodes;
   const svg = document.querySelector("#vault-graph-svg-container #vault-viewport-group");
@@ -223,7 +223,11 @@ function drawVaultRadial(width, height) {
         stroke="${color}" stroke-opacity="0.35" stroke-width="1"/>`;
     start += span + gap;
   });
-  svg.insertAdjacentHTML("afterbegin", `<g id="vault-radial-deco" pointer-events="none">${deco}</g>`);
+  // Notes are hexagons in this mode: the same circle, clipped to a regular hexagon. The rule
+  // lives inside the decoration group, so leaving the mode (which removes the group) removes it.
+  const hex = "polygon(50% 0%, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%)";
+  svg.insertAdjacentHTML("afterbegin",
+    `<g id="vault-radial-deco" pointer-events="none"><style>.vault-node-group circle{clip-path:${hex}}</style>${deco}</g>`);
 }
 
 // Exclude patterns for local folder traversal
