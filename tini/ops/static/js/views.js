@@ -3125,11 +3125,13 @@ const VIEWS = {
     const tabs = [["available","Available",t.catalog.length],["results","Results"],
       ["mcp","MCP",t.mcp.servers.length||null],
       ["subagents","Agents",(typeof bgAgents !== "undefined" && bgAgents
-        ? (bgAgents.agents || []).filter(a => a.enabled).length : 0) || null]];
+        ? (bgAgents.agents || []).filter(a => a.enabled).length : 0) || null],
+      ["graph","Graph",(typeof kgProposals !== "undefined" && kgProposals.length) || null]];
     let h = subtabBar("tools", tabs, sub);
     if (sub === "results") return h + toolsResults(d);
     if (sub === "mcp") return h + toolsMCP(t);
     if (sub === "subagents") return h + subagentsView(d);
+    if (sub === "graph") return h + kgraphView();   // js/kgraph.js
     // Available: what the agent CAN do (grouped by origin), not just what it did.
     h += `<div class="meta" style="margin-bottom:12px">The capabilities the agent can call this turn.
       A tool is a name + description the model reads, a JSON schema, and a Python function — that's it.

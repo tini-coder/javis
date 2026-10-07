@@ -2349,3 +2349,12 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .aff-kpi{padding:10px 12px}
 .aff-kpi-v{font-size:20px;font-weight:650;margin-top:2px}
 .aff h3{margin:16px 0 6px;font-size:14px}
+
+/* Knowledge graph page (js/kgraph.js) */
+.kg-layout{display:grid;grid-template-columns:240px 1fr;gap:16px;align-items:start}
+.kg-list{display:flex;flex-direction:column;gap:4px;margin-top:8px;max-height:60vh;overflow:auto}
+.kg-item{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
+.kg-item.on{border-color:var(--accent)}
+.kg-context{white-space:pre-wrap;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12px}
+.kg-off{opacity:.5}
+@media (max-width:760px){.kg-layout{grid-template-columns:1fr}}

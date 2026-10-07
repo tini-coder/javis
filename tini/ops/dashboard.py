@@ -36,6 +36,7 @@ from tini import db
 from tini.config import load_settings
 from tini.db import connect
 from tini.ops import signal_intelligence, social_leads
+from tini.memory.graph import admin as kg_admin
 from tini.memory.graph import proposals as kg_proposals
 from tini.services import contacts
 from tini.integrations import (
@@ -1361,6 +1362,20 @@ class Handler(BaseHTTPRequestHandler):
             leads = social_leads.get_channel_leads(conn, channel_id=ch_id)
             conn.close()
             self._send_json({"leads": leads})
+        elif self.path.startswith("/api/kg/entities"):
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            conn, _ = self._db_user()
+            try:
+                if q.get("id"):
+                    try:
+                        self._send_json(kg_admin.entity_view(conn, int(q["id"][0])))
+                    except (ValueError, KeyError):
+                        self._send_json({"error": "entity_not_found"}, 404)
+                else:
+                    self._send_json({"entities": kg_admin.list_entities(conn, (q.get("q") or [""])[0])})
+            finally:
+                conn.close()
         elif self.path == "/api/kg/proposals":
             conn, _ = self._db_user()
             try:
@@ -1700,6 +1715,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/crm/leads/export/drive": "memory.read",
             "/api/kg/proposals/approve": "settings.write",
             "/api/kg/proposals/reject": "settings.write",
+            "/api/kg/edge/status": "settings.write", "/api/kg/edge/delete": "settings.write",
+            "/api/kg/alias": "settings.write",
             "/api/crm/gmail/status": "memory.read",
             "/api/crm/gmail/labels": "memory.read",
             "/api/crm/gmail/connect": "settings.write",
@@ -2146,6 +2163,23 @@ class Handler(BaseHTTPRequestHandler):
             social_leads.update_lead_status(conn, lead_id, new_status)
             conn.close()
             self._send_json({"ok": True, "lead_id": lead_id, "status": new_status})
+            return
+        if self.path in ("/api/kg/edge/status", "/api/kg/edge/delete", "/api/kg/alias"):
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                conn, _ = self._db_user()
+                try:
+                    if self.path.endswith("alias"):
+                        kg_admin.add_entity_alias(conn, int(payload.get("entity_id")), str(payload.get("alias") or ""))
+                    elif self.path.endswith("delete"):
+                        kg_admin.delete_edge(conn, int(payload.get("id")))
+                    else:
+                        kg_admin.set_edge_status(conn, int(payload.get("id")), str(payload.get("status") or ""))
+                finally:
+                    conn.close()
+                self._send_json({"ok": True})
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
             return
         if self.path in ("/api/kg/proposals/approve", "/api/kg/proposals/reject"):
             try:
