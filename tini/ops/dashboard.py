@@ -336,6 +336,12 @@ def _get_notion_store():
     return _notion_store
 
 
+def radar_background_status() -> dict:
+    from tini.ops import radar
+
+    return radar.background_status()
+
+
 def collect(permissions: set[str] | None = None) -> dict:
     """Everything the page shows, in one JSON blob."""
     settings = load_settings()
@@ -601,6 +607,7 @@ def collect(permissions: set[str] | None = None) -> dict:
         } if live is not None else {"status": "not_run", "selected_rows": 0,
                                   "facts_written": 0, "pending_rows": 0, "error": ""}),
         "calendar": rows('SELECT title, start, "end", attendees, created_at FROM calendar_events ORDER BY start'),
+        "radar": radar_background_status(),   # the sidebar's Signals badge: running / finished / failed
         "crm_counts": social_leads.get_sidebar_counts(conn),   # sidebar badges ride the 5s poll, no extra request
         "outbox": outbox,
         "skills": skills,

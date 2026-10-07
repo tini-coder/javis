@@ -120,6 +120,11 @@ async function loadRadar(){
       : {running:false, error:`HTTP ${res.status}`, flagged:[], runs:[]};
   } catch(e){ radarData = {running:false, error:String(e), flagged:[], runs:[]}; }
   paintRadar();
+  if (D) {   // keep the sidebar badge in step without waiting for the next dashboard poll
+    D.radar = {running: radarData.running, error: radarData.error, started_at: radarData.started_at,
+               finished_at: radarData.finished_at};
+    paintRadarBadge();
+  }
   // Poll only while a run is in flight; stop as soon as it lands.
   clearTimeout(radarPoll);
   if (radarData.running) radarPoll = setTimeout(loadRadar, 3000);

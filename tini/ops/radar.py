@@ -186,7 +186,7 @@ def list_reports(home: Path, limit: int = 30) -> list[dict]:
 # One background run at a time, shared by every dashboard tab. A radar takes a
 # minute or more, far longer than an HTTP request should hang open.
 _bg_lock = threading.Lock()
-_bg: dict = {"running": False, "error": "", "started_at": ""}
+_bg: dict = {"running": False, "error": "", "started_at": "", "finished_at": ""}
 
 
 def background_status() -> dict:
@@ -213,7 +213,7 @@ def start_background(tini: Tini) -> bool:
         except Exception as exc:  # noqa: BLE001 — surface on the page, never kill the server
             error = f"{type(exc).__name__}: {exc}"
         with _bg_lock:
-            _bg.update(running=False, error=error)
+            _bg.update(running=False, error=error, finished_at=datetime.now().isoformat(timespec="seconds"))
 
     threading.Thread(target=work, daemon=True, name="radar").start()
     return True

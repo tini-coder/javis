@@ -2394,3 +2394,12 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 /* the model picker sits in the composer row, left of the mic, with no border */
 #dock .composer-row .modelchip{margin-left:0;max-width:170px;flex:0 1 auto;min-width:0;background:transparent;border:none;border-radius:8px;padding:6px 8px;color:var(--ink);font-weight:400}
 #dock .composer-row .modelchip:hover{background:var(--bg)}
+
+/* Signals link: Content Radar state (js/main.js paintRadarBadge) */
+nav .nav-status{display:inline-flex;align-items:center;justify-content:center;min-width:14px;height:14px}
+nav .nav-status.run{color:var(--accent)}
+nav .nav-status.run svg{animation:nav-spin .9s linear infinite}
+nav .nav-status.done{color:var(--good)}
+nav .nav-status.fail{color:var(--bad)}
+@keyframes nav-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){nav .nav-status.run svg{animation:none}}
