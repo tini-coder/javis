@@ -2385,9 +2385,12 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 #dock .composer input{flex:none;background:transparent;border:none;border-radius:0;padding:0;font-size:14px;color:var(--ink)}
 .composer-row{display:flex;align-items:center;gap:6px}
 .composer-gap{flex:1}
-#dock .composer-row button{width:34px;height:34px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:transparent;border:none;color:var(--ink2);cursor:pointer;flex-shrink:0}
-#dock .composer-row button:hover{background:var(--bg);color:var(--ink)}
+#dock .composer-row button:not(.modelchip){width:34px;height:34px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:transparent;border:none;color:var(--ink2);cursor:pointer;flex-shrink:0}
+#dock .composer-row button:not(.modelchip):hover{background:var(--bg);color:var(--ink)}
 #dock .composer-row #mic.rec{background:var(--bad);color:#fff}
 #dock .composer-row #dsend{background:var(--ink);color:var(--panel)}
 #dock .composer-row #dsend:hover{background:var(--ink);opacity:.85}
 #dock .composer-row #dsend:disabled{opacity:.4}
+/* the model picker sits in the composer row, left of the mic, with no border */
+#dock .composer-row .modelchip{margin-left:0;max-width:170px;flex:0 1 auto;min-width:0;background:transparent;border:none;border-radius:8px;padding:6px 8px;color:var(--ink);font-weight:400}
+#dock .composer-row .modelchip:hover{background:var(--bg)}

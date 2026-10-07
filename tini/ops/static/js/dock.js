@@ -151,7 +151,8 @@ function toggleModelMenu(ev){
   menu.innerHTML = `<div class="mm-h">Your models</div>${items}`
     + `<div class="mm-f"><a href="#models" onclick="closeModelMenu()">+ add models in Models &rsaquo;</a></div>`;
   const r = ev.currentTarget.getBoundingClientRect();
-  menu.style.top = (r.bottom + 6) + "px";
+  // the chip lives at the bottom of the dock now, so the list opens upwards from it
+  menu.style.bottom = (window.innerHeight - r.top + 6) + "px";
   menu.style.left = Math.max(8, r.right - 250) + "px";
   document.body.appendChild(menu);
 }
