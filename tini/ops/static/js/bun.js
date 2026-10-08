@@ -34,50 +34,61 @@ const bunClamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // ---- the drawing -------------------------------------------------------------------------------
 
-const BUN_HEART = `<svg viewBox="0 0 24 22" width="12" height="11"><path d="M12 21S2.2 14.6 2.2 7.6C2.2 4.2 4.7 2 7.5 2c2 0 3.6 1 4.5 2.6C12.9 3 14.5 2 16.5 2c2.8 0 5.3 2.2 5.3 5.6C21.8 14.6 12 21 12 21z" fill="#ff6f8f"/></svg>`;
+const BUN_HEART = `<svg viewBox="0 0 24 22" width="11" height="10"><path d="M12 21S2.2 14.6 2.2 7.6C2.2 4.2 4.7 2 7.5 2c2 0 3.6 1 4.5 2.6C12.9 3 14.5 2 16.5 2c2.8 0 5.3 2.2 5.3 5.6C21.8 14.6 12 21 12 21z" fill="#ff6f8f"/></svg>`;
 
-// A plump peach-cream dome with an orange-brown outline and a glossy highlight. Resting face: round eyes that
-// look about, a small smile. Petted face: "> <" eyes and a big open smile with a tongue.
-const BUN_EYE = `<ellipse rx="5.3" ry="6.5" fill="#3a2418"/><circle cx="-1.7" cy="-2.4" r="1.9" fill="#fff"/><circle cx="1.9" cy="2.4" r=".9" fill="#fff" opacity=".9"/>`;
-const BUN_SVG = `<svg viewBox="0 0 120 108" role="img" aria-label="Bao, chú bánh bao linh vật">
-  <defs><linearGradient id="bun-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdf1de"/><stop offset=".6" stop-color="#f9e0bd"/><stop offset="1" stop-color="#f4cf9f"/></linearGradient></defs>
+// Two looks, one drawing: a peach-cream dome with an orange-brown outline, or a black-and-white sticker.
+// Change BUN_LOOK to switch. The hearts stay pink in both.
+const BUN_LOOKS = {
+  peach: {stops: ["#fdf1de", "#f9e0bd", "#f4cf9f"], outline: "#e9b87c", outlineW: 2.6, shine: "#fff", blush: "#f2706a", ink: "#3a2418", tongue: "#ff8a9b"},
+  mono:  {stops: ["#ffffff", "#f8f8f9", "#e3e3e7"], outline: "#1f1f23", outlineW: 2.8, shine: "#d2d2d8", blush: "#d4d4da", ink: "#1f1f23", tongue: "#c9c9ce"},
+};
+const BUN_LOOK = "mono";
+
+// Resting face: round eyes that look about, a small smile. Petted face: "> <" eyes and a big open smile with a tongue.
+function bunSvg(name) {
+  const c = BUN_LOOKS[name] || BUN_LOOKS.peach;
+  const eye = `<ellipse rx="5.3" ry="6.5" fill="${c.ink}"/><circle cx="-1.7" cy="-2.4" r="1.9" fill="#fff"/><circle cx="1.9" cy="2.4" r=".9" fill="#fff" opacity=".9"/>`;
+  return `<svg viewBox="0 0 120 108" role="img" aria-label="Bao, chú bánh bao linh vật">
+  <defs><linearGradient id="bun-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.stops[0]}"/><stop offset=".6" stop-color="${c.stops[1]}"/><stop offset="1" stop-color="${c.stops[2]}"/></linearGradient></defs>
   <ellipse id="bun-shadow" cx="60" cy="106" rx="34" ry="4" fill="#000" opacity=".14"/>
   <g id="bun-body">
-    <path class="bun-hit" d="M9 72C9 38 31 14 60 14s51 24 51 58c0 20-18 28-51 28S9 92 9 72z" fill="url(#bun-g)" stroke="#e9b87c" stroke-width="2.6" stroke-linejoin="round"/>
-    <g pointer-events="none" fill="none" stroke="#fff" stroke-linecap="round">
+    <path class="bun-hit" d="M9 72C9 38 31 14 60 14s51 24 51 58c0 20-18 28-51 28S9 92 9 72z" fill="url(#bun-g)" stroke="${c.outline}" stroke-width="${c.outlineW}" stroke-linejoin="round"/>
+    <g pointer-events="none" fill="none" stroke="${c.shine}" stroke-linecap="round">
       <path d="M24 56C22 42 31 29 46 24" stroke-width="6" opacity=".85"/>
-      <circle cx="90" cy="46" r="2.6" fill="#fff" stroke="none" opacity=".85"/><circle cx="94" cy="55" r="1.4" fill="#fff" stroke="none" opacity=".85"/>
+      <circle cx="90" cy="46" r="2.6" fill="${c.shine}" stroke="none" opacity=".85"/><circle cx="94" cy="55" r="1.4" fill="${c.shine}" stroke="none" opacity=".85"/>
     </g>
     <g id="bun-face" pointer-events="none">
-      <ellipse class="bun-blush" cx="25" cy="79" rx="8" ry="4.8" fill="#f2706a"/><ellipse class="bun-blush" cx="95" cy="79" rx="8" ry="4.8" fill="#f2706a"/>
-      <g id="bun-eyeL" transform="translate(41 66)"><g class="bun-gaze"><g class="bun-lid">${BUN_EYE}</g></g>
-        <path class="bun-arc" d="M-8-8L7 0L-8 8" fill="none" stroke="#3a2418" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></g>
-      <g id="bun-eyeR" transform="translate(79 66)"><g class="bun-gaze"><g class="bun-lid">${BUN_EYE}</g></g>
-        <path class="bun-arc" d="M8-8L-7 0L8 8" fill="none" stroke="#3a2418" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></g>
-      <path class="bun-mouth-smile" d="M53 82Q60 88 67 82" fill="none" stroke="#3a2418" stroke-width="2.6" stroke-linecap="round"/>
-      <g class="bun-mouth-open"><path d="M49 76H71Q71 93 60 93Q49 93 49 76z" fill="#3a2418" stroke="#3a2418" stroke-width="2" stroke-linejoin="round"/><path d="M54 90Q60 82 66 90Q60 94 54 90z" fill="#ff8a9b"/></g>
+      <ellipse class="bun-blush" cx="25" cy="79" rx="8" ry="4.8" fill="${c.blush}"/><ellipse class="bun-blush" cx="95" cy="79" rx="8" ry="4.8" fill="${c.blush}"/>
+      <g id="bun-eyeL" transform="translate(41 66)"><g class="bun-gaze"><g class="bun-lid">${eye}</g></g>
+        <path class="bun-arc" d="M-8-8L7 0L-8 8" fill="none" stroke="${c.ink}" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <g id="bun-eyeR" transform="translate(79 66)"><g class="bun-gaze"><g class="bun-lid">${eye}</g></g>
+        <path class="bun-arc" d="M8-8L-7 0L8 8" fill="none" stroke="${c.ink}" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <path class="bun-mouth-smile" d="M53 82Q60 88 67 82" fill="none" stroke="${c.ink}" stroke-width="2.6" stroke-linecap="round"/>
+      <g class="bun-mouth-open"><path d="M49 76H71Q71 93 60 93Q49 93 49 76z" fill="${c.ink}" stroke="${c.ink}" stroke-width="2" stroke-linejoin="round"/><path d="M54 90Q60 82 66 90Q60 94 54 90z" fill="${c.tongue}"/></g>
     </g>
   </g>
 </svg>`;
+}
+const BUN_SVG = bunSvg(BUN_LOOK);
 
 function bunEnsureStyle() {
   if (document.getElementById("bun-style")) return;
   const el = document.createElement("style");
   el.id = "bun-style";
   el.textContent = `
-.bun-stage{display:flex;flex-direction:column;align-items:center;padding:10px 0 4px;border-bottom:1px solid var(--line);user-select:none}
-.bun-wrap{position:relative;width:56px;height:50px}
+.bun-stage{display:flex;flex-direction:column;align-items:center;padding:10px 0 0px; user-select:none; margin-bottom: -16px}
+.bun-wrap{position:relative;width:46px;height:41px}
 .bun-wrap svg{width:100%;height:100%;overflow:visible;display:block;pointer-events:none}
 .bun-hit{cursor:pointer;pointer-events:all}
 .bun-label{display:flex;flex-direction:column;align-items:center;line-height:1.2;margin-top:1px}
-.bun-label b{font-size:12px;font-weight:650}.bun-label span{font-size:10.5px;color:var(--ink3)}
+.bun-label b{font-size:11.5px;font-weight:650}.bun-label span{font-size:10px;color:var(--ink3)}
 .bun-heart{position:absolute;pointer-events:none;animation:bun-heart 1.1s ease-out forwards}
-@keyframes bun-heart{0%{opacity:0;transform:translateY(6px) scale(.5)}20%{opacity:1}100%{opacity:0;transform:translateY(-28px) scale(1) rotate(var(--r,8deg))}}
+@keyframes bun-heart{0%{opacity:0;transform:translateY(5px) scale(.5)}20%{opacity:1}100%{opacity:0;transform:translateY(-22px) scale(1) rotate(var(--r,8deg))}}
 .bun-arc,.bun-mouth-open{display:none}
 .bun-stage.happy .bun-lid{display:none}.bun-stage.happy .bun-arc{display:inline}
 .bun-stage.happy .bun-mouth-smile{display:none}.bun-stage.happy .bun-mouth-open{display:inline}
 .bun-blush{opacity:.55;transition:opacity .2s}.bun-stage.happy .bun-blush{opacity:.95}
-@media (max-height:700px){.bun-label{display:none}.bun-wrap{width:44px;height:39px}.bun-stage{padding-top:8px}}
+@media (max-height:700px){.bun-label{display:none}.bun-wrap{width:38px;height:34px}.bun-stage{padding-top:6px}}
 @media (prefers-reduced-motion:reduce){.bun-heart{animation:none}}
 `;
   document.head.appendChild(el);
@@ -97,8 +108,9 @@ function bunSpawnHeart(burst) {
   const heart = document.createElement("span");
   heart.className = "bun-heart";
   heart.innerHTML = BUN_HEART;
-  heart.style.left = (22 + (Math.random() - 0.5) * (burst ? 36 : 22)) + "px";
-  heart.style.top = (burst ? 4 : 9) + "px";
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  heart.style.left = (w / 2 - 5 + (Math.random() - 0.5) * w * (burst ? 0.64 : 0.4)) + "px";
+  heart.style.top = (h * (burst ? 0.06 : 0.16)) + "px";
   heart.style.setProperty("--r", ((Math.random() - 0.5) * 30).toFixed(0) + "deg");
   heart.addEventListener("animationend", () => heart.remove());
   wrap.appendChild(heart);
@@ -194,7 +206,7 @@ function bunMount() {
   bunEnsureStyle();
   const stage = document.createElement("div");
   stage.id = "bun-stage"; stage.className = "bun-stage";
-  stage.innerHTML = `<div class="bun-wrap">${BUN_SVG}</div><div class="bun-label"><b>Bao</b><span id="bun-status">Sẵn sàng</span></div>`;
+  stage.innerHTML = `<div class="bun-wrap">${BUN_SVG}</div>`;
   head.insertAdjacentElement("afterend", stage);
   const s = bunState;
   s.stage = stage; s.svg = stage.querySelector("svg");
