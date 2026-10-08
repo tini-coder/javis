@@ -625,12 +625,17 @@ function relativeTime(value) {
   return `${Math.floor(hours / 24)} ngày trước`;
 }
 function socialChannelIcon(channelId) {
+  const logos = {facebook: "Facebook", linkedin: "LinkedIn", hn: "Hacker News", github: "GitHub"};
+  if (logos[channelId]) return `<img class="ui-icon" src="/static/logos/connections/${channelId}.svg" alt="${logos[channelId]}" style="width:18px;height:18px">`;
   const icons = {
     facebook: "users",
     linkedin: "briefcase-business",
     threads: "at-sign",
     google_maps: "map-pin",
     tiktok: "music-2",
+    rss: "rss",
+    hn: "newspaper",
+    github: "github",
   };
   return icon(icons[channelId] || "message-circle", channelId || "social channel");
 }
@@ -882,7 +887,8 @@ function renderSocialScannerHTML() {
 
   const formatNum = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
-  const cardsHtml = socialChannelsData.map(ch => {
+  // Switched-off channels go last (the sort is stable, so the rest keep their order).
+  const cardsHtml = [...socialChannelsData].sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled)).map(ch => {
   
     
     // Segments tags
@@ -909,8 +915,9 @@ function renderSocialScannerHTML() {
       ? "Chỉ lưu bài Threads có URL, ID và nội dung quan sát được; không dùng dữ liệu mẫu."
       : ch.description;
 
+    const off = !!ch.disabled;   // switched off server-side: the whole card is dimmed and cannot scan
     return `
-      <div class="social-card ${scanIsActive(socialJobs[ch.id]) ? "scanning" : ""}" data-scan-card="${ch.id}">
+      <div class="social-card ${scanIsActive(socialJobs[ch.id]) ? "scanning" : ""}" data-scan-card="${ch.id}"${off ? ' style="opacity:.5" title="Tạm tắt"' : ""}>
         <div class="social-card-head">
           <div class="social-brand-info">
             <div class="social-icon-box">${socialChannelIcon(ch.id)}</div>
@@ -942,8 +949,8 @@ function renderSocialScannerHTML() {
 
         <div class="social-card-actions">
           <button class="btn-scan-primary" data-scan-btn="${ch.id}" onclick="triggerSocialScan('${ch.id}')"
-            ${scanIsActive(socialJobs[ch.id]) ? "disabled" : ""}>${icon("scan-line")} ${scanIsActive(socialJobs[ch.id]) ? "Đang quét..." : "Quét ngay"}</button>
-          <button class="btn-scan-secondary" onclick="openChannelConfigModal('${ch.id}')">⚙️ Cấu hình</button>
+            ${off || scanIsActive(socialJobs[ch.id]) ? "disabled" : ""}>${icon("scan-line")} ${off ? "Tạm tắt" : scanIsActive(socialJobs[ch.id]) ? "Đang quét..." : "Quét ngay"}</button>
+          <button class="btn-scan-secondary" onclick="openChannelConfigModal('${ch.id}')"${off ? " disabled" : ""}>⚙️ Cấu hình</button>
         </div>
 
         <div id="scan-status-${ch.id}">${scanStatusHTML(ch.id)}</div>
@@ -967,6 +974,9 @@ function renderSocialScannerHTML() {
 }
 
 let crmLeadStatsData = { total: 0, new: 0, contacted: 0, responded: 0, won: 0 };
+// Overview loading state (js/overview_fx.js plays it): skeleton until the stats arrive,
+// count-up on the first visit only.
+let crmStatsLoaded = false, crmOverviewPlayed = false, crmOverviewShownAt = 0;
 let crmLeadsList = [];
 let crmSearchQuery = "";
 let crmStatusFilter = "all";
@@ -1099,11 +1109,26 @@ if (typeof window !== "undefined" && !window._crmPopoverListenerAttached) {
   });
 }
 
+// "HIGH (85/100)" only for a lead that was actually scored. A missing score is shown as
+// unscored: it used to default to HIGH / 85, and because the default used a falsy-or, a real
+// score of 0 was shown as 85 too.
+function crmIntentBadge(lead, withFlame = false) {
+  const hasScore = lead.intent_score !== null && lead.intent_score !== undefined && lead.intent_level;
+  if (!hasScore) return `<span class="intent-badge" title="Chưa được chấm điểm">Chưa chấm</span>`;
+  const level = String(lead.intent_level).toUpperCase();
+  const label = withFlame ? `${icon("flame")} ${esc(level)} (${esc(String(lead.intent_score))}/100)`
+                          : `${esc(level)} · ${esc(String(lead.intent_score))}/100`;
+  return `<span class="intent-badge intent-${level.toLowerCase()}" title="Intent score">${label}</span>`;
+}
+
 async function loadCrmLeadsData() {
   try {
     const sres = await fetch("/api/crm/leads/stats");
     const sdata = await sres.json();
-    if (sdata) crmLeadStatsData = sdata;
+    if (sdata) {
+      crmLeadStatsData = sdata;
+      if (D && D.crm_counts) { D.crm_counts.leads = sdata.total; D.crm_counts.new = sdata.new; paintCrmCounts(); }
+    }
 
     const lres = await fetch("/api/social-leads/leads?limit=100");
     const ldata = await lres.json();
@@ -1111,14 +1136,32 @@ async function loadCrmLeadsData() {
 
     const container = document.getElementById("crm-leads-container");
     if (container) container.innerHTML = renderCrmLeadsHTML();
-    
+
     // Do not wipe crm-overview-container here, as it contains the live Vault Graph;
-    // repaint only the lead-trend card, which is drawn before the leads arrive.
+    // repaint only the cards that depend on the leads: stats, funnel and the trend card.
+    await finishCrmOverviewLoading();
     const trend = document.getElementById("crm-lead-trend");
     if (trend) trend.innerHTML = crmLeadTrendHTML();
   } catch(e) {
     console.error("Failed to load CRM leads data:", e);
+    await finishCrmOverviewLoading();   // show zeros rather than a skeleton that never ends
   }
+}
+
+// Swap the overview's skeleton for real numbers. The first time, hold the skeleton for a
+// beat so it reads as a loading state instead of a flash, then let overview_fx.js count up.
+async function finishCrmOverviewLoading() {
+  const first = !crmStatsLoaded;
+  if (first && crmOverviewShownAt) {
+    const wait = 550 - (Date.now() - crmOverviewShownAt);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  }
+  crmStatsLoaded = true;
+  const summary = document.getElementById("crm-ov-summary");
+  const funnel = document.getElementById("crm-ov-funnel");
+  if (summary) summary.innerHTML = crmOverviewSummaryHTML();
+  if (funnel) funnel.innerHTML = crmFunnelHTML();
+  if (summary || funnel) fxPlayOverview();
 }
 
 async function changeLeadStatus(leadId, newStatus) {
@@ -1344,8 +1387,6 @@ function openLeadDetailModal(leadId) {
   else if (lead.channel_id === "tiktok") { chIcon = `${socialChannelIcon("tiktok")} TikTok`; }
 
   const postUrl = getLeadPostUrl(lead);
-  const intentLevel = lead.intent_level || "HIGH";
-  const intentScore = lead.intent_score || 85;
 
   modalEl.innerHTML = `
     <div class="crm-modal-back" onclick="if(event.target===this) closeLeadDetailModal()">
@@ -1356,10 +1397,10 @@ function openLeadDetailModal(leadId) {
               ${(lead.author_name || "L")[0]}
             </div>
             <div>
-              <h3>${esc(lead.author_name)}</h3>
+              <h3>${esc(lead.author_name)}${lead.is_demo ? ' <span class="pill" title="Dữ liệu mẫu, không tính vào thống kê">demo</span>' : ""}</h3>
               <div style="display:flex;gap:6px;align-items:center;margin-top:2px">
                 <span class="channel-pill ${lead.channel_id}">${chIcon}</span>
-                <span class="intent-badge intent-${intentLevel.toLowerCase()}">${icon("flame")} ${intentLevel} (${intentScore}/100)</span>
+                ${crmIntentBadge(lead, true)}
               </div>
             </div>
           </div>
@@ -1541,19 +1582,14 @@ function renderCrmLeadsHTML() {
       <tr>
         <td style="color:var(--ink3);font-size:12px">${idx + 1}</td>
         <td>
-          <b style="font-size:13.5px;color:var(--ink);display:block">${esc(l.author_name)}</b>
-
-        </td>
-        <td>
-
-        <a href="${postUrl}" target="_blank" rel="noopener" class="post-link-btn" style="margin-top:3px;font-size:11px;"><span class=" ${l.channel_id}">${chIcon}</span></a>
+          <a href="${postUrl}" target="_blank" rel="noopener" class="crm-name-cell"><span class="${l.channel_id}">${chIcon}</span><b style="font-size:13.5px;color:var(--ink)">${esc(l.author_name)}</b>${l.is_demo ? ' <span class="pill" title="Dữ liệu mẫu, không tính vào thống kê">demo</span>' : ""}</a>
         </td>
         <td style="max-width:320px;white-space:normal;font-size:12.5px;color:var(--ink2)">
           ${esc(l.ai_reason || '✨ ' + l.content_snippet)}
         </td>
         <td>${contactHtml}</td>
         <td>${statusSelect}</td>
-        <td><span class="intent-badge intent-${String(l.intent_level || 'MEDIUM').toLowerCase()}" title="Intent score">${esc(l.intent_level || 'MEDIUM')} · ${esc(String(l.intent_score ?? 0))}/100</span></td>
+        <td>${crmIntentBadge(l)}</td>
         <td>
           <div class="crm-action-col">
             <div class="crm-action-menu-wrap ${actionMenuOpen ? 'open' : ''}">
@@ -1649,6 +1685,10 @@ function renderCrmLeadsHTML() {
   return `
     ${tilesHtml}
 
+    <div class="crm-page-head">
+      <h2>Lead</h2>
+      <p>Khách hàng tiềm năng quét được từ các kênh, kèm trạng thái và ý định mua.</p>
+    </div>
     <div class="crm-filter-bar">
       <div class="crm-filter-left">
         <div class="crm-search-box">
@@ -1678,7 +1718,6 @@ function renderCrmLeadsHTML() {
           <tr>
             <th style="width:40px">STT</th>
             <th>Tên khách hàng</th>
-            <th>Kênh</th>
             <th>Comment / AI Intent</th>
             <th>Liên hệ</th>
             <th>Trạng thái</th>
@@ -2603,21 +2642,26 @@ function crmAgentRunsHTML(){
   const {agents = [], runs = []} = crmAgentRuns;
   const on = agents.filter(a => a.enabled).length;
   const running = agents.filter(a => a.running).map(a => a.name);
+  // A vertical timeline: a status icon per run joined by a line, name and what it found on
+  // the left, when it ran on the right. Icon colour carries the level (red urgent/failed, amber warning).
   const rows = runs.slice(0, 6).map(r => {
     const failed = r.status === "failed";
-    const tag = failed ? ["lỗi", "var(--bad-soft)", "var(--bad)"]
-      : r.level === "urgent" ? ["urgent", "var(--bad-soft)", "var(--bad)"]
-      : r.level === "warning" ? ["warning", "#fdf4dc", "#a8670a"]
-      : ["info", "var(--bg)", "var(--ink3)"];
-    const when = (r.started_at || "").replace("T", " ").slice(5, 16);
-    return `<a class="ov-item link" href="#tools/subagents" title="${esc((r.result || "").slice(0, 300))}">
-      <span class="ov-when">${esc(when)}</span>
-      <span class="ov-main"><span class="ov-text">${esc(r.agent_name || r.agent_id)}</span>
-        <span class="ov-tag" style="background:${tag[1]};color:${tag[2]}">${tag[0]}</span>
-        <span class="ov-meta">${esc(failed ? (r.result || "").slice(0, 90) : (r.title || ""))}${r.notified ? " · đã báo vào chat" : r.note === "deduped" ? " · trùng, không báo" : ""}</span></span>
+    // A normal run shows its agent's own icon, bare. Only the other kinds (warning, urgent, failed)
+    // swap to an alert icon on a tinted disc, and say which in the subtitle.
+    const lvl = failed ? ["lỗi", "bad", "circle-alert"] : r.level === "urgent" ? ["urgent", "bad", "circle-alert"]
+      : r.level === "warning" ? ["warning", "warn", "triangle-alert"] : null;
+    const m = /^\d{4}-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(r.started_at || "");
+    const when = m ? `${m[2]}/${m[1]}<br>${m[3]}` : "";   // two short lines: the column is narrow
+    const text = failed ? (r.result || "").slice(0, 90) : (r.title || "")
+      + (r.notified ? " · đã báo vào chat" : r.note === "deduped" ? " · trùng, không báo" : "");
+    const sub = (lvl ? `<em class="${lvl[1]}">${lvl[0]}</em>${text ? " · " : ""}` : "") + esc(text);
+    return `<a class="ov-tl-row" href="#tools/subagents" title="${esc((r.result || "").slice(0, 300))}">
+      <span class="ov-tl-icon${lvl ? " " + lvl[1] : ""}">${icon(lvl ? lvl[2] : r.agent_icon || "bot")}</span>
+      <span class="ov-tl-main"><b>${esc(r.agent_name || r.agent_id)}</b><span>${sub || "&nbsp;"}</span></span>
+      <span class="ov-tl-when">${when}</span>
     </a>`;
   }).join("");
-  return `<div class="ov-list">${rows || `<div class="ov-empty">Chưa có lần chạy nào. Bật agent ở Tools · Agents.</div>`}</div>
+  return `<div class="ov-tl">${rows || `<div class="ov-empty">Chưa có lần chạy nào. Bật agent ở Tools · Agents.</div>`}</div>
     <div class="ov-foot"><span class="ov-badge">${on}</span><span>agent đang bật${running.length ? ` · đang chạy: ${esc(running.join(", "))}` : ""}</span></div>`;
 }
 async function loadCrmAgentRuns(){
@@ -2634,7 +2678,8 @@ async function loadCrmAgentRuns(){
   crmAgentRunsTimer = setTimeout(() => { if (document.getElementById("crm-agent-runs")) loadCrmAgentRuns(); }, 30500);
 }
 
-function renderCrmOverviewHTML() {
+// What the overview's stat cards and funnel show, from the loaded stats.
+function crmOverviewModel() {
   const total = Number(crmLeadStatsData.total || 0);
   const newCount = Number(crmLeadStatsData.new || 0);
   const contacted = Number(crmLeadStatsData.contacted || 0);
@@ -2642,54 +2687,45 @@ function renderCrmOverviewHTML() {
   const won = Number(crmLeadStatsData.won || 0);
   const openDeals = Math.max(contacted + responded, 0);
   const totalContacts = Math.max(contacted + responded, 0);
-
-  const next14DaysHTML = `
-    <section class="ov-card">
-      <div class="ov-card-head">
-        <span class="ov-title">14 ngày tới</span>
-        <span id="crm-upcoming-count" class="ov-badge">${crmUpcoming ? crmUpcoming.length : "..."}</span>
-      </div>
-      <div id="crm-upcoming" class="ov-list">${crmUpcomingRowsHTML()}</div>
-    </section>
-  `;
-  loadCrmUpcoming();
-
   const trendValues = crmLeadTrend();
+  const previousTotal = trendValues.length > 1 ? trendValues[trendValues.length - 2].count : 0;
+  const pct = (part, whole) => whole > 0 ? Math.round((part / whole) * 100) : 0;
 
-
-  const previousTotal = trendValues.length > 1 ? trendValues[trendValues.length - 2].count : total;
-  const totalDelta = previousTotal > 0 ? ((total - previousTotal) / previousTotal) * 100 : (total > 0 ? 100 : 0);
-  const totalDeltaLabel = `${totalDelta >= 0 ? "+" : ""}${totalDelta.toFixed(1)}%`;
-
+  // Every number here is computed from the leads table. There is no revenue or month-over-month
+  // history for contacts and deals, so those cards show shares of the real counts instead.
+  // `trend` set = a real change vs last month (arrow shown); otherwise a neutral note.
+  const monthDelta = previousTotal > 0 ? ((total - previousTotal) / previousTotal) * 100 : null;
   const statCards = [
     {
       label: "Total Leads",
-      value: total.toLocaleString(),
-      delta: `${totalDelta >= 0 ? "↑" : "↓"} ${Math.abs(totalDelta).toFixed(1)}% this month`,
+      to: total,
+      delta: monthDelta === null ? `${newCount.toLocaleString()} new, not contacted`
+        : `${Math.abs(monthDelta).toFixed(1)}% vs last month`,
+      trend: monthDelta === null ? "" : monthDelta >= 0 ? "up" : "down",
       accent: "var(--accent)",
       bg: "var(--accent-soft)",
       icon: "👥"
     },
     {
       label: "Total Contacts",
-      value: totalContacts.toLocaleString(),
-      delta: "↑ 8.1% this month",
+      to: totalContacts,
+      delta: `${responded.toLocaleString()} replied`,
       accent: "#3aa98b",
       bg: "rgba(58,169,139,0.12)",
       icon: "👤"
     },
     {
       label: "Open Deals",
-      value: openDeals.toLocaleString(),
-      delta: "↑ 15.3% this month",
+      to: openDeals,
+      delta: `${pct(openDeals, total)}% of all leads`,
       accent: "#d9a441",
       bg: "rgba(217,164,65,0.15)",
       icon: "$"
     },
     {
-      label: "Revenue (This Month)",
-      value: `$${Math.max((won + Math.max(openDeals, 0)) * 650, 0).toLocaleString()}`,
-      delta: "↑ 20.4% this month",
+      label: "Won Deals",
+      to: won,
+      delta: `${pct(won, total)}% win rate`,
       accent: "#7a5cf3",
       bg: "rgba(122,92,243,0.10)",
       icon: "↗"
@@ -2706,24 +2742,94 @@ function renderCrmOverviewHTML() {
     { name: "Proposal", value: Math.max(Math.min(won + Math.max(contacted - responded, 0), 100), 0), fill: "#fbd38d", ink: "#7a4a0f" },
     { name: "Won", value: won, fill: "#c9a9f2", ink: "#4c2a85" }
   ];
+  return { statCards, funnelStages };
+}
 
-  const funnelSvg = funnelStages.map((stage, index) => {
+// True while the page should still play its first-visit count-up.
+const crmOverviewPlaying = () => crmStatsLoaded && !crmOverviewPlayed && !FX_REDUCED;
+
+// Right column: hidden while the stats load, then revealed in a parallax by fxPlayOverview.
+// A column already revealed (or reduced motion) gets no class and renders plainly.
+function crmOverviewColClass() {
+  if (FX_REDUCED || crmOverviewPlayed) return "";
+  return crmStatsLoaded ? " fx-par" : " fx-par-wait";
+}
+
+// A number the count-up animates: starts at 0 and is driven by overview_fx.js, or is final.
+function crmFxNum(to, i, prefix = "") {
+  if (!crmOverviewPlaying()) return `${prefix}${to.toLocaleString()}`;
+  return `<span class="fx-num" data-to="${to}" data-prefix="${prefix}" data-delay="${i * 90}">${prefix}0</span>`;
+}
+
+function crmOverviewSummaryHTML() {
+  const loading = !crmStatsLoaded;
+  const playing = crmOverviewPlaying();
+  if (loading) crmOverviewShownAt = crmOverviewShownAt || Date.now();
+  return crmOverviewModel().statCards.map((card, i) => `
+    <div ${playing ? `class="fx-card" style="--i:${i};` : `style="`}background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;box-shadow:0 8px 18px rgba(15,23,42,0.03);" ${loading ? 'aria-busy="true"' : ""}>
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div style="font-size:10.5px;color:var(--ink2);font-weight:600;letter-spacing:0.02em;">${esc(card.label)}</div>
+        <div style="display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:${card.bg};color:${card.accent};font-size:13px;line-height:1;flex-shrink:0;">${card.icon}</div>
+      </div>
+      <div style="margin-top:10px;font-size:22px;line-height:1.1;font-weight:700;color:var(--ink);letter-spacing:-0.04em;">${loading ? `<span class="fx-skel">${card.prefix || ""}00,000</span>` : crmFxNum(card.to, i, card.prefix || "")}</div>
+      <div style="margin-top:6px;display:flex;align-items:center;gap:4px;font-size:10.5px;color:${card.trend === "up" ? "var(--good)" : card.trend === "down" ? "var(--bad)" : "var(--ink2)"};font-weight:600;">
+        ${card.trend ? `<span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border-radius:50%;background:${card.trend === "up" ? "rgba(31,122,77,0.12)" : "var(--bad-soft)"};font-size:8px;${loading ? "visibility:hidden" : ""}">${card.trend === "up" ? "↗" : "↘"}</span>` : ""}
+        ${loading ? '<span class="fx-skel sm">↑ 00.0% this month</span>' : esc(card.delta)}
+      </div>
+    </div>
+  `).join("");
+}
+
+function crmFunnelHTML() {
+  const loading = !crmStatsLoaded;
+  const playing = crmOverviewPlaying();
+  if (loading) crmOverviewShownAt = crmOverviewShownAt || Date.now();
+  const xCenter = 130, bandH = 34, gap = 5, topW = 252, step = 16;   // step: half-width lost per band
+  const bands = crmOverviewModel().funnelStages.map((stage, index) => {
     const value = Math.max(stage.value || 0, 0);
-    const xCenter = 130, bandH = 34, gap = 5, topW = 252, step = 16;   // step: half-width lost per band
     const y = index * (bandH + gap);
     const half = topW / 2 - index * step, halfBot = half - step * bandH / (bandH + gap);
     const pts = [[xCenter - half, y], [xCenter + half, y], [xCenter + halfBot, y + bandH], [xCenter - halfBot, y + bandH]]
       .map(([px, py]) => `${px.toFixed(1)},${py}`).join(" ");
+    const attrs = playing ? `class="fx-band" style="--i:${index};--c:${stage.fill}"` : "";
+    if (loading) return `
+      <g>
+        <polygon class="fx-ghost" points="${pts}" stroke="var(--line)" stroke-width="4" stroke-linejoin="round" />
+        <text x="${xCenter}" y="${y + 21.5}" text-anchor="middle" fill="var(--ink3)" font-size="12" font-weight="500">${esc(stage.name)}</text>
+      </g>`;
     return `
-      <g style="animation: funnelDropIn 0.5s ease-out backwards; animation-delay: ${index * 0.12}s;">
+      <g ${attrs}>
         <title>${esc(stage.name)}: ${value.toLocaleString()}</title>
         <polygon points="${pts}" fill="${stage.fill}" stroke="${stage.fill}" stroke-width="4" stroke-linejoin="round" />
-        <text x="${xCenter}" y="${y + 21.5}" text-anchor="middle" fill="${stage.ink}" font-size="12" font-weight="500">${esc(stage.name)} (${value.toLocaleString()})</text>
-      </g>
-    `;
+        <text x="${xCenter}" y="${y + 21.5}" text-anchor="middle" fill="${stage.ink}" font-size="12" font-weight="500" style="font-variant-numeric:tabular-nums">${esc(stage.name)} (${playing ? `<tspan class="fx-num" data-to="${value}" data-delay="${index * 130 + 250}">0</tspan>` : value.toLocaleString()})</text>
+      </g>`;
   }).join("");
+  const sweep = `<defs>
+      <linearGradient id="fxSweep" gradientUnits="userSpaceOnUse" x1="-260" y1="0" x2="0" y2="0">
+        <stop offset="0" stop-color="var(--line)"/><stop offset=".5" stop-color="var(--accent-soft)"/><stop offset="1" stop-color="var(--line)"/>
+        <animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="520 0" dur="1.5s" repeatCount="indefinite"/>
+      </linearGradient>
+    </defs>`;
+  return `<svg viewBox="0 -3 260 200" width="100%" style="display:block;max-width:360px;margin:0 auto;height:auto;" preserveAspectRatio="xMidYMin meet" aria-label="Deals pipeline chart" ${loading ? 'aria-busy="true"' : ""} xmlns="http://www.w3.org/2000/svg">
+    ${sweep}${bands}
+  </svg>`;
+}
 
-  const pipelineTotal = funnelStages.reduce((sum, stage) => sum + stage.value, 0);
+function renderCrmOverviewHTML() {
+  const next14DaysHTML = `
+    <section class="ov-card">
+      <div class="ov-card-head">
+        <span class="ov-title">14 ngày tới</span>
+        <span id="crm-upcoming-count" class="ov-badge">${crmUpcoming ? crmUpcoming.length : "..."}</span>
+      </div>
+      <div id="crm-upcoming" class="ov-list">${crmUpcomingRowsHTML()}</div>
+    </section>
+  `;
+  loadCrmUpcoming();
+
+  // First visit with data: count-up and funnel reveal run once the markup is in the DOM.
+  if (crmOverviewPlaying()) setTimeout(fxPlayOverview, 80);
+
 
   return `
     <div style="display:grid;grid-template-columns:minmax(220px,5fr) minmax(0,13fr) minmax(280px,6fr);gap:24px; padding:4px 0 0;">
@@ -2735,21 +2841,7 @@ function renderCrmOverviewHTML() {
         
         <section style="background:transparent;border:none;padding:12px 0;display:flex; flex-direction:column;">
           <div style="font-size:12px;color:var(--ink2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:16px;">Summary</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-            ${statCards.map((card) => `
-              <div style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;box-shadow:0 8px 18px rgba(15,23,42,0.03);">
-                <div style="display:flex;align-items:center;justify-content:space-between;">
-                  <div style="font-size:10.5px;color:var(--ink2);font-weight:600;letter-spacing:0.02em;">${esc(card.label)}</div>
-                  <div style="display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:${card.bg};color:${card.accent};font-size:13px;line-height:1;flex-shrink:0;">${card.icon}</div>
-                </div>
-                <div style="margin-top:10px;font-size:22px;line-height:1.1;font-weight:700;color:var(--ink);letter-spacing:-0.04em;">${esc(card.value)}</div>
-                <div style="margin-top:6px;display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--good);font-weight:600;">
-                  <span style="display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border-radius:50%;background:rgba(31,122,77,0.12);font-size:8px;">↗</span>
-                  ${esc(card.delta)}
-                </div>
-              </div>
-            `).join("")}
-          </div>
+          <div id="crm-ov-summary" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">${crmOverviewSummaryHTML()}</div>
         </section>
 
         <section style="background:transparent;border:none;padding:12px 0;">
@@ -2757,15 +2849,7 @@ function renderCrmOverviewHTML() {
             <div style="font-size:12px;color:var(--ink2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Deals Pipeline</div>
             
           </div>
-          <style>
-            @keyframes funnelDropIn {
-              0% { opacity: 0; transform: translateY(-10px); }
-              100% { opacity: 1; transform: translateY(0); }
-            }
-          </style>
-          <svg viewBox="0 -3 260 200" width="100%" style="display:block;max-width:360px;margin:0 auto;height:auto;" preserveAspectRatio="xMidYMin meet" aria-label="Deals pipeline chart" xmlns="http://www.w3.org/2000/svg">
-            ${funnelSvg}
-          </svg>
+          <div id="crm-ov-funnel">${crmFunnelHTML()}</div>
           
         </section>
         <section class="lt-card" id="crm-lead-trend">${crmLeadTrendHTML()}</section>
@@ -2774,7 +2858,7 @@ function renderCrmOverviewHTML() {
       <div style="grid-column: 2; display:flex; flex-direction:column; gap:18px;">
         <div style="display:flex; justify-content: center; margin-top: 12px;">
           <div style="display:flex;align-items:center;background:var(--bg);border-radius:8px;padding:4px;gap:4px;">
-            ${["galaxy", "cosmos", "grid", "orbit"].map(mode => {
+            ${(typeof VAULT_MODES !== "undefined" ? VAULT_MODES : ["galaxy", "cosmos", "grid", "orbit"]).map(mode => {
               // Active button = the mode the graph is in (or will open in: the saved default),
               // not always Galaxy. setVaultGraphMode restyles these when the mode changes.
               const current = (typeof activeVaultGraph !== "undefined" && activeVaultGraph) ? vaultGraphMode
@@ -2787,10 +2871,10 @@ function renderCrmOverviewHTML() {
         ${typeof renderVaultViewHTML === 'function' ? renderVaultViewHTML() : '<div class="card empty">Vault Graph not loaded</div>'}
       </div>
 
-      <div class="ov-col">
+      <div class="ov-col${crmOverviewColClass()}">
         <section class="ov-card">
           <div class="ov-card-head">
-            <span class="ov-title">Cần xử lý</span>
+            <span class="ov-title">🔥 Cần xử lý</span>
             <span class="ov-sub">việc trễ · linear · email lọc bằng JEV</span>
           </div>
           <div id="crm-overdue">${crmOverdueHTML()}</div>
@@ -2835,6 +2919,10 @@ const VIEWS = {
       setTimeout(loadYoutubeOverview, 50);
       return `<div id="youtube-social-container">${renderYoutubeHTML()}</div>`;
     }
+    if (activeSub === "affiliate") {
+      setTimeout(loadAffiliate, 50);   // js/affiliate.js
+      return `<div id="affiliate-container">${renderAffiliateHTML()}</div>`;
+    }
     if (activeSub === "facebook") {
       setTimeout(loadFacebookPageData, 50);
       return `<div id="facebook-page-container">${renderFacebookPageHTML()}</div>`;
@@ -2846,6 +2934,10 @@ const VIEWS = {
     if (activeSub === "leads") {
       setTimeout(loadCrmLeadsData, 50);
       return `<div id="crm-leads-container">${renderCrmLeadsHTML()}</div>`;
+    }
+    if (activeSub === "contacts") {
+      setTimeout(loadCrmContacts, 50);   // js/contacts.js
+      return `<div id="crm-contacts-container">${renderCrmContactsHTML()}</div>`;
     }
     if (activeSub === "signals") {
       setTimeout(loadRadar, 50);   // js/radar.js
@@ -3041,11 +3133,13 @@ const VIEWS = {
     const tabs = [["available","Available",t.catalog.length],["results","Results"],
       ["mcp","MCP",t.mcp.servers.length||null],
       ["subagents","Agents",(typeof bgAgents !== "undefined" && bgAgents
-        ? (bgAgents.agents || []).filter(a => a.enabled).length : 0) || null]];
+        ? (bgAgents.agents || []).filter(a => a.enabled).length : 0) || null],
+      ["graph","Graph",(typeof kgProposals !== "undefined" && kgProposals.length) || null]];
     let h = subtabBar("tools", tabs, sub);
     if (sub === "results") return h + toolsResults(d);
     if (sub === "mcp") return h + toolsMCP(t);
     if (sub === "subagents") return h + subagentsView(d);
+    if (sub === "graph") return h + kgraphView();   // js/kgraph.js
     // Available: what the agent CAN do (grouped by origin), not just what it did.
     h += `<div class="meta" style="margin-bottom:12px">The capabilities the agent can call this turn.
       A tool is a name + description the model reads, a JSON schema, and a Python function — that's it.

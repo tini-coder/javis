@@ -1,5 +1,9 @@
 """Buying-intent scoring for scanned social posts — rules, no model call.
 
+Audience: Vietnamese people who want to learn AI tools to sharpen their skills (courses,
+mentors, roadmaps, how-to-learn questions). Posts not written in Vietnamese are dropped
+before scoring (`is_vietnamese`).
+
 The question is "is this person looking to BUY?", not "does this post mention
 software". In a Facebook group most posts that say "inbox", "liên hệ", "báo giá"
 are SELLERS advertising, so those words lower the score instead of raising it.
@@ -44,6 +48,10 @@ BUYER_PHRASES = [
     "cho mình hỏi", "cho em hỏi", "có ổn không", "có ổn k", "nên mua", "nên dùng",
     "dự định mua", "đang dự định", "có dạy không", "học ở đâu", "khóa học nào",
     "recommend", "looking for", "need a", "anyone know",
+    # learners
+    "muốn học", "cần học", "đang học", "nên học", "học như thế nào", "học thế nào", "học từ đâu",
+    "bắt đầu học", "bắt đầu từ đâu", "lộ trình học", "có lớp", "có khóa", "có khoá",
+    "khóa học nào", "khoá học nào", "ai dạy", "xin tài liệu", "nâng cao tay nghề",
 ]
 SELLER_PHRASES = [
     "nhận làm", "nhận thiết kế", "nhận code", "bên em cung cấp", "bên mình cung cấp",
@@ -54,7 +62,23 @@ SELLER_PHRASES = [
 TOPIC_WORDS = [
     "phần mềm", "software", "crm", "erp", "chatbot", "website", "web", "app", "ứng dụng",
     "automation", "tự động hoá", "tự động hóa", "ai agent", "lead",
+    # AI tools worth learning
+    "ai", "chatgpt", "claude", "gemini", "cursor", "copilot", "n8n", "prompt", "llm", "rag",
+    "vibe coding", "agent", "mcp", "midjourney", "khóa học", "khoá học", "lộ trình",
 ]
+VIETNAMESE_CHARS = set("ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉĩịọỏốồổỗộớờởỡợụủũứừửữựỳỵỷỹ")
+
+
+# Forums like Voz are often typed without accents, so a few unambiguous words count too.
+UNACCENTED_WORDS = re.compile(
+    r"(?<!\w)(muon|hoc|khong|nao|dau|minh|toi|nen|cac|nhung|duoc|giup|khoa|lo trinh|"
+    r"the nao|cho hoi|co ai|ai biet|em)(?!\w)")
+
+
+def is_vietnamese(text: str) -> bool:
+    """True when the text has Vietnamese-only letters, or unaccented Vietnamese words."""
+    folded = text.casefold()
+    return any(ch in VIETNAMESE_CHARS for ch in folded) or bool(UNACCENTED_WORDS.search(folded))
 
 
 def _find(text: str, phrases: list[str]) -> str | None:
@@ -99,3 +123,10 @@ def score_lead_intent(text: str) -> ScoredLeadResult:
     return ScoredLeadResult(phone_number=phone, email=email, intent_score=score,
                             intent_level=level,
                             ai_reason=" · ".join(reasons) or "Không có tín hiệu mua rõ ràng")
+
+
+# Starting keywords for every scan channel: Vietnamese people asking how to learn AI tools.
+LEARNER_KEYWORDS = [
+    "học AI", "học ChatGPT", "học Claude", "học n8n", "học vibe coding", "lộ trình học AI",
+    "khóa học AI", "khoá học AI", "muốn học AI", "học prompt", "học AI agent", "nâng cao tay nghề AI",
+]

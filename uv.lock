@@ -5967,7 +5967,7 @@ youtube = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "tini-agent", extra = ["social-scan"] },
+    { name = "tini-agent", extra = ["discord", "gcal", "mcp", "notion", "social-scan", "telegram", "whatsapp", "youtube"] },
 ]
 
 [package.metadata]
@@ -6011,7 +6011,7 @@ requires-dist = [
 provides-extras = ["eval", "tracing", "telegram", "gcal", "youtube", "discord", "whatsapp", "voice", "voice-neural", "supabase", "arena", "notion", "mcp", "social-scan", "dev"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "tini-agent", extras = ["social-scan"] }]
+dev = [{ name = "tini-agent", extras = ["social-scan", "youtube", "gcal", "mcp", "telegram", "discord", "whatsapp", "notion"] }]
 
 [[package]]
 name = "tldextract"

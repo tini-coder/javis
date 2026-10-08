@@ -127,7 +127,11 @@ dev = [
 # Local `uv sync` keeps the social scanner's Playwright: extras are dropped by a
 # plain sync, but the default `dev` group is not.
 [dependency-groups]
-dev = ["tini-agent[social-scan]"]
+# `uv sync` installs this group and REMOVES everything else, so an extra installed by hand
+# (`uv pip install -e '.[youtube]'`) vanished on the next sync. Every extra the dashboard's
+# integrations and gateways ask for lives here instead. Heavy or niche ones stay out
+# (voice, voice-neural ~2GB, arena, tracing, eval, supabase): add them with `uv sync --extra <name>`.
+dev = ["tini-agent[social-scan,youtube,gcal,mcp,telegram,discord,whatsapp,notion]"]
 
 [build-system]
 requires = ["hatchling"]

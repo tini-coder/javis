@@ -104,7 +104,19 @@ def _credentials(home: Path, scopes: list[str] | None = None):
     if DRIVE_FILE_SCOPE in scopes and hasattr(creds, "has_scopes") and not creds.has_scopes([DRIVE_FILE_SCOPE]):
         raise RuntimeError("Google Drive upload requires reauthorization with Drive file access; run `tini connect google-drive`")
     if creds.expired and creds.refresh_token:
-        creds.refresh(Request())
+        from google.auth.exceptions import RefreshError
+
+        try:
+            creds.refresh(Request())
+        except RefreshError as exc:
+            # invalid_grant: Google no longer honours the saved login (revoked, password changed, or an
+            # app still in "Testing" on the consent screen, whose tokens last 7 days). Only a new
+            # consent fixes it, so say that instead of showing the raw OAuth error.
+            raise RuntimeError(
+                "Google Drive login has expired or was revoked. Run `tini connect google-drive` "
+                "to sign in again (OAuth apps in Testing mode expire every 7 days; "
+                "publish the app in Google Cloud to stop that)."
+            ) from exc
         token_path.write_text(creds.to_json(), encoding="utf-8")
     return creds if creds.valid else None
 

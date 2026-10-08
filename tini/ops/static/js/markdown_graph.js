@@ -19,7 +19,7 @@ let vaultFolderName = "";
 // Per-viewer graph preferences (the settings popup under the graph). Browser
 // storage is fine here: losing them only resets to galaxy + animation on.
 const VAULT_SETTINGS_KEY = "tini-vault-graph-settings";
-const VAULT_MODES = ["galaxy", "cosmos", "grid", "orbit"];
+const VAULT_MODES = ["galaxy", "cosmos", "grid", "orbit", "radial"];
 const VAULT_COSMOS_ZOOM = 1.35;   // the sphere reads better a little closer
 let vaultSettings = {animate: true, defaultMode: "galaxy"};
 try { vaultSettings = {...vaultSettings, ...JSON.parse(localStorage.getItem(VAULT_SETTINGS_KEY) || "{}")}; } catch (e) { /* keep defaults */ }
@@ -40,12 +40,8 @@ function setVaultGraphMode(mode) {
   if (vaultGraphMode === mode) return;
   vaultGraphMode = mode;
   
-  const btnGalaxy = document.getElementById("btn-graph-mode-galaxy");
-  const btnCosmos = document.getElementById("btn-graph-mode-cosmos");
-  const btnGrid = document.getElementById("btn-graph-mode-grid");
-  const btnOrbit = document.getElementById("btn-graph-mode-orbit");
-  
-  [btnGalaxy, btnCosmos, btnGrid, btnOrbit].forEach(btn => {
+  document.getElementById("vault-radial-deco")?.remove();   // only the radial mode draws it
+  VAULT_MODES.map(m => document.getElementById(`btn-graph-mode-${m}`)).forEach(btn => {
     if (!btn) return;
     const isMatched = btn.id === `btn-graph-mode-${mode}`;
     if (isMatched) {
@@ -175,7 +171,86 @@ function setVaultGraphMode(mode) {
     }
     
     animateVaultZoomTo(0, 0, 1.0);
+  } else if (mode === 'radial' && activeVaultGraph) {
+    const box = document.getElementById("vault-graph-svg-container");
+    drawVaultRadial(box ? (box.clientWidth || 900) : 900, box ? (box.clientHeight || 640) : 640);
+    animateVaultZoomTo(0, 0, 1.0);
   }
+}
+
+// A label that runs along the ring, centred on `mid`, just outside the coloured band. On the lower
+// half the path is walked the other way round so the text never reads upside down; there the
+// glyphs point towards the centre, so the baseline sits a cap-height further out.
+function arcLabel(text, id, point, ringR, mid, color) {
+  const lower = Math.sin(mid) > 0;
+  const r = ringR + (lower ? 21 : 13);
+  const half = Math.min(1.4, (text.length * 6.4) / 2 / r);   // about 6.4px per bold 10px character
+  const [x0, y0] = point(r, mid - half), [x1, y1] = point(r, mid + half);
+  const d = lower ? `M${x1.toFixed(1)} ${y1.toFixed(1)} A${r} ${r} 0 0 0 ${x0.toFixed(1)} ${y0.toFixed(1)}`
+                  : `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  return `<path id="${id}" d="${d}" fill="none" stroke="none"/>
+      <text font-size="10" font-weight="700" fill="${color}"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${esc(text)}</textPath></text>`;
+}
+
+// A pointy-top regular hexagon (circumradius r) whose corners are rounded: each corner is a
+// quadratic curve whose control point is the sharp corner, starting a fraction of an edge away.
+function roundedHexagon(cx, cy, r, rounding = 0.26) {
+  const v = i => [cx + r * Math.cos(-Math.PI / 2 + i * Math.PI / 3), cy + r * Math.sin(-Math.PI / 2 + i * Math.PI / 3)];
+  const toward = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  const f = ([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+  let d = "";
+  for (let i = 0; i < 6; i++) {
+    const prev = v((i + 5) % 6), at = v(i), next = v((i + 1) % 6);
+    d += `${i ? "L" : "M"}${f(toward(at, prev, rounding))} Q${f(at)} ${f(toward(at, next, rounding))} `;
+  }
+  return d + "Z";
+}
+
+// "Radial" mode: each top-level folder is an arc on an outer ring (length = its share of the
+// notes), its notes are gathered in a blob facing that arc (most-linked in the middle) inside a
+// faint rounded hexagon. Positions are computed, not simulated, so the picture is stable.
+function drawVaultRadial(width, height) {
+  const nodes = activeVaultGraph.nodes;
+  const svg = document.querySelector("#vault-graph-svg-container #vault-viewport-group");
+  if (!svg || !nodes.length) return;
+  const R = Math.min(width, height) / 2, ringR = R * 0.86, cx = width / 2, cy = height / 2;
+  const byFolder = new Map();
+  nodes.forEach(n => {
+    const g = (n.folder || "root").split("/")[0];
+    if (!byFolder.has(g)) byFolder.set(g, []);
+    byFolder.get(g).push(n);
+  });
+  const groups = [...byFolder.entries()].sort((a, b) => b[1].length - a[1].length);
+  const gap = groups.length > 1 ? 0.07 : 0;
+  const usable = Math.PI * 2 - gap * groups.length;
+  const weight = g => g[1].length + nodes.length * 0.03;   // a tiny folder still gets a visible arc
+  const weights = groups.reduce((sum, g) => sum + weight(g), 0);
+  const point = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  let start = -Math.PI / 2, deco = "";
+  groups.forEach(([name, members], gi) => {
+    const span = usable * weight([name, members]) / weights, mid = start + span / 2;
+    const color = getVaultFolderColor(name).fill;
+    // the blob: anchored towards the arc, hubs in the middle, golden-angle spiral outwards
+    const anchorR = groups.length === 1 ? 0 : R * 0.4;
+    const [ax, ay] = point(anchorR, mid);
+    const room = groups.length === 1 ? R * 0.55
+      : Math.min(R * 0.3, anchorR * Math.sin(Math.PI / groups.length) * 0.95 + 12);
+    const blobR = Math.min(room, 18 + 13 * Math.sqrt(members.length));
+    [...members].sort((a, b) => b.degree - a.degree).forEach((n, i) => {
+      const rr = blobR * Math.sqrt((i + 0.5) / members.length), a = i * 2.39996;
+      n.radialX = ax + rr * Math.cos(a);
+      n.radialY = ay + rr * Math.sin(a);
+    });
+    const [x1, y1] = point(ringR, start), [x2, y2] = point(ringR, start + span);
+    deco += `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A${ringR} ${ringR} 0 ${span > Math.PI ? 1 : 0} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}"
+        fill="none" stroke="${color}" stroke-width="10" stroke-linecap="round" opacity="0.85"/>
+      ${arcLabel(`${name.length > 18 ? name.slice(0, 17) + "…" : name} · ${members.length}`, `vault-radial-label-${gi}`,
+                 point, ringR, mid, color)}
+      <path d="${roundedHexagon(ax, ay, (blobR + 14) * 1.12)}" fill="${color}" fill-opacity="0.05"
+        stroke="${color}" stroke-opacity="0.45" stroke-width="1.5" stroke-linejoin="round"/>`;
+    start += span + gap;
+  });
+  svg.insertAdjacentHTML("afterbegin", `<g id="vault-radial-deco" pointer-events="none">${deco}</g>`);
 }
 
 // Exclude patterns for local folder traversal
@@ -769,6 +844,14 @@ function startVaultGalaxyAnimation(width, height) {
         if (node.gridBaseX !== undefined) {
           node.x += (node.gridBaseX - node.x) * 0.08;
           node.y += (node.gridBaseY - node.y) * 0.08;
+          node.z3d = undefined;
+        }
+      });
+    } else if (vaultGraphMode === 'radial') {
+      nodes.forEach(node => {
+        if (node.radialX !== undefined) {
+          node.x += (node.radialX - node.x) * 0.08;
+          node.y += (node.radialY - node.y) * 0.08;
           node.z3d = undefined;
         }
       });

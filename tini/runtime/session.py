@@ -109,6 +109,9 @@ class Session:
                                                    decision=gate_decision)
             if retrieved:
                 parts.append("\nRelevant memory:\n" + retrieved)
+            graph = self.memory.graph_context(user_message, notify=notify)
+            if graph:
+                parts.append("\nRelevant context (knowledge graph):\n" + graph)
             skills = self.memory.matching_skills(user_message)
             if skills:
                 parts.append("\nRelevant skill instructions:\n" + skills)

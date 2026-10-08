@@ -126,7 +126,38 @@ class Memory:
         except Exception as exc:
             if notify:
                 notify("knowledge_retrieval", {"status": "failed", "error": str(exc)})
+        if getattr(self.settings, "knowledge_graph", True):
+            try:   # questions with no name in them ("which customer asked about ...") search the graph's words
+                from tini.memory.graph import search_entities
+
+                found += search_entities(self.conn, query)
+            except Exception:
+                pass
         return "\n".join(found)
+
+    def graph_context(self, message: str, notify=None) -> str:
+        """Knowledge-graph facts around entities the message names ("" when none). Free to
+        call every turn: matching is string lookup, and any failure just means no context."""
+        if not getattr(self.settings, "knowledge_graph", True):
+            return ""
+        try:
+            import time
+
+            from tini.memory.graph import context_with_status, ingest_all
+
+            # Pull in new contacts / meetings / sent messages, at most once a minute.
+            if time.monotonic() - getattr(self, "_graph_ingested_at", -1e9) > 60:
+                ingest_all(self.conn)
+                self._graph_ingested_at = time.monotonic()
+            text, names, how = context_with_status(self.conn, message)
+        except Exception as exc:
+            if notify:
+                notify("graph_context", {"status": "failed", "error": str(exc)})
+            return ""
+        if names and notify:
+            notify("graph_context", {"status": "ok" if how == "exact" else how, "entities": names,
+                                     "lines": text.count("\n- ")})
+        return text
 
     # ---- procedural
     def matching_skills(self, message: str) -> str:
@@ -247,6 +278,7 @@ class Memory:
             self.facts,
             self.episodes,
             self.settings.consolidate_batch_rows,
+            graph=getattr(self.settings, "knowledge_graph", True),
         )
         if notify and self.last_consolidation.status != "not_due":
             notify("consolidation", {
@@ -254,4 +286,6 @@ class Memory:
                 "new_facts": self.last_consolidation.facts_written,
                 "selected_rows": self.last_consolidation.selected_rows,
                 "error": self.last_consolidation.error,
+                "graph_edges": self.last_consolidation.graph_edges,
+                "graph_proposed": self.last_consolidation.graph_proposed,
             })

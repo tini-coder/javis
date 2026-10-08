@@ -1,0 +1,14 @@
+{"text": "Khóa AI của bên nào đang được review tốt vậy mọi người? Học phí khoảng bao nhiêu, có trả góp không?", "intent": "asking_price"}
+{"text": "Cho mình hỏi lớp học n8n 1-1 giá bao nhiêu một buổi ạ?", "intent": "asking_price"}
+{"text": "Đang phân vân giữa học Cursor và học Claude Code để đi làm, nên chọn cái nào trước các bác?", "intent": "comparing_tools"}
+{"text": "Nên học khóa của anh A hay trung tâm B để học AI agent nhỉ, ai học rồi so sánh giúp mình", "intent": "comparing_tools"}
+{"text": "Học ChatGPT qua video YouTube mãi mà không tiến bộ, chán quá. Có lớp nào có người kèm thật sự không?", "intent": "dissatisfied"}
+{"text": "Khóa prompt mình đóng tiền xong toàn lý thuyết, muốn tìm chỗ khác thực hành nhiều hơn", "intent": "dissatisfied"}
+{"text": "Mình làm marketing 3 năm, muốn học AI để nâng tay nghề. Bắt đầu từ đâu, có lộ trình nào không ạ?", "intent": "seeking_recommendation"}
+{"text": "Ai biết mentor nào dạy vibe coding cho người không biết code không, mình muốn học nghiêm túc", "intent": "seeking_recommendation"}
+{"text": "Khai giảng lớp AI Agent cuối tháng, học phí ưu đãi 30%, inbox em để được tư vấn nha", "intent": "seller"}
+{"text": "Bên mình nhận dạy kèm ChatGPT và n8n, cam kết đầu ra, liên hệ hotline ngay", "intent": "seller"}
+{"text": "OpenAI vừa ra model mới, benchmark tăng 12% so với bản cũ", "intent": "none"}
+{"text": "Hôm nay trời Sài Gòn mưa quá, ai đi làm nhớ mang áo mưa", "intent": "none"}
+{"text": "Lỗi 429 khi gọi API Claude thì xử lý thế nào ạ? Mình đã thử retry rồi", "intent": "none"}
+{"text": "Mình vừa hoàn thành khóa n8n, chia sẻ lại workflow đầu tiên của mình cho mọi người", "intent": "none"}

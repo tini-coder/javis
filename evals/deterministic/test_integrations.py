@@ -23,8 +23,10 @@ def _isolate(monkeypatch, tmp_path):
 
 def test_registry_contract():
     items = integrations.registry()
-    assert len(items) == 25
-    assert len({item.key for item in items}) == len(items)
+    keys = {item.key for item in items}
+    # Names, not a count: a count broke every time a provider or gateway was added.
+    assert {"anthropic", "openai", "telegram", "google_calendar", "gmail", "youtube", "notion"} <= keys
+    assert len(keys) == len(items)
     assert {item.key for item in items if item.group == "AI Providers"} == set(PROVIDERS)
     for item in items:
         assert callable(item.enabled)

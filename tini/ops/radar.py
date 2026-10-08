@@ -34,6 +34,7 @@ from pathlib import Path
 from rich.console import Console
 
 from tini.app import Tini
+from tini.ops import radar_ideas
 from tini.graph import run_graph
 from tini.graph.workflows.radar import (
     REPORT_PROMPT,
@@ -154,6 +155,25 @@ def draft_report(home: Path, state: dict, day: date | None = None) -> str:
     return str(dest)
 
 
+def draft_and_store(home: Path, state: dict) -> str:
+    """Write the markdown report, then store this scan as a run with one row per idea. A scan
+    that fails to store still leaves its file; a second scan on the same day adds a new run
+    (the file is overwritten, the database keeps both)."""
+    path = draft_report(home, state)
+    report = (state.get("report") or "").strip()
+    if report and not path.startswith("refused"):
+        try:
+            from tini.db import connect
+            conn = connect(home)
+            try:
+                radar_ideas.save_run(conn, report)
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001 — the file is saved; the page imports it later
+            pass
+    return path
+
+
 def list_reports(home: Path, limit: int = 30) -> list[dict]:
     """Saved reports, newest first — what the dashboard's Signals page lists."""
     folder = home / "radar"
@@ -166,7 +186,7 @@ def list_reports(home: Path, limit: int = 30) -> list[dict]:
 # One background run at a time, shared by every dashboard tab. A radar takes a
 # minute or more, far longer than an HTTP request should hang open.
 _bg_lock = threading.Lock()
-_bg: dict = {"running": False, "error": "", "started_at": ""}
+_bg: dict = {"running": False, "error": "", "started_at": "", "finished_at": ""}
 
 
 def background_status() -> dict:
@@ -193,7 +213,7 @@ def start_background(tini: Tini) -> bool:
         except Exception as exc:  # noqa: BLE001 — surface on the page, never kill the server
             error = f"{type(exc).__name__}: {exc}"
         with _bg_lock:
-            _bg.update(running=False, error=error)
+            _bg.update(running=False, error=error, finished_at=datetime.now().isoformat(timespec="seconds"))
 
     threading.Thread(target=work, daemon=True, name="radar").start()
     return True
@@ -212,7 +232,7 @@ def run_radar(tini: Tini | None = None, observer=None) -> dict:
         graph = build_radar_graph(
             youtube_fn=_youtube, hn_fn=_hn, github_fn=_github, channel_fn=_channel,
             synth_fn=lambda s: _synthesize(tini, s),
-            draft_fn=lambda s: draft_report(tini.settings.home, s))
+            draft_fn=lambda s: draft_and_store(tini.settings.home, s))
         return run_graph(graph, {}, observer=notify)
     finally:
         if own:

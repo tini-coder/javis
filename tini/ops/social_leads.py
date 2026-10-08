@@ -8,11 +8,26 @@ import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from tini.services.contacts import convert_won_leads
 from tini.services.lead_scoring import score_lead_intent
 from tini.services.scanners.base import LoginRequired
 from tini.services.scanners.facebook import FacebookScanner
 from tini.services.scanners.threads import ThreadsScanner
 from tini.services.scanners.tiktok import TikTokScanner
+
+
+# What the Scan page offers. Edit these two sets to change it; nothing is deleted from the database.
+HIDDEN_CHANNELS = {"google_maps"}            # no scanner exists, so a card could only fail
+DISABLED_CHANNELS = {"linkedin", "tiktok"}   # scanners exist but are switched off for now
+
+
+def scan_blocked_reason(channel_id: str) -> Optional[str]:
+    """Why this channel cannot be scanned right now, or None when it can."""
+    if channel_id in HIDDEN_CHANNELS:
+        return f"Kênh '{channel_id}' không còn được hỗ trợ quét"
+    if channel_id in DISABLED_CHANNELS:
+        return f"Kênh '{channel_id}' đang tạm tắt"
+    return None
 
 
 def get_social_channels_summary(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
@@ -22,6 +37,9 @@ def get_social_channels_summary(conn: sqlite3.Connection) -> List[Dict[str, Any]
     for r in rows:
         ch = dict(r)
         ch_id = ch["id"]
+        if ch_id in HIDDEN_CHANNELS:
+            continue
+        ch["disabled"] = ch_id in DISABLED_CHANNELS
         
         # Calculate real lead count for channel dynamically from social_leads table
         total_leads = conn.execute(
@@ -76,6 +94,9 @@ def get_social_channels_summary(conn: sqlite3.Connection) -> List[Dict[str, Any]
 
 def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any]:
     """Execute an immediate manual scan job for the given channel ('Quét ngay')."""
+    blocked = scan_blocked_reason(channel_id)
+    if blocked:
+        return {"status": "disabled", "channel_id": channel_id, "error": blocked}
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cur = conn.execute(
         "INSERT INTO scan_jobs (channel_id, trigger_type, status, started_at) VALUES (?, 'MANUAL', 'RUNNING', ?)",
@@ -173,6 +194,10 @@ def start_scan_job(home, channel_id: str) -> Dict[str, Any]:
     channel already scanning returns that job instead of starting a second."""
     from tini.db import connect
 
+    blocked = scan_blocked_reason(channel_id)
+    if blocked:
+        raise ValueError(blocked)
+
     conn = connect(home)
     try:
         running = conn.execute(
@@ -248,31 +273,46 @@ def get_channel_leads(conn: sqlite3.Connection, channel_id: Optional[str] = None
 
 
 def get_crm_lead_stats(conn: sqlite3.Connection) -> Dict[str, int]:
-    """Calculate the 5 KPI summary numbers for CRM Lead Management top tiles directly from actual DB rows."""
-    total = conn.execute("SELECT COUNT(*) FROM social_leads").fetchone()[0] or 0
-    new_count = conn.execute("SELECT COUNT(*) FROM social_leads WHERE status = 'NEW'").fetchone()[0] or 0
-    contacted = conn.execute("SELECT COUNT(*) FROM social_leads WHERE status = 'CONTACTED'").fetchone()[0] or 0
-    responded = conn.execute("SELECT COUNT(*) FROM social_leads WHERE status = 'RESPONDED'").fetchone()[0] or 0
-    won = conn.execute("SELECT COUNT(*) FROM social_leads WHERE status = 'WON'").fetchone()[0] or 0
+    """The KPI tiles' numbers, counted from real leads only: the mock-up rows flagged is_demo are left out."""
+    def count(status: str | None = None) -> int:
+        sql = "SELECT COUNT(*) FROM social_leads WHERE COALESCE(is_demo, 0) = 0"
+        args: tuple = ()
+        if status:
+            sql += " AND status = ?"
+            args = (status,)
+        return conn.execute(sql, args).fetchone()[0] or 0
 
     return {
-        "total": total,
-        "new": new_count,
-        "contacted": contacted,
-        "responded": responded,
-        "won": won,
+        "total": count(),
+        "new": count("NEW"),
+        "contacted": count("CONTACTED"),
+        "responded": count("RESPONDED"),
+        "won": count("WON"),
     }
+
+
+def get_sidebar_counts(conn: sqlite3.Connection) -> Dict[str, int]:
+    """The three numbers beside Scan / Lead / Contact in the sidebar, in one query. Same rules as
+    the pages: real leads only (no is_demo) and real contacts only (sample contacts are left out)."""
+    row = conn.execute(
+        """SELECT (SELECT COUNT(*) FROM social_leads WHERE COALESCE(is_demo, 0) = 0),
+                  (SELECT COUNT(*) FROM social_leads WHERE COALESCE(is_demo, 0) = 0 AND status = 'NEW'),
+                  (SELECT COUNT(*) FROM contacts WHERE is_demo = 0)""").fetchone()
+    return {"leads": row[0], "new": row[1], "contacts": row[2]}
 
 
 def update_lead_status(conn: sqlite3.Connection, lead_id: int, new_status: str) -> bool:
     """Update lead CRM status (NEW, CONTACTED, RESPONDED, WON, CANCELLED)."""
     conn.execute("UPDATE social_leads SET status = ? WHERE id = ?", (new_status, lead_id))
     conn.commit()
+    if new_status == "WON":
+        convert_won_leads(conn)  # a won lead becomes a contact
     return True
 
 
 def delete_lead(conn: sqlite3.Connection, lead_id: int) -> bool:
     """Permanently delete one CRM lead and report whether it existed."""
+    conn.execute("UPDATE contacts SET source_lead_id = NULL WHERE source_lead_id = ?", (lead_id,))
     cursor = conn.execute("DELETE FROM social_leads WHERE id = ?", (lead_id,))
     conn.commit()
     return cursor.rowcount > 0

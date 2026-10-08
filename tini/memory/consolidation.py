@@ -28,8 +28,20 @@ From the exchanges below, extract:
    only things worth remembering in a month; skip chit-chat and one-offs.
 2. one single-sentence episode summarizing what happened in this conversation.
 
+3. business relations between named things (people, clients, contracts, meetings, emails,
+   products), only when the conversation states them. Types: Client, Contact, Contract,
+   Opportunity, Email, Meeting, Product, Employee. Relations: DRAFTED (Employee->Contract),
+   FOR_CLIENT (Contract/Opportunity->Client), WORKS_AT (Contact->Client), DISCUSSED_IN
+   (Client->Meeting), ATTENDED (Contact/Employee->Meeting), MENTIONED_NEED (Meeting/Email->Product),
+   ABOUT (Email->Client/Contract/Opportunity), SENT_BY (Email->Contact/Employee).
+   "when" is an absolute YYYY-MM-DD date (resolve "yesterday", "3 days ago" from today's date,
+   given at the top of the exchanges). "confidence" is 0 to 1: how sure the text states it.
+   Return [] when there are none; never guess names.
+
 Reply with ONLY this JSON:
-{{"facts": [{{"subject": "<who/what>", "content": "<one sentence>"}}], "episode": "<one sentence>"}}
+{{"facts": [{{"subject": "<who/what>", "content": "<one sentence>"}}], "episode": "<one sentence>",
+ "relations": [{{"src_type": "Employee", "src_name": "<name>", "rel": "DRAFTED", "dst_type": "Contract",
+                "dst_name": "<name>", "when": "YYYY-MM-DD", "confidence": 0.9}}]}}
 
 Exchanges:
 {log}"""
@@ -44,6 +56,8 @@ class ConsolidationOutcome:
     facts_written: int
     pending_rows: int
     error: str = ""
+    graph_edges: int = 0       # relations written straight to the knowledge graph
+    graph_proposed: int = 0    # relations queued for a human to approve
 
 
 def _pending_rows(conn) -> int:
@@ -68,6 +82,7 @@ def consolidate_if_due(
     facts: SqliteFactStore,
     episodes: SqliteEpisodeStore,
     batch_rows: int = 24,
+    graph: bool = True,
 ) -> ConsolidationOutcome:
     """Consolidate one bounded batch without ever losing a failed conversation."""
     pending = _pending_rows(conn)
@@ -78,7 +93,7 @@ def consolidate_if_due(
     if not rows:
         return ConsolidationOutcome("not_due", 0, 0, pending)
 
-    log = "\n".join(f"{r['role']}: {r['content']}" for r in rows)
+    log = f"(today is {date.today().isoformat()})\n" + "\n".join(f"{r['role']}: {r['content']}" for r in rows)
     try:
         response = client.messages.create(
             model=small_model,
@@ -117,6 +132,16 @@ def consolidate_if_due(
         if distilled.get("episode"):
             episodes.add(distilled["episode"], happened_at=date.today().isoformat())
 
+        graph_edges = graph_proposed = 0
+        if graph:
+            try:   # optional layer: a graph problem must never cost the batch its facts
+                from tini.memory.graph import apply_relations
+
+                graph_edges, graph_proposed = apply_relations(
+                    conn, distilled.get("relations", []), f"chat:{rows[-1]['id']}", date.today().isoformat())
+            except Exception:
+                pass
+
         conn.execute(
             f"UPDATE chat_log SET consolidated = 1 WHERE id IN ({','.join('?' * len(rows))})",
             [r["id"] for r in rows],
@@ -127,4 +152,5 @@ def consolidate_if_due(
             "failed", len(rows), 0, _pending_rows(conn),
             "The memory store could not save this batch. The chat remains queued for retry.",
         )
-    return ConsolidationOutcome("completed", len(rows), facts_written, _pending_rows(conn))
+    return ConsolidationOutcome("completed", len(rows), facts_written, _pending_rows(conn),
+                                graph_edges=graph_edges, graph_proposed=graph_proposed)

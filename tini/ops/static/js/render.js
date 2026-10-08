@@ -204,7 +204,7 @@ function renderAlertBanner(){
 function renderChatLog(){
   const alertBanner = renderAlertBanner();
   if (!CHAT.length && !alertBanner)
-    return `<div class="empty" style="padding:6px 2px">Message Tini here from any tab. Open Overview to watch it flow through the harness, or the Gateway tab to see every channel's messages together.</div>`;
+    return `<div class="empty" style="padding:6px 2px">👋 Message Tini here from any tab. Open Overview to watch it flow through the harness, or the Gateway tab to see every channel's messages together.</div>`;
   const body = CHAT.length ? CHAT.map(m => m.role==="user"
       ? `<div class="bubble">${esc(m.text)}</div>`
       : m.pending ? streamingCard(m)

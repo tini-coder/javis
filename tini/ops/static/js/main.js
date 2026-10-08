@@ -13,6 +13,7 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 "crm/overview":"CRM — Overview",
                 "crm/scan":"CRM — Scan Social Leads",
                 "crm/leads":"CRM — Quản lý tệp Lead",
+                "crm/contacts":"CRM — Contact",
                 "crm/signals":"CRM — Content Radar",
                 "crm/workflows":"CRM — Workflows",
                 "crm/workflows/new":"CRM — New workflow",
@@ -20,6 +21,7 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 "crm/knowledge/sequence":"Sequence Builder",
                 "crm/facebook":"SOCIAL — Facebook Group",
                 "crm/youtube":"SOCIAL — YouTube",
+                "crm/affiliate":"SOCIAL — Affiliate",
                 "ops/evals":"LLM Ops — Offline evals",
                 "ops/live":"LLM Ops — Live turn data",
                 "ops/feedback":"LLM Ops — User feedback",
@@ -38,6 +40,54 @@ const TITLES = {chat:"Chat & watch", ops:"LLM Ops",
                 roles:"Roles & access",
                 users:"Users",
                 database:"Database — everything Tini stores (state.db)"};
+// Scan / Lead / Contact badges. The numbers arrive with /api/data (D.crm_counts), so they show on
+// every page without a request of their own; a page that changes them (status change, new contact)
+// updates D.crm_counts and calls this instead of waiting for the next poll.
+function paintCrmCounts(){
+  const c = (D && D.crm_counts) || {};
+  [["n-crm", c.new], ["n-leads", c.leads], ["n-contacts", c.contacts]].forEach(([id, n]) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = Number(n || 0).toLocaleString();
+  });
+}
+// The Signals link shows the Content Radar's state wherever you are: a spinner while a run is going,
+// a check when it finished, an alert when it failed. Opening Signals acknowledges a finished run.
+// The state is kept here, not read from D, so a dashboard poll that lacks it (a server that predates
+// the field, or a slow reply) cannot wipe it, and a run seen ending is a finished run even when the
+// server sent no timestamp.
+const RADAR_ICONS = ["run", "done", "fail"].reduce((icons, kind) => {
+  const body = {run: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+                done: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+                fail: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>'}[kind];
+  icons[kind] = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  return icons;
+}, {});
+let radarState = {running: false, error: "", finished_at: ""};
+function setRadarState(next){
+  if (!next) return;
+  const wasRunning = radarState.running;
+  radarState = {running: !!next.running, error: next.error || "", finished_at: next.finished_at || ""};
+  if (wasRunning && !radarState.running && !radarState.finished_at) radarState.finished_at = new Date().toISOString();
+}
+function paintRadarBadge(acknowledge = false){
+  const el = document.getElementById("n-signals");
+  if (!el) return;
+  const r = radarState;
+  let seen = "";
+  try { seen = localStorage.getItem("tini-radar-seen") || ""; } catch (e) { /* storage off: badge just stays */ }
+  if (acknowledge && r.finished_at && !r.running) {
+    seen = r.finished_at;
+    try { localStorage.setItem("tini-radar-seen", seen); } catch (e) { /* ignore */ }
+  }
+  const kind = r.running ? "run" : (r.finished_at && r.finished_at !== seen) ? (r.error ? "fail" : "done") : "";
+  // Touch the DOM only when something changed: replacing the svg every poll made the spinner restart (a blink).
+  const sig = kind + "|" + (kind === "fail" ? r.error : "");
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.className = "n nav-status" + (kind ? " " + kind : "");
+  el.innerHTML = kind ? RADAR_ICONS[kind] : "";
+  el.title = {run: "Content radar đang chạy", done: "Content radar đã chạy xong", fail: r.error || ""}[kind] || "";
+}
 function render(){
   if (!D) return;
   const routeParts = (location.hash||"#overview").slice(1).split("/");
@@ -79,6 +129,8 @@ function render(){
     // Keep the builder canvas and ticked leads; js/workflows.js repaints itself.
   } else if (view === "crm" && effSub === "leads" && !subChanged && document.getElementById("crm-leads-container")){
     // Preserve open lead filters and menus while the dashboard refreshes data.
+  } else if (view === "crm" && effSub === "contacts" && !subChanged && document.getElementById("crm-contacts-container")){
+    // Keep the contact search text while the dashboard refreshes data.
   } else if (view === "crm" && effSub === "knowledge" && !subChanged && typeof knowledgeViewMode !== "undefined" && knowledgeViewMode === "vault"){
     // Preserve the interactive markdown vault graph and its animation loop
   } else if (view === "crm" && effSub === "overview" && !subChanged && document.getElementById("crm-overview-container")){
@@ -106,10 +158,9 @@ function render(){
   refreshIcons();
 
   document.getElementById("model").textContent = `${D.provider} · ${D.model}`;
-  const crmNew = Number(crmLeadStatsData && crmLeadStatsData.new ? crmLeadStatsData.new : 0);
-  const crmTotal = Number(crmLeadStatsData && crmLeadStatsData.total ? crmLeadStatsData.total : 0);
-  const ncrm = document.getElementById("n-crm"); if (ncrm) ncrm.textContent = crmNew.toLocaleString();
-  const nleads = document.getElementById("n-leads"); if (nleads) nleads.textContent = crmTotal.toLocaleString();
+  paintCrmCounts();
+  setRadarState(D.radar);
+  paintRadarBadge(view === "crm" && effSub === "signals" && subChanged);
   document.getElementById("n-gw").textContent = (D.chat_log||[]).length;
   document.getElementById("n-loop").textContent = D.stats.turns;
   document.getElementById("n-graph").textContent =

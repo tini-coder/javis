@@ -159,7 +159,7 @@ def test_crm_routes_and_overview_navigation_are_exposed():
     assert 'activeSub === "overview"' in views_source
     assert 'setTimeout(loadCrmLeadsData, 50);' in views_source
     assert 'renderCrmOverviewHTML' in views_source
-    assert 'crmLeadStatsData.new' in main_source
-    assert 'crmLeadStatsData.total' in main_source
+    # sidebar badges come from the /api/data payload (no per-page request), for every CRM link
+    assert 'D.crm_counts' in main_source and 'n-contacts' in main_source and 'n-leads' in main_source
     assert 'href="#crm/gmail"' not in index_source
     assert '"crm/gmail":"CRM — Gmail Inbox"' not in main_source

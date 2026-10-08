@@ -56,11 +56,18 @@ NEW GITHUB REPOS THIS WEEK (stars, repo, description, link):
 Write a markdown report titled "# Content Radar - {today}":
 
 ## 5 video ideas
-For each idea: a specific video title, then four short lines -
-- Why now: the signal, with its numbers (views / points / stars)
-- Build angle: what gets built on camera and what result gets measured
-- Format: long video, series episode, or Short
-- Sources: 2-3 links taken from the data above
+Write each idea in EXACTLY this shape (the dashboard splits the report on it, so do not use a
+bulleted or numbered list for the ideas themselves, and put nothing between the ideas):
+
+### Idea 1
+**Title**: <a specific video title>
+- Why now: <the signal, with its numbers (views / points / stars)>
+- Build angle: <what gets built on camera and what result gets measured>
+- Format: <long video, series episode, or Short>
+- Sources: <2-3 links taken from the data above>
+
+### Idea 2
+(the same four lines, and so on up to Idea 5)
 
 ## Worth watching
 The 5 strongest videos from the data above: title - channel - views - link.
@@ -75,7 +82,9 @@ link or a number. No emojis. If a source says
 "unavailable", mention it in one line at the end.
 
 LANGUAGE: write the whole report - title, headings, labels and every sentence -
-in {language}. Keep video titles, repo names and links as they are."""
+in {language}. Keep video titles, repo names and links as they are. Translate the words only:
+keep the markdown shape of the ideas (the "### Idea N" heading, the **Title**: line and the
+"- label: text" bullets) exactly as shown."""
 
 
 # --- pure ranking: what goes into the prompt -------------------------------

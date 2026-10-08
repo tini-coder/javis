@@ -28,7 +28,7 @@ import shutil
 import threading
 import time
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -36,6 +36,9 @@ from tini import db
 from tini.config import load_settings
 from tini.db import connect
 from tini.ops import signal_intelligence, social_leads
+from tini.memory.graph import admin as kg_admin
+from tini.memory.graph import proposals as kg_proposals
+from tini.services import contacts, retention
 from tini.integrations import (
     apply_integration,
     apply_provider,
@@ -333,6 +336,12 @@ def _get_notion_store():
     return _notion_store
 
 
+def radar_background_status() -> dict:
+    from tini.ops import radar
+
+    return radar.background_status()
+
+
 def collect(permissions: set[str] | None = None) -> dict:
     """Everything the page shows, in one JSON blob."""
     settings = load_settings()
@@ -598,6 +607,8 @@ def collect(permissions: set[str] | None = None) -> dict:
         } if live is not None else {"status": "not_run", "selected_rows": 0,
                                   "facts_written": 0, "pending_rows": 0, "error": ""}),
         "calendar": rows('SELECT title, start, "end", attendees, created_at FROM calendar_events ORDER BY start'),
+        "radar": radar_background_status(),   # the sidebar's Signals badge: running / finished / failed
+        "crm_counts": social_leads.get_sidebar_counts(conn),   # sidebar badges ride the 5s poll, no extra request
         "outbox": outbox,
         "skills": skills,
         "eval_report": eval_report,
@@ -1234,7 +1245,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/compare/history": "settings.read", "/api/models": "settings.read",
             "/api/radar": "settings.read", "/api/workflows": "settings.read",
             "/api/crm/upcoming": "settings.read", "/api/crm/overdue": "settings.read",
-            "/api/agents": "settings.read",
+            "/api/agents": "settings.read", "/api/affiliate": "settings.read",
             "/api/jev-arena/suites": "settings.read", "/api/jev-arena/history": "settings.read",
             "/api/events": "settings.read", "/api/reveal": "memory.read",
             "/api/roles": "admin.roles", "/api/users": "admin.roles",
@@ -1359,6 +1370,47 @@ class Handler(BaseHTTPRequestHandler):
             leads = social_leads.get_channel_leads(conn, channel_id=ch_id)
             conn.close()
             self._send_json({"leads": leads})
+        elif self.path.startswith("/api/kg/entities"):
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            conn, _ = self._db_user()
+            try:
+                if q.get("id"):
+                    try:
+                        self._send_json(kg_admin.entity_view(conn, int(q["id"][0])))
+                    except (ValueError, KeyError):
+                        self._send_json({"error": "entity_not_found"}, 404)
+                else:
+                    self._send_json({"entities": kg_admin.list_entities(conn, (q.get("q") or [""])[0])})
+            finally:
+                conn.close()
+        elif self.path == "/api/kg/proposals":
+            conn, _ = self._db_user()
+            try:
+                self._send_json({"proposals": kg_proposals.list_proposals(conn)})
+            finally:
+                conn.close()
+        elif self.path == "/api/crm/contacts" or self.path.startswith("/api/crm/contacts?"):
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            conn, _ = self._db_user()
+            try:
+                self._send_json(retention.contacts_page(
+                    conn, date.today(), include_demo=(q.get("demo") or ["0"])[0] == "1", q=(q.get("q") or [""])[0]))
+            finally:
+                conn.close()
+        elif self.path.startswith("/api/crm/contacts/detail"):
+            from urllib.parse import parse_qs, urlparse
+            conn, _ = self._db_user()
+            try:
+                try:
+                    found = retention.contact_detail(
+                        conn, int((parse_qs(urlparse(self.path).query).get("id") or ["0"])[0]), date.today())
+                except ValueError:
+                    found = None
+                self._send_json(found or {"error": "contact_not_found"}, 200 if found else 404)
+            finally:
+                conn.close()
         elif self.path == "/api/crm/leads/stats":
             conn, _ = self._db_user()
             stats = social_leads.get_crm_lead_stats(conn)
@@ -1375,6 +1427,14 @@ class Handler(BaseHTTPRequestHandler):
             from tini.services.scanners import login
             channel = parse_qs(urlparse(self.path).query).get("channel_id", [""])[0]
             self._send_json(login.status(channel))
+        elif self.path == "/api/affiliate" or self.path.startswith("/api/affiliate?"):
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.ops import affiliate
+            conn, _ = self._db_user()
+            month = parse_qs(urlparse(self.path).query).get("month", [""])[0]
+            self._send_json(affiliate.report(conn, month if len(month) == 7 else ""))
+            conn.close()
         elif self.path == "/api/agents" or self.path.startswith("/api/agents/runs"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1382,6 +1442,7 @@ class Handler(BaseHTTPRequestHandler):
             conn, _ = self._db_user()
             if self.path == "/api/agents":
                 self._send_json({"agents": background.list_agents(conn), "runs": background.list_runs(conn),
+                                 "icons": background.AGENT_ICONS,
                                  "tools": background.allowed_tools(sorted(getattr(get_agent().tools, "_tools", {})))})
             else:
                 aid = parse_qs(urlparse(self.path).query).get("agent_id", [""])[0]
@@ -1417,9 +1478,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"events": workflows.run_events(conn, run_id)})
             conn.close()
         elif self.path == "/api/radar":
-            from tini.ops import radar
-            self._send_json({**radar.background_status(),
-                             "reports": radar.list_reports(load_settings().home)})
+            from tini.ops import radar, radar_ideas
+            conn, _ = self._db_user()
+            try:
+                radar_ideas.import_legacy(conn, load_settings().home)   # reports from before the table
+                radar_ideas.reparse_unparsed(conn)                       # scans a past parser could not split
+                self._send_json({**radar.background_status(), **radar_ideas.page_payload(conn)})
+            finally:
+                conn.close()
         elif self.path == "/api/signal-intelligence/overview" or self.path.startswith("/api/signal-intelligence/overview?"):
             from urllib.parse import parse_qs, urlparse
 
@@ -1649,7 +1715,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         required = {
             "/api/chat": "chat.use", "/api/chat/stream": "chat.use", "/api/voice": "chat.use",
-            "/api/radar/run": "settings.write",
+            "/api/radar/run": "settings.write", "/api/radar/idea": "settings.write",
             "/api/agents/save": "settings.write", "/api/agents/delete": "settings.write",
             "/api/agents/run": "settings.write",
             "/api/workflows/save": "settings.write", "/api/workflows/delete": "settings.write",
@@ -1671,6 +1737,11 @@ class Handler(BaseHTTPRequestHandler):
             "/api/subagents": "chat.use",
             "/api/feedback": "chat.use",
             "/api/crm/leads/export/drive": "memory.read",
+            "/api/kg/proposals/approve": "settings.write",
+            "/api/kg/proposals/reject": "settings.write",
+            "/api/crm/contacts/demo": "settings.write", "/api/crm/contacts/demo/clear": "settings.write",
+            "/api/kg/edge/status": "settings.write", "/api/kg/edge/delete": "settings.write",
+            "/api/kg/alias": "settings.write",
             "/api/crm/gmail/status": "memory.read",
             "/api/crm/gmail/labels": "memory.read",
             "/api/crm/gmail/connect": "settings.write",
@@ -1763,6 +1834,21 @@ class Handler(BaseHTTPRequestHandler):
             except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
                 self._send_json({"error": str(exc)}, 400)
             return
+        if self.path == "/api/radar/idea":
+            from tini.ops import radar_ideas
+            payload = json.loads(self.rfile.read(length) or "{}")
+            action, idea_id = payload.get("action"), payload.get("id")
+            if action not in ("flag", "unflag", "delete") or not isinstance(idea_id, int):
+                self._send_json({"ok": False, "error": "need id (int) and action flag|unflag|delete"}, 400)
+                return
+            conn, _ = self._db_user()
+            try:
+                done = (radar_ideas.delete_idea(conn, idea_id) if action == "delete"
+                        else radar_ideas.set_flag(conn, idea_id, action == "flag"))
+            finally:
+                conn.close()
+            self._send_json({"ok": done}, 200 if done else 404)
+            return
         if self.path == "/api/radar/run":
             from tini.ops import radar
             self.rfile.read(length)
@@ -1832,6 +1918,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/social-leads/scan-now":
             payload = json.loads(self.rfile.read(length) or "{}")
             ch_id = payload.get("channel_id", "facebook")
+            blocked = social_leads.scan_blocked_reason(ch_id)
+            if blocked:
+                self._send_json({"ok": False, "error": blocked}, 409)
+                return
             conn, _ = self._db_user()
             conn.close()
             # Runs on a thread; the page polls /api/social-leads/jobs/<id> for steps.
@@ -2098,6 +2188,77 @@ class Handler(BaseHTTPRequestHandler):
             social_leads.update_lead_status(conn, lead_id, new_status)
             conn.close()
             self._send_json({"ok": True, "lead_id": lead_id, "status": new_status})
+            return
+        if self.path == "/api/crm/contacts/rows":
+            try:
+                body = json.loads(self.rfile.read(length) or "{}")
+                ids = [int(i) for i in body.get("ids", [])][:5000]
+                limit = max(1, min(int(body.get("limit") or retention.SELECTION_ROWS), 200))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self._send_json({"error": "ids must be a list of integers"}, 400)
+                return
+            conn, _ = self._db_user()
+            try:
+                self._send_json(retention.rows_for(conn, ids, date.today(), limit))
+            finally:
+                conn.close()
+            return
+        if self.path in ("/api/crm/contacts/demo", "/api/crm/contacts/demo/clear"):
+            conn, _ = self._db_user()
+            try:
+                if self.path.endswith("/clear"):
+                    self._send_json({"ok": True, **retention.clear_demo(conn)})
+                else:
+                    self._send_json({"ok": True, "created": retention.seed_demo(conn, date.today())})
+            finally:
+                conn.close()
+            return
+        if self.path in ("/api/kg/edge/status", "/api/kg/edge/delete", "/api/kg/alias"):
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                conn, _ = self._db_user()
+                try:
+                    if self.path.endswith("alias"):
+                        kg_admin.add_entity_alias(conn, int(payload.get("entity_id")), str(payload.get("alias") or ""))
+                    elif self.path.endswith("delete"):
+                        kg_admin.delete_edge(conn, int(payload.get("id")))
+                    else:
+                        kg_admin.set_edge_status(conn, int(payload.get("id")), str(payload.get("status") or ""))
+                finally:
+                    conn.close()
+                self._send_json({"ok": True})
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path in ("/api/kg/proposals/approve", "/api/kg/proposals/reject"):
+            try:
+                proposal_id = int(json.loads(self.rfile.read(length) or "{}").get("id"))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self._send_json({"error": "id must be an integer"}, 400)
+                return
+            conn, _ = self._db_user()
+            try:
+                decide = kg_proposals.approve_proposal if self.path.endswith("approve") else kg_proposals.reject_proposal
+                self._send_json({"ok": True, "proposal": decide(conn, proposal_id)})
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, 404)
+            finally:
+                conn.close()
+            return
+        if self.path == "/api/crm/leads/convert":
+            try:
+                payload = json.loads(self.rfile.read(length) or "{}")
+                lead_id = int(payload.get("lead_id"))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self._send_json({"error": "lead_id must be an integer"}, 400)
+                return
+            conn, _ = self._db_user()
+            try:
+                self._send_json({"ok": True, "contact": contacts.convert_lead(conn, lead_id)})
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, 404 if "not found" in str(exc) else 409)
+            finally:
+                conn.close()
             return
         if self.path == "/api/crm/leads/delete":
             try:

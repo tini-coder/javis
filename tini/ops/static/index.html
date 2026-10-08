@@ -23,11 +23,13 @@
   <a href="#crm/overview" data-v="crm" data-sub="overview"><span class="nav-link-main"><i data-lucide="layout-grid" class="ui-icon" aria-hidden="true"></i><span>Overview</span></span></a>
   <a href="#crm/scan" data-v="crm" data-sub="scan"><span class="nav-link-main"><i data-lucide="scan-search" class="ui-icon" aria-hidden="true"></i><span>Scan</span></span><span class="n" id="n-crm"></span></a>
   <a href="#crm/leads" data-v="crm" data-sub="leads"><span class="nav-link-main"><i data-lucide="users" class="ui-icon" aria-hidden="true"></i><span>Lead</span></span><span class="n" id="n-leads"></span></a>
-  <a href="#crm/signals" data-v="crm" data-sub="signals"><span class="nav-link-main"><i data-lucide="radar" class="ui-icon" aria-hidden="true"></i><span>Signals</span></span></a>
+  <a href="#crm/contacts" data-v="crm" data-sub="contacts"><span class="nav-link-main"><i data-lucide="contact" class="ui-icon" aria-hidden="true"></i><span>Contact</span></span><span class="n" id="n-contacts"></span></a>
+  <a href="#crm/signals" data-v="crm" data-sub="signals"><span class="nav-link-main"><i data-lucide="radar" class="ui-icon" aria-hidden="true"></i><span>Signals</span></span><span class="n nav-status" id="n-signals"></span></a>
   <a href="#crm/workflows" data-v="crm" data-sub="workflows"><span class="nav-link-main"><i data-lucide="git-branch-plus" class="ui-icon" aria-hidden="true"></i><span>Workflows</span></span></a>
   <div class="grp">SOCIAL</div>
   <a href="#crm/facebook" data-v="crm" data-sub="facebook"><span class="nav-link-main"><i data-lucide="messages-square" class="ui-icon" aria-hidden="true"></i><span>Facebook</span></span></a>
   <a href="#crm/youtube" data-v="crm" data-sub="youtube"><span class="nav-link-main"><i data-lucide="play-circle" class="ui-icon" aria-hidden="true"></i><span>YouTube</span></span></a>
+  <a href="#crm/affiliate" data-v="crm" data-sub="affiliate"><span class="nav-link-main"><i data-lucide="link-2" class="ui-icon" aria-hidden="true"></i><span>Affiliate</span></span></a>
   <div id="nav-group-system">
     <div class="grp">System</div>
     <a href="#overview" data-v="overview"><span class="nav-link-main"><i data-lucide="layout-grid" class="ui-icon" aria-hidden="true"></i><span>Overview</span></span></a>
@@ -80,21 +82,24 @@
 <div class="resizer" id="dock-resizer" title="Drag to resize chat"></div>
 <aside id="dock">
   <div class="dockhead">
-    <span class="dt">Chat</span>
-    <span class="arch-status"></span>
-    <button id="dock-close" title="Collapse chat">&rsaquo;</button>
-  </div>
-  <div class="sesshead" style="padding:8px 2px 0">
     <button class="sessbtn" onclick="newChat()">+ New chat</button>
     <button class="sessbtn" onclick="toggleSessMenu(event)">History &#9662;</button>
     <button class="sessbtn teletoggle" id="teletoggle" onclick="toggleTele()" title="Show/hide per-turn stats: gate decision, seconds, iterations, tools">stats</button>
-    <button class="modelchip" id="modelchip" onclick="toggleModelMenu(event)" title="Switch the model for this chat">&hellip;</button>
+    <span class="arch-status"></span>
+    <button id="dock-close" title="Collapse chat">&rsaquo;</button>
   </div>
   <div class="chatlog" id="docklog"></div>
   <div class="chatbar">
-    <input id="dmsg" placeholder="Message Tini&hellip;" autocomplete="off">
-    <button id="mic" title="Click to talk — local Whisper, no cloud"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-    <button id="dsend">Send</button>
+    <div class="composer">
+      <input id="dmsg" placeholder="Message Tini&hellip;" autocomplete="off">
+      <div class="composer-row">
+        <button id="dplus" type="button" title="New chat" aria-label="New chat" onclick="newChat()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+        <span class="composer-gap"></span>
+        <button class="modelchip" id="modelchip" onclick="toggleModelMenu(event)" title="Switch the model for this chat">&hellip;</button>
+        <button id="mic" type="button" title="Click to talk — local Whisper, no cloud" aria-label="Voice input"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button id="dsend" type="button" title="Send" aria-label="Send"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+      </div>
+    </div>
   </div>
 </aside>
 <button id="nav-reopen" title="Show sidebar">&#9776;</button>
@@ -107,7 +112,7 @@
     <h1 id="auth-title">Sign in</h1><p id="auth-copy" class="meta"></p>
     <label class="fld">Username<input id="auth-user" required autocomplete="username"></label>
     <label class="fld">Password<input id="auth-pass" type="password" minlength="12" required autocomplete="current-password"></label>
-    <button class="save" id="auth-submit">Sign in</button><span id="auth-error" class="meta"></span>
+    <button class="save login" id="auth-submit">Sign in</button><span id="auth-error" class="meta"></span>
   </form>
 </div>
 <!-- Frontend is split into focused classic scripts sharing one global scope
@@ -121,14 +126,20 @@
 <script src="/static/js/diagram.js"></script>
 <script src="/static/js/graph.js"></script>
 <script src="/static/js/views.js"></script>
+<script src="/static/js/overview_fx.js"></script>
+<script src="/static/js/retention.js"></script>
+<script src="/static/js/contacts.js"></script>
 <script src="/static/js/radar.js"></script>
 <script src="/static/js/workflows.js"></script>
 <script src="/static/js/subagents.js"></script>
 <script src="/static/js/agents.js"></script>
+<script src="/static/js/kgraph.js"></script>
+<script src="/static/js/affiliate.js"></script>
 <script src="/static/js/feedback.js"></script>
 <script src="/static/js/auth.js"></script>
 <script src="/static/js/compare.js"></script>
 <script src="/static/js/jev.js"></script>
 <script src="/static/js/dock.js"></script>
+<script src="/static/js/bun.js"></script>
 <script src="/static/js/markdown_graph.js"></script>
 <script src="/static/js/main.js"></script></body></html>

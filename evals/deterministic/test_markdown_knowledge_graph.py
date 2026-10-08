@@ -23,6 +23,7 @@ def test_markdown_link_extraction_and_resolution():
     const code = fs.readFileSync('{MARKDOWN_GRAPH_JS.as_posix()}', 'utf8');
     const sandbox = {{
       console: console,
+      setTimeout: () => 0,   // markdown_graph.js schedules a folder restore on load
       Set: Set,
       Map: Map,
       Object: Object,
@@ -116,6 +117,7 @@ def test_vault_graph_model_builder():
     const code = fs.readFileSync('{MARKDOWN_GRAPH_JS.as_posix()}', 'utf8');
     const sandbox = {{
       console: console,
+      setTimeout: () => 0,   // markdown_graph.js schedules a folder restore on load
       Set: Set,
       Map: Map,
       Object: Object,

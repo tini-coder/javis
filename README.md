@@ -45,6 +45,12 @@ uv run tini                             # talk to your Tini in the terminal
 uv run tini dashboard                   # …or the browser cockpit → localhost:9000
 ```
 
+Using the dashboard integrations (YouTube, Google Calendar, MCP, Telegram, Discord,
+WhatsApp, Notion)? Run `make install` (`uv sync`) instead of the `uv pip install` line: it
+installs all of their extras and keeps them. An extra added by hand with `uv pip install`
+is removed again by the next `uv sync`; heavy ones (voice, tracing, arena) stay opt-in with
+`uv sync --extra <name>`.
+
 `uv run tini …` needs **no venv activation**. Three ways to run it:
 
 | Command | When |

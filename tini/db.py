@@ -6,8 +6,11 @@ Open it yourself anytime:  sqlite3 .tini/state.db '.tables'
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
+
+from tini.services.lead_scoring import LEARNER_KEYWORDS
 
 SCHEMA = """
 -- Flagship-task artifact: events the calendar tool creates. The deterministic
@@ -162,6 +165,84 @@ CREATE TABLE IF NOT EXISTS social_leads (
     is_demo INTEGER DEFAULT 0
 );
 
+-- A lead that became a customer (tini/services/contacts.py). One contact per lead.
+CREATE TABLE IF NOT EXISTS contacts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    company_name TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    phone TEXT DEFAULT '',
+    source_lead_id INTEGER UNIQUE REFERENCES social_leads(id) ON DELETE SET NULL,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
+-- Enterprise knowledge graph (tini/memory/graph/): entities, other names for them, and
+-- typed relations. Every edge carries the record it came from (source_ref).
+CREATE TABLE IF NOT EXISTS kg_entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    key TEXT NOT NULL,                 -- email, else the accent-free lowercase name
+    props TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now')),
+    UNIQUE (type, key)
+);
+-- Words about each entity (name + what is known), searchable by content. rowid = kg_entities.id.
+CREATE VIRTUAL TABLE IF NOT EXISTS kg_entities_fts USING fts5(name, body);
+CREATE TABLE IF NOT EXISTS kg_aliases (
+    alias_key TEXT PRIMARY KEY,
+    entity_id INTEGER NOT NULL REFERENCES kg_entities(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS kg_edges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    src INTEGER NOT NULL REFERENCES kg_entities(id) ON DELETE CASCADE,
+    rel TEXT NOT NULL,
+    dst INTEGER NOT NULL REFERENCES kg_entities(id) ON DELETE CASCADE,
+    ts TEXT NOT NULL DEFAULT (datetime('now')),
+    source_ref TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',   -- active | superseded
+    props TEXT NOT NULL DEFAULT '{}',
+    UNIQUE (src, rel, dst, source_ref)
+);
+-- Triples a model proposed from chat that were not confident enough to write directly.
+CREATE TABLE IF NOT EXISTS kg_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    src_type TEXT NOT NULL, src_name TEXT NOT NULL,
+    rel TEXT NOT NULL,
+    dst_type TEXT NOT NULL, dst_name TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    source_ref TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | rejected
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_kg_edges_src ON kg_edges(src);
+CREATE INDEX IF NOT EXISTS idx_kg_edges_dst ON kg_edges(dst);
+
+-- Contact retention (tini/services/retention.py): monthly renewal payments per contact, and the
+-- drafts a bulk "win them back" action creates. Drafts are only ever written, never sent.
+CREATE TABLE IF NOT EXISTS contact_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    paid_at TEXT NOT NULL,                   -- ISO date
+    amount INTEGER NOT NULL,                 -- dong
+    product TEXT DEFAULT '',
+    is_demo INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_contact_payments ON contact_payments(contact_id, paid_at);
+CREATE TABLE IF NOT EXISTS crm_contact_drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    batch_id TEXT NOT NULL,
+    channel TEXT NOT NULL DEFAULT 'email',
+    subject TEXT DEFAULT '',
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending | sent | discarded
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_contact_drafts_batch ON crm_contact_drafts(batch_id);
+
 -- Affiliate: programs being watched/joined, the links we publish, monthly numbers per link.
 -- A link can point at the content it lives in (content_ref) and the lead it was sent to (lead_id).
 CREATE TABLE IF NOT EXISTS affiliate_programs (
@@ -197,6 +278,25 @@ CREATE TABLE IF NOT EXISTS affiliate_stats (
     conversions INTEGER DEFAULT 0,
     earnings REAL DEFAULT 0,
     PRIMARY KEY (link_id, month)
+);
+
+-- Content radar: one run per scan, one row per idea (tini/ops/radar_ideas.py)
+CREATE TABLE IF NOT EXISTS radar_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    source_file TEXT,
+    notes_md TEXT DEFAULT '',
+    idea_count INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS radar_ideas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES radar_runs(id),
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    fields_json TEXT DEFAULT '[]',
+    flagged INTEGER DEFAULT 0,
+    flagged_at TEXT
 );
 
 -- Knowledge source brain: user-managed source records and immutable versions
@@ -368,6 +468,7 @@ CREATE TABLE IF NOT EXISTS background_agents (
     every_minutes INTEGER DEFAULT 60,
     daily_at TEXT DEFAULT '08:00',               -- HH:MM, machine local time
     notify_level TEXT NOT NULL DEFAULT 'warning',
+    icon TEXT NOT NULL DEFAULT 'bot',            -- one of background.AGENT_ICONS
     enabled INTEGER NOT NULL DEFAULT 0,
     running INTEGER NOT NULL DEFAULT 0,
     next_run_at TEXT,                            -- local ISO time
@@ -523,6 +624,18 @@ CREATE TABLE IF NOT EXISTS signal_crm_handoffs (
 def _migrate(conn: sqlite3.Connection) -> None:
     """Additive, idempotent column upgrades for databases created before a
     column existed. SQLite has no 'ADD COLUMN IF NOT EXISTS', so we check."""
+    contact_cols = {r[1] for r in conn.execute("PRAGMA table_info(contacts)").fetchall()}
+    if "is_demo" not in contact_cols:
+        # sample contacts for the retention block are flagged so they can be hidden or removed alone
+        conn.execute("ALTER TABLE contacts ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
+    agent_cols = {r[1] for r in conn.execute("PRAGMA table_info(background_agents)").fetchall()}
+    if "icon" not in agent_cols:
+        # each kind of background agent has its own icon on the overview timeline
+        conn.execute("ALTER TABLE background_agents ADD COLUMN icon TEXT NOT NULL DEFAULT 'bot'")
+        for agent_id, icon in (("lead-watcher", "users"), ("inbox-watcher", "mail"), ("niche-news", "newspaper")):
+            conn.execute("UPDATE background_agents SET icon = ? WHERE id = ?", (icon, agent_id))
+        conn.commit()
     cols = {r[1] for r in conn.execute("PRAGMA table_info(chat_log)").fetchall()}
     if "session_id" not in cols:
         conn.execute("ALTER TABLE chat_log ADD COLUMN session_id TEXT DEFAULT 'default'")
@@ -573,6 +686,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "UPDATE social_leads SET is_demo = 1 WHERE channel_id = 'linkedin' "
         "AND external_post_id IS NULL AND is_demo = 0"
     )
+    conn.executemany(
+        "UPDATE social_leads SET is_demo = 1 WHERE author_name = ? AND content_snippet = ? "
+        "AND external_post_id IS NULL AND is_demo = 0",
+        SAMPLE_LEAD_KEYS,
+    )
     source_cols = {r[1] for r in conn.execute("PRAGMA table_info(knowledge_sources)").fetchall()}
     if "pending_version_id" not in source_cols:
         conn.execute("ALTER TABLE knowledge_sources ADD COLUMN pending_version_id TEXT")
@@ -610,6 +728,19 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+# The UI mock-up rows connect() inserts into an empty leads table. They are illustrations,
+# not leads: _migrate() flags them is_demo=1 (by author + text, so a real lead is never
+# touched) and the stats, the agent's list_leads and the dashboard treat them accordingly.
+SAMPLE_LEAD_KEYS = [
+    ("Nguyễn Minh", "Đang hỏi mua căn 2PN Vinhomes Grand Park, ngân sách 3.2 tỷ"),
+    ("Trần Thu Hà", "Trưởng phòng Nhân sự đang tìm phần mềm quản lý tuyển dụng cho công ty 200 nhân sự"),
+    ("Lê Hoàng Phúc", "Hỏi khoá học tiếng Anh giao tiếp cho con lớp 6, khu vực Cầu Giấy"),
+    ("Cơ sở Fine Dining An Nhiên", "Nhà hàng cao cấp Quận 1 — tiềm năng cung cấp suất ăn & rượu vang"),
+    ("Phạm Quốc Dũng", "Cần báo giá gói bảo hiểm sức khoẻ cho gia đình 4 người, quyến quyền lợi cao"),
+    ("Đỗ Thảo Ngân", "Tìm xưởng gia công mỹ phẩm handmade số lượng nhỏ để khởi nghiệp"),
+]
+
+
 def connect(home: Path, check_same_thread: bool = True) -> sqlite3.Connection:
     # check_same_thread=False lets the dashboard's threaded HTTP server reuse
     # one agent connection across worker threads (guarded by a lock). busy_timeout
@@ -621,7 +752,12 @@ def connect(home: Path, check_same_thread: bool = True) -> sqlite3.Connection:
     _seed_auth_roles(conn)
     _seed_social_channels(conn)
     _migrate(conn)
+    from tini.services.contacts import convert_won_leads
+    convert_won_leads(conn)
     return conn
+
+
+_LEARNER_KEYWORDS_JSON = json.dumps(LEARNER_KEYWORDS, ensure_ascii=False)
 
 
 def _seed_social_channels(conn: sqlite3.Connection) -> None:
@@ -639,6 +775,42 @@ def _seed_social_channels(conn: sqlite3.Connection) -> None:
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         channels
     )
+
+    # Public-feed channels (scanners/feeds.py). The keywords and sources are starting points:
+    # tune them on the Scan page. Measured 2026-10-04: exact phrases such as "alternative to
+    # zapier" or "looking for crm" matched nothing on HN or GitHub in 30 days, loose words
+    # matched only noise, so these are the phrases that returned a few real posts. Voz feeds
+    # carry titles only, so they score less reliably.
+    feed_channels = [
+        ("rss", "RSS, Reddit & Diễn đàn", "RSS",
+         "Đọc RSS miễn phí: subreddit, box Voz, Google Alerts, F5Bot/Syften, blog. Không cần đăng nhập",
+         _LEARNER_KEYWORDS_JSON,
+         '["https://www.reddit.com/r/n8n/new.rss?limit=50", "https://www.reddit.com/r/automation/new.rss?limit=50", '
+         '"https://www.reddit.com/r/SaaS/new.rss?limit=50", "https://www.reddit.com/r/learnprogramming/new.rss?limit=50", '
+         '"https://www.reddit.com/r/vietnam/new.rss?limit=50", "https://voz.vn/f/lap-trinh-cntt.91/index.rss", '
+         '"https://voz.vn/f/phan-mem.13/index.rss", "https://voz.vn/f/tuyen-dung-tim-viec.95/index.rss"]'),
+        ("hn", "Hacker News", "HN", "Bài viết và bình luận Hacker News theo từ khóa (API Algolia, không cần key)",
+         _LEARNER_KEYWORDS_JSON, "[]"),
+        ("github", "GitHub Issues", "GH", "Issue đang mở theo từ khóa (API GitHub; GITHUB_TOKEN để tăng hạn mức)",
+         _LEARNER_KEYWORDS_JSON, "[]"),
+    ]
+    conn.executemany(
+        """INSERT OR IGNORE INTO social_channels
+           (id, name, icon, description, last_scanned_at, status, target_keywords, target_sources)
+           VALUES (?, ?, ?, ?, NULL, 'ACTIVE', ?, ?)""",
+        feed_channels,
+    )
+
+    # Channels still on an empty or the previous default keyword list move to the learner
+    # keywords; anything the user edited is left alone.
+    conn.execute(
+        "UPDATE social_channels SET target_keywords = ? WHERE target_keywords IN ('[]', '') OR target_keywords IN "
+        "('[\"n8n\", \"chatbot for\", \"looking for a developer\", \"hire a developer\"]', "
+        "'[\"looking for a developer\", \"hire a developer\", \"n8n consultant\", \"looking for an automation\"]', "
+        "'[\"khóa học\", \"lộ trình\", \"học lập trình\", \"tư vấn phần mềm\", \"chatbot\", \"automation\", \"n8n\", "
+        "\"AI agent\", \"looking for\", \"alternative\", \"recommend\"]')",
+        (_LEARNER_KEYWORDS_JSON,))
+    conn.commit()
 
     # Seed segments if empty
     seg_check = conn.execute("SELECT COUNT(*) FROM lead_segments").fetchone()[0]

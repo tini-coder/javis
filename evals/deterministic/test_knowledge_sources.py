@@ -252,16 +252,19 @@ def test_sequence_builder_is_nested_under_knowledge_without_crm_tabs():
     views = (root / "js" / "views.js").read_text(encoding="utf-8")
     main = (root / "js" / "main.js").read_text(encoding="utf-8")
     index = (root / "index.html").read_text(encoding="utf-8")
-    assert 'href="#crm/knowledge/sequence"' in index
-    assert 'data-sub="knowledge/sequence"' in index
+    # The sidebar no longer lists Sequence (the nav was reorganised around Workflows); the
+    # route itself must keep working for bookmarks and links.
+    assert 'href="#crm/workflows"' in index
+    assert 'href="#crm/knowledge/sequence"' not in index
     assert 'let subRaw = routeParts.join("/");' in main
     assert 'activeSub === "knowledge/sequence"' in views
-    assert "function sequenceAddNode(type" in views
-    assert "function sequenceValidate()" in views
-    assert "function sequenceToggleConnect()" in views
-    assert "function sequenceDeleteEdge(from, to, event)" in views
-    assert "Click to remove connection" in views
     assert "sequence-stop" not in views
+    # The builder itself moved to workflows.js when workflows became server-side.
+    workflows = (root / "js" / "workflows.js").read_text(encoding="utf-8")
+    assert "function sequenceAddNode(type" in workflows
+    assert "function sequenceDeleteNode(id)" in workflows
+    assert "function sequenceDeleteEdge(from, to)" in workflows
+    assert "Click to remove" in workflows
 
 
 def test_dashboard_exposes_drive_sync_route():
@@ -369,7 +372,10 @@ def test_google_drive_rejects_client_only_json(tmp_path: Path):
         google_drive.connect_from_file(tmp_path, credential_file)
 
 
-def test_google_drive_rejects_web_oauth_client_for_loopback_flow(tmp_path: Path):
+def test_google_drive_rejects_web_oauth_client_for_loopback_flow(tmp_path: Path, monkeypatch):
+    # A developer's .env can point this at real credentials, which made the test run the live
+    # OAuth consent flow (a browser window and a 60s wait) instead of the check under test.
+    monkeypatch.delenv("GOOGLE_DRIVE_CREDENTIALS_FILE", raising=False)
     credential_file = tmp_path / "credentials.json"
     credential_file.write_text('{"web":{"client_id":"client"}}', encoding="utf-8")
 
