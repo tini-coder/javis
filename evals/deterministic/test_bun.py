@@ -56,6 +56,14 @@ def test_it_reacts_to_the_pointer_a_click_and_the_chat():
     assert "BUN_SLEEP_AFTER_MS" in SRC and "!s.thinking" in SRC, "it dozes off when left alone, but never while Tini is working"
 
 
+def test_it_is_a_small_peach_dome_with_chevron_eyes_when_petted_and_no_steam():
+    assert "steam" not in SRC.split("function bunEnsureStyle")[0].split("// ---- the drawing")[1], "no steam in the drawing"
+    assert ".bun-steam" not in SRC and "@keyframes bun-steam" not in SRC
+    assert ".bun-wrap{position:relative;width:56px;height:50px}" in SRC, "half the first version's 112x108"
+    assert 'M-8-8L7 0L-8 8' in SRC and 'M8-8L-7 0L8 8' in SRC, "the petted eyes are > and <"
+    assert "bun-mouth-open" in SRC and "#ff8a9b" in SRC, "a wide open smile with a tongue"
+
+
 def test_it_respects_reduced_motion_and_uses_no_emoji():
     assert "prefers-reduced-motion" in SRC and "if (s.reduced) return;" in SRC, "no animation loop for people who ask for none"
     assert "|| bunState.reduced ||" in SRC, "no hearts either"
