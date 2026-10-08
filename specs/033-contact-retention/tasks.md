@@ -14,14 +14,14 @@
 - [x] T13a Hàm thuần (thang log, hexbin, màu theo đa số) + test Node
 
 ## Phase 3 — Tương tác như video (FR-17b, 19, 20, 26, 28, 29, 30, 31)
-- [ ] T9 Mô hình miền/lựa chọn: `view {x0,x1,y0,y1}` + vị ngữ lọc; `rtScale` nhận miền; chấm tròn/hexbin tính lại theo miền
-- [ ] T10 Kéo chọn = zoom: khung nét đứt, con trỏ chữ thập, "Kéo để zoom", khung < 6px là nhấp; Esc / Clear / nhấp ra ngoài
-- [ ] T11 Hai chip lọc dạng công tắc (Quá hạn; Quá hạn, trên N) + zoom theo nhóm
-- [ ] T12 Thanh tóm tắt "N đã chọn · tổng chi · M quá hạn · Clear" + nút CTA
-- [ ] T13 `POST /api/crm/contacts/rows {ids}`: bảng theo vùng chọn (4 dòng), chân bảng "Và N nữa, M/N quá chu kỳ"; cột Since; ô "Lần trả cuối" hổ phách
-- [ ] T14 Nhãn trục theo miền (FR-30) + chú giải "Ít hơn ... nhiều hơn" đổi theo nhóm; tiêu đề khối + nhãn "N khách quen" (FR-31)
-- [ ] T15 Avatar ở hàng bảng + avatar chart bấm được, chỉ avatar trong miền (FR-29)
-- [ ] T16 Test: hàm miền/lọc/chọn thuần bằng Node; số liệu vùng chọn khớp tính tay
+- [x] T9 Mô hình miền/lựa chọn: `view {x0,x1,y0,y1}` + vị ngữ lọc; `rtScale` nhận miền; chấm tròn/hexbin tính lại theo miền
+- [x] T10 Kéo chọn = zoom: khung nét đứt, con trỏ chữ thập, "Kéo để zoom", khung < 6px là nhấp; Esc / Clear / nhấp ra ngoài
+- [x] T11 Hai chip lọc dạng công tắc (Quá hạn; Quá hạn, trên N) + zoom theo nhóm
+- [x] T12 Thanh tóm tắt "N đã chọn · tổng chi · M quá hạn · Bỏ chọn" (nút CTA chuyển sang T18, vì chưa có hộp xác nhận thì nút sẽ là nút chết)
+- [x] T13 `POST /api/crm/contacts/rows {ids}`: bảng theo vùng chọn (4 dòng), chân bảng "Và N nữa, M/N quá chu kỳ"; cột Since; ô "Lần trả cuối" hổ phách
+- [x] T14 Nhãn trục theo miền (FR-30) + chú giải "Ít hơn ... nhiều hơn" đổi theo nhóm; tiêu đề khối + nhãn "N khách quen" (FR-31)
+- [x] T15 Avatar ở hàng bảng + avatar chart bấm được, chỉ avatar trong miền (FR-29)
+- [x] T16 Test: hàm miền/lọc/chọn thuần bằng Node; số liệu vùng chọn khớp tính tay
 
 ## Phase 4 — Ưu đãi và ngăn phải (FR-14, 22, 23, 33)
 - [ ] T17 `retention.draft_batch`: lời nhắn + mã riêng từng contact, hạn dùng; `POST /api/crm/contacts/drafts`, `/drafts/discard`, `/drafts/sent`

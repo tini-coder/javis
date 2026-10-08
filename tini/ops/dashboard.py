@@ -2189,6 +2189,18 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
             self._send_json({"ok": True, "lead_id": lead_id, "status": new_status})
             return
+        if self.path == "/api/crm/contacts/rows":
+            try:
+                ids = [int(i) for i in json.loads(self.rfile.read(length) or "{}").get("ids", [])][:5000]
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self._send_json({"error": "ids must be a list of integers"}, 400)
+                return
+            conn, _ = self._db_user()
+            try:
+                self._send_json(retention.rows_for(conn, ids, date.today()))
+            finally:
+                conn.close()
+            return
         if self.path in ("/api/crm/contacts/demo", "/api/crm/contacts/demo/clear"):
             conn, _ = self._db_user()
             try:

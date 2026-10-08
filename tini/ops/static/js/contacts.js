@@ -10,6 +10,8 @@ let crmContactsLoaded = false;
 let crmContactDemo = (() => { try { return localStorage.getItem("tini-contacts-demo"); } catch (e) { return null; } })();   // "1" | "0" | null
 let crmRetentionOpen = (() => { try { return localStorage.getItem("tini-retention-open") !== "0"; } catch (e) { return true; } })();
 let crmSearchTimer = null;
+let crmSelRows = null;          // table rows for the chart selection ({contacts, total}), or null when nothing is selected
+let crmSelTimer = null, crmSelToken = 0;
 
 function crmStore(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* storage off: lasts until reload */ } }
 
@@ -20,7 +22,7 @@ async function loadCrmContacts(opts = {}) {
     const data = await (await fetch("/api/crm/contacts?" + params)).json();
     crmContacts = data.contacts || [];
     crmContactTotal = data.total || 0;
-    if (data.retention) crmRetention = data.retention;
+    if (data.retention) { crmRetention = data.retention; rtReset(); crmSelRows = null; }   // new data: back to the whole picture
     if (D && D.crm_counts && typeof data.real_total === "number") { D.crm_counts.contacts = data.real_total; paintCrmCounts(); }
     // First visit with no real payments but sample contacts on file: show the samples instead of an empty chart.
     if (crmContactDemo === null && crmRetention && !crmRetention.has_payments && crmRetention.has_demo) {
@@ -44,6 +46,26 @@ function paintCrmContactRows() {   // search results: only the table body, so th
   const foot = document.getElementById("crm-contacts-foot");
   if (foot) foot.innerHTML = crmContactFootHTML();
 }
+
+function crmRepaintBlock() {
+  const el = document.getElementById("rt-block");
+  if (el && crmRetention) el.outerHTML = renderRetentionHTML(crmRetention, {open: crmRetentionOpen, demo: crmContactDemo === "1"});
+}
+// The chart's window or filter changed: redraw it now, and fetch the table rows of whoever is inside.
+function crmRetentionChanged() {
+  crmRepaintBlock();
+  const ids = rtSelectionIds();
+  clearTimeout(crmSelTimer);
+  const token = ++crmSelToken;
+  if (!ids) { crmSelRows = null; paintCrmContactRows(); return; }
+  crmSelTimer = setTimeout(async () => {
+    try {
+      const data = await (await fetch("/api/crm/contacts/rows", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ids})})).json();
+      if (token === crmSelToken) { crmSelRows = data; paintCrmContactRows(); }   // a newer selection may already be on its way
+    } catch (e) { console.error("Failed to load the selection:", e); }
+  }, 120);
+}
+rtState.onChange = crmRetentionChanged;
 
 // ---- the block's controls
 function crmToggleRetention() { crmRetentionOpen = !crmRetentionOpen; crmStore("tini-retention-open", crmRetentionOpen ? "1" : "0"); paintCrmContacts(); }
@@ -70,15 +92,18 @@ function crmNextHTML(c) {
   return `<span class="rt-st ${c.status}"><i></i>${label}</span><br><span class="rt-sub">${sub}</span>`;
 }
 
+function crmShownContacts() { return crmSelRows ? crmSelRows.contacts : crmContacts; }
+
 function crmContactRowsHTML() {
-  if (!crmContacts.length) {
-    return `<tr><td colspan="9" class="meta" style="text-align:center;padding:24px">${
+  const shown = crmShownContacts();
+  if (!shown.length) {
+    return `<tr><td colspan="10" class="meta" style="text-align:center;padding:24px">${
       crmContactsLoaded ? (crmContactQuery.trim() ? "Không có contact nào khớp." : "Chưa có contact. Một lead chuyển sang Thành công sẽ tự thành contact.") : "Đang tải..."}</td></tr>`;
   }
   const dash = `<span style="color:var(--ink3)">-</span>`;
-  return crmContacts.map((c, idx) => {
+  return shown.map((c, idx) => {
     const url = getLeadPostUrl({post_url: c.post_url, author_profile_url: c.author_profile_url, channel_id: c.channel_id});
-    const nameInner = `<span class="${esc(c.channel_id || "")}">${c.channel_id ? socialChannelIcon(c.channel_id) : icon("user")}</span>`
+    const nameInner = rtAvatar(c.name) + (c.channel_id ? `<span class="${esc(c.channel_id)}">${socialChannelIcon(c.channel_id)}</span>` : "")
       + `<b style="font-size:13.5px;color:var(--ink)">${esc(c.name)}</b>${c.is_demo ? '<span class="rt-demo" title="Dữ liệu mẫu">demo</span>' : ""}`;
     const name = c.source_lead_id && url
       ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="crm-name-cell" onclick="event.stopPropagation()">${nameInner}</a>`
@@ -87,11 +112,13 @@ function crmContactRowsHTML() {
     const email = c.email && !c.is_demo ? `<span style="color:var(--accent);font-weight:500">${icon("mail")} ${esc(c.email)}</span>` : "";
     const contact = phone || email ? `<div style="display:flex;flex-direction:column;gap:2px">${email}${phone}</div>` : dash;
     const money = c.status ? `<b>${rtMoney(c.lifetime)}</b><br><span class="rt-sub">${c.orders} lần trả</span>` : dash;
-    const last = c.status ? `${crmAgo(c.since_last)}<br><span class="rt-sub">thường mỗi ${Math.round(c.gap)} ngày</span>` : dash;
+    const last = c.status ? `<span class="${c.past_due ? "rt-late" : ""}">${crmAgo(c.since_last)}</span><br><span class="rt-sub">thường mỗi ${Math.round(c.gap)} ngày</span>` : dash;
+    const since = c.first_paid ? esc(c.first_paid.slice(0, 7)) : dash;
     return `<tr class="rt-row" onclick="crmOpenDrawer(${c.id})">
       <td style="color:var(--ink3);font-size:12px">${idx + 1}</td>
       <td>${name}</td>
       <td style="font-size:12.5px;color:var(--ink2)">${esc(c.company_name) || dash}</td>
+      <td style="font-size:12px;color:var(--ink2)">${since}</td>
       <td style="font-size:12.5px">${money}</td>
       <td style="font-size:12.5px">${last}</td>
       <td style="font-size:12.5px">${crmNextHTML(c)}</td>
@@ -103,12 +130,17 @@ function crmContactRowsHTML() {
   }).join("");
 }
 function crmContactFootHTML() {
+  if (crmSelRows && crmRetention && crmRetention.points.length) {
+    const st = rtCurrent().stats, more = st.count - crmSelRows.contacts.length;
+    return more > 0 ? `<div class="meta" style="padding:10px 4px">Và ${more.toLocaleString("vi-VN")} contact nữa, ${st.late.toLocaleString("vi-VN")} trong ${st.count.toLocaleString("vi-VN")} đã quá chu kỳ thường lệ.</div>` : "";
+  }
   const more = crmContactTotal - crmContacts.length;
   return more > 0 ? `<div class="meta" style="padding:10px 4px">Và ${more} contact nữa, sắp theo tổng chi giảm dần. Tìm theo tên để thu hẹp.</div>` : "";
 }
 
 function crmContactSearch(value) {
   crmContactQuery = value;
+  if (rtState.view || rtState.filter) { rtReset(); crmSelRows = null; crmRepaintBlock(); }   // a search replaces the chart selection
   clearTimeout(crmSearchTimer);
   crmSearchTimer = setTimeout(() => loadCrmContacts({rowsOnly: true}), 250);   // rows only; the chart data is not re-sent
 }
@@ -145,7 +177,11 @@ async function crmOpenDrawer(id) {
     ${status}${history}`;
   document.body.appendChild(drawer);
 }
-document.addEventListener("keydown", e => { if (e.key === "Escape") crmCloseDrawer(); });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (document.getElementById("rt-drawer")) crmCloseDrawer();
+  else if (rtState.view || rtState.filter) rtClear();
+});
 
 // ---- the page
 function renderCrmContactsHTML() {
@@ -175,7 +211,7 @@ function renderCrmContactsHTML() {
     <div class="scrolly" style="max-height:65vh">
       <table>
         <thead><tr>
-          <th style="width:40px">STT</th><th>Tên</th><th>Công ty</th><th>Tổng chi</th><th>Lần trả cuối</th><th>Gia hạn</th><th>Liên hệ</th><th>Từ lead</th><th>Ngày tạo</th>
+          <th style="width:40px">STT</th><th>Tên</th><th>Công ty</th><th>Since</th><th>Tổng chi</th><th>Lần trả cuối</th><th>Gia hạn</th><th>Liên hệ</th><th>Từ lead</th><th>Ngày tạo</th>
         </tr></thead>
         <tbody id="crm-contacts-body">${crmContactRowsHTML()}</tbody>
       </table>

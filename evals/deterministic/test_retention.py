@@ -94,7 +94,7 @@ def test_the_headline_names_the_two_most_valuable_late_contacts_and_their_averag
 
 
 def test_money_is_written_the_vietnamese_short_way():
-    assert [retention.format_vnd(n) for n in (450, 299_000, 1_200_000, 2_000_000, 43_668_000)] == ["450", "299k", "1,2tr", "2tr", "43,7tr"]
+    assert [retention.format_vnd(n) for n in (450, 299_000, 1_200_000, 2_000_000, 43_668_000, 2_300_000_000)] == ["450", "299k", "1,2tr", "2tr", "43,7tr", "2,3tỷ"]
 
 
 # ---- the sample data
@@ -202,3 +202,19 @@ def test_contact_detail_carries_contact_info_and_the_payment_history(conn):
     assert d["contact"]["email"] == "d@example.com" and d["figures"]["orders"] == 3
     assert [p["amount"] for p in d["payments"]] == [599_000] * 3 and d["payments"][0]["paid_at"] > d["payments"][-1]["paid_at"]
     assert retention.contact_detail(conn, 99999, TODAY) is None
+
+
+def test_rows_for_a_selection_are_the_richest_first_with_the_total_asked(conn):
+    ids = [_contact(conn, f"P{i}", [((TODAY - timedelta(days=30 * k)).isoformat(), 100_000 * (i + 1)) for k in range(1, 4)], 0)
+           for i in range(15)]
+    out = retention.rows_for(conn, ids + [99999], TODAY)
+    assert out["total"] == 15 and len(out["contacts"]) == retention.SELECTION_ROWS
+    lifetimes = [c["lifetime"] for c in out["contacts"]]
+    assert lifetimes == sorted(lifetimes, reverse=True) and lifetimes[0] == 3 * 1_500_000
+    assert "first_paid" in out["contacts"][0] and retention.rows_for(conn, [], TODAY) == {"contacts": [], "total": 0}
+
+
+def test_the_payload_offers_enough_avatars_for_a_zoomed_view(conn):
+    retention.seed_demo(conn, TODAY, n=80)
+    r = retention.contacts_page(conn, TODAY, include_demo=True)["retention"]
+    assert len(r["avatars"]) == retention.AVATAR_POOL and r["avatars"][0]["name"]

@@ -64,7 +64,9 @@ def portfolio(conn: sqlite3.Connection, today: date, include_demo: bool = False)
 
 
 def format_vnd(amount: int) -> str:
-    """299000 -> '299k', 1200000 -> '1,2tr', 450 -> '450'."""
+    """299000 -> '299k', 1200000 -> '1,2tr', 2300000000 -> '2,3tỷ', 450 -> '450'."""
+    if amount >= 1_000_000_000:
+        return f"{amount / 1_000_000_000:.1f}".rstrip("0").rstrip(".").replace(".", ",") + "tỷ"
     if amount >= 1_000_000:
         text = f"{amount / 1_000_000:.1f}".rstrip("0").rstrip(".").replace(".", ",")
         return f"{text}tr"
@@ -153,7 +155,10 @@ def clear_demo(conn: sqlite3.Connection) -> dict:
 # --- what the Contact page asks for -----------------------------------------------------------
 
 PAGE_ROWS = 100
-_FIGURES = ("orders", "lifetime", "gap", "since_last", "ratio", "status", "past_due", "last_paid", "next_due", "days_late")
+AVATAR_POOL = 40          # richest contacts whose names the chart may need as avatars
+SELECTION_ROWS = 10       # rows the table shows for a chart selection
+_FIGURES = ("orders", "lifetime", "gap", "since_last", "ratio", "status", "past_due", "first_paid", "last_paid",
+            "next_due", "days_late")
 
 
 def _matches(contact: dict, q: str) -> bool:
@@ -188,7 +193,7 @@ def contacts_page(conn: sqlite3.Connection, today: date, include_demo: bool = Fa
                    "without_history": len(everyone) - len(ranked)},
         "points": [{"id": p["id"], "ratio": round(p["ratio"], 3), "lifetime": p["lifetime"], "status": p["status"]}
                    for p in ranked],
-        "avatars": [{"id": p["id"], "name": p["name"], "status": p["status"]} for p in ranked[:6]],
+        "avatars": [{"id": p["id"], "name": p["name"], "status": p["status"]} for p in ranked[:AVATAR_POOL]],   # the page shows the top few of whatever is in view
         "has_demo": bool(conn.execute("SELECT 1 FROM contacts WHERE is_demo = 1 LIMIT 1").fetchone()),
         "has_payments": bool(ranked),
     }
@@ -204,3 +209,15 @@ def contact_detail(conn: sqlite3.Connection, contact_id: int, today: date) -> di
         "SELECT paid_at, amount, product FROM contact_payments WHERE contact_id = ? ORDER BY paid_at DESC", (contact_id,))]
     figures = summarize([(p["paid_at"], p["amount"]) for p in pays], today)
     return {"contact": found[0], "figures": figures, "payments": pays}
+
+
+def rows_for(conn: sqlite3.Connection, ids: list[int], today: date, limit: int = SELECTION_ROWS) -> dict:
+    """The table rows for a chart selection: the richest `limit` of `ids`, with their figures, plus how
+    many were asked for. Sample contacts are allowed here because the chart already decided what to show."""
+    wanted = {int(i) for i in ids}
+    people = {p["id"]: p for p in portfolio(conn, today, include_demo=True) if p["id"] in wanted}
+    rows = [c for c in list_contacts(conn, include_demo=True) if c["id"] in people]
+    for c in rows:
+        c.update({k: people[c["id"]][k] for k in _FIGURES})
+    rows.sort(key=lambda c: (-c["lifetime"], c["id"]))
+    return {"contacts": rows[:limit], "total": len(rows)}
