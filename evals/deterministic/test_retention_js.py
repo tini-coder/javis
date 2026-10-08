@@ -118,7 +118,7 @@ def test_the_legend_shows_only_the_groups_on_screen_and_drag_wiring_exists():
     assert "rt-avatar-hit" in code and "crmOpenDrawer(${a.id})" in code, "chart avatars open the drawer"
     contacts = (SRC / "contacts.js").read_text(encoding="utf-8")
     assert "rtState.onChange = crmRetentionChanged" in contacts and "/api/crm/contacts/rows" in contacts
-    assert "token === crmSelToken" in contacts, "a stale selection reply must not overwrite a newer one"
+    assert "token !== crmSelToken" in contacts, "a stale selection reply must not overwrite a newer one"
 
 
 # ---- zoom as a glide, bins that know their members, hover and click
