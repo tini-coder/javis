@@ -259,7 +259,8 @@
           padding:10px 12px;color:var(--ink);font:13px/1.5 var(--mono);resize:vertical;outline:none}
   .editor:focus{border-color:var(--accent)}
   tr .editor{min-height:52px}
-  .save{background:var(--accent);color:#fff;border:none;border-radius:7px;padding:8px 16px;font-weight:600;font-size:13px;cursor:pointer}
+  .save{background:var(--accent);color:#fff;border:none;border-radius:7px;padding:10px 16px;font-weight:600;font-size:13px;cursor:pointer; }
+  .save.login{ margin-top: 8px; width: 100%;}
   /* dirty-state: a save button is muted until there's an unsaved change */
   .save:disabled{opacity:.4;cursor:default}
   .save.ghost{background:transparent;color:var(--ink2);border:1px solid var(--line2)}
@@ -393,7 +394,7 @@
   .chatlog{display:flex;flex-direction:column;gap:10px}
   .bubble{align-self:flex-end;background:var(--accent);color:#fff;padding:8px 13px;
           border-radius:14px 14px 3px 14px;max-width:75%;font-size:13.5px}
-  .chatbar{display:flex;gap:10px;padding:12px 0;border-top:1px solid var(--line);
+  .chatbar{display:flex;gap:10px;padding:12px 0;
            background:var(--bg);position:sticky;bottom:0;min-width:0}
   /* the chat side-dock: chat from any tab, watch the harness in main */
   #dock{width:var(--dock-w,380px);flex-shrink:0;border-left:1px solid var(--line);
@@ -1826,6 +1827,15 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
   z-index: 30;
 }
 
+.crm-action-menu::before {   /* bridge the 8px gap so hover survives the move from the trigger */
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -10px;
+  height: 10px;
+}
+
 .crm-action-menu-wrap:hover .crm-action-menu,
 .crm-action-menu-wrap.open .crm-action-menu {
   opacity: 1;
@@ -2259,7 +2269,7 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 
 /* CRM overview, right column (views.js renderCrmOverviewHTML): three cards that
    share one header, list-row and empty-state style. */
-.ov-col{grid-column:3;display:flex;flex-direction:column;gap:16px;padding:24px 20px 24px 8px;min-width:0}
+.ov-col{grid-column:3;display:flex;flex-direction:column;gap:16px;padding:24px 0px 24px 8px;min-width:0}
 .ov-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .ov-card-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .ov-title{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink);white-space:nowrap}
@@ -2350,6 +2360,10 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .aff-kpi-v{font-size:20px;font-weight:650;margin-top:2px}
 .aff h3{margin:16px 0 6px;font-size:14px}
 
+.crm-page-head h2 { margin: 0 0 4px; font-size: 18px; font-weight: 700; color: var(--ink); }
+.crm-page-head p { margin: 0 0 12px; font-size: 13px; color: var(--ink3); }
+.crm-name-cell { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+
 /* Knowledge graph page (js/kgraph.js) */
 .kg-layout{display:grid;grid-template-columns:240px 1fr;gap:16px;align-items:start}
 .kg-list{display:flex;flex-direction:column;gap:4px;margin-top:8px;max-height:60vh;overflow:auto}
@@ -2362,7 +2376,7 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 
 /* Background agents as a timeline (CRM overview, 3rd column) */
 .ov-tl{display:flex;flex-direction:column}
-.ov-tl-row{position:relative;display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:start;padding:0 0 14px;text-decoration:none;color:inherit}
+.ov-tl-row{position:relative;display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:start;padding:0 0 18px;text-decoration:none;color:inherit}
 .ov-tl-row:last-child{padding-bottom:2px}
 .ov-tl-row:not(:last-child)::before{content:"";position:absolute;left:15px;top:36px;height:7px;width:1px;background:var(--line2)}
 .ov-tl-icon{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--ink)}
@@ -2370,7 +2384,7 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .ov-tl-icon.warn{background:#fdf4dc;color:#a8670a}
 .ov-tl-icon .ui-icon{width:17px;height:17px}
 .ov-tl-main{display:flex;flex-direction:column;gap:0;min-width:0;line-height:1.25}
-.ov-tl-main b{font-size:13px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-tl-main b{font-size:13px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap; margin-bottom: 2px}
 .ov-tl-main > span{font-size:11.5px;color:var(--ink3);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .ov-tl-main em{font-style:normal;font-weight:600}
 .ov-tl-main em.bad{color:var(--bad)}

@@ -625,6 +625,8 @@ function relativeTime(value) {
   return `${Math.floor(hours / 24)} ngày trước`;
 }
 function socialChannelIcon(channelId) {
+  const logos = {facebook: "Facebook", linkedin: "LinkedIn", hn: "Hacker News", github: "GitHub"};
+  if (logos[channelId]) return `<img class="ui-icon" src="/static/logos/connections/${channelId}.svg" alt="${logos[channelId]}" style="width:18px;height:18px">`;
   const icons = {
     facebook: "users",
     linkedin: "briefcase-business",
@@ -1580,12 +1582,7 @@ function renderCrmLeadsHTML() {
       <tr>
         <td style="color:var(--ink3);font-size:12px">${idx + 1}</td>
         <td>
-          <b style="font-size:13.5px;color:var(--ink);display:block">${esc(l.author_name)}${l.is_demo ? ' <span class="pill" title="Dữ liệu mẫu, không tính vào thống kê">demo</span>' : ""}</b>
-
-        </td>
-        <td>
-
-        <a href="${postUrl}" target="_blank" rel="noopener" class="post-link-btn" style="margin-top:3px;font-size:11px;"><span class=" ${l.channel_id}">${chIcon}</span></a>
+          <a href="${postUrl}" target="_blank" rel="noopener" class="crm-name-cell"><span class="${l.channel_id}">${chIcon}</span><b style="font-size:13.5px;color:var(--ink)">${esc(l.author_name)}</b>${l.is_demo ? ' <span class="pill" title="Dữ liệu mẫu, không tính vào thống kê">demo</span>' : ""}</a>
         </td>
         <td style="max-width:320px;white-space:normal;font-size:12.5px;color:var(--ink2)">
           ${esc(l.ai_reason || '✨ ' + l.content_snippet)}
@@ -1688,6 +1685,10 @@ function renderCrmLeadsHTML() {
   return `
     ${tilesHtml}
 
+    <div class="crm-page-head">
+      <h2>Lead</h2>
+      <p>Khách hàng tiềm năng quét được từ các kênh, kèm trạng thái và ý định mua.</p>
+    </div>
     <div class="crm-filter-bar">
       <div class="crm-filter-left">
         <div class="crm-search-box">
@@ -1717,7 +1718,6 @@ function renderCrmLeadsHTML() {
           <tr>
             <th style="width:40px">STT</th>
             <th>Tên khách hàng</th>
-            <th>Kênh</th>
             <th>Comment / AI Intent</th>
             <th>Liên hệ</th>
             <th>Trạng thái</th>
@@ -2874,7 +2874,7 @@ function renderCrmOverviewHTML() {
       <div class="ov-col${crmOverviewColClass()}">
         <section class="ov-card">
           <div class="ov-card-head">
-            <span class="ov-title">Cần xử lý</span>
+            <span class="ov-title">🔥 Cần xử lý</span>
             <span class="ov-sub">việc trễ · linear · email lọc bằng JEV</span>
           </div>
           <div id="crm-overdue">${crmOverdueHTML()}</div>

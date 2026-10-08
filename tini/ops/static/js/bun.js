@@ -236,7 +236,7 @@ function bunMount() {
   bunEnsureStyle();
   const stage = document.createElement("div");
   stage.id = "bun-stage"; stage.className = "bun-stage";
-  stage.innerHTML = `<div class="bun-wrap">${BUN_SVG}</div><div class="bun-label"><b>Bao</b><span id="bun-status">Sẵn sàng</span></div>`;
+  stage.innerHTML = `<div class="bun-wrap">${BUN_SVG}</div>`;
   head.insertAdjacentElement("afterend", stage);
   const s = bunState;
   s.stage = stage; s.svg = stage.querySelector("svg");
