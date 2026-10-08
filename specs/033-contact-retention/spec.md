@@ -109,15 +109,31 @@ Biểu đồ: trục ngang `ratio` kẹp trong [0, 2.5], nhãn "Vừa trả" / "
 |---|---|
 | FR-15 | Không thêm mục sidebar. Khối "Gia hạn" nằm giữa các ô số liệu và ô tìm kiếm của trang Contact, **thu gọn được** (nhớ lựa chọn trong trình duyệt). |
 | FR-16 | Dòng đầu: avatar chữ cái + câu `headline` + nhãn giá trị trung bình, nền nhạt như video. |
-| FR-17 | Biểu đồ hexbin SVG: ô lục giác đều; màu xanh (đúng hạn) và nâu (quá hạn) theo token màu hệ thống, **độ đậm = số contact trong ô**; chú giải "Fewer ... more customers"; vạch "Đến hạn"; lưới theo thang log; avatar chữ cái cho một ít contact giá trị cao nhất. |
+| FR-17 | Biểu đồ hexbin SVG: ô lục giác đều; màu xanh (đúng hạn) và nâu (quá hạn) theo token màu hệ thống, **độ đậm = số contact trong ô**; chú giải "Fewer ... more customers"; vạch "Đến hạn"; lưới theo thang log; avatar chữ cái cho một ít contact giá trị cao nhất. | Chú giải "Ít hơn ... nhiều contact hơn" gồm dãy ô mẫu đậm dần (xanh và nâu), đổi theo nhóm đang xem (chỉ nâu khi chỉ xem nhóm quá hạn).
 | FR-18 | Dưới 40 contact, vẽ chấm tròn riêng từng người thay vì hexbin (hexbin chỉ có nghĩa khi có mật độ). |
-| FR-19 | Bộ lọc nhanh "Quá hạn", "Quá hạn, trên N" (N lấy từ phân vị 75 của giá trị) thu hẹp miền hai trục kèm chuyển động ngắn; bấm lần nữa để bỏ. |
-| FR-20 | Kéo chọn vùng (hình chữ nhật); thanh trạng thái "K đã chọn, tổng giá trị, M quá hạn" và nút Clear; bảng lọc theo vùng. Phím Esc bỏ chọn. |
+| FR-19 | **Bộ lọc nhanh là công tắc**, không chỉ thu hẹp dữ liệu: "Quá hạn" và "Quá hạn, trên N" (N = phân vị 75 của tổng chi, làm tròn đẹp). Bấm một chip = đặt vị ngữ lọc, **zoom miền hai trục vào đúng nhóm đó** (ví dụ "Quá hạn" cho trục ngang bắt đầu từ vạch Đến hạn; "trên N" cho trục dọc bắt đầu từ N), tính lại ô lục giác theo miền mới, và chuyển động mượt. Bấm chip khác thì thay thế lựa chọn; bấm lại chip đang bật thì bỏ. Chip đang bật có kiểu "nhấn". |
+| FR-20 | **Kéo chọn = zoom.** Kéo chuột trên biểu đồ vẽ khung chữ nhật nét đứt (con trỏ chữ thập; mô tả "Kéo để zoom" ở góc phải trên). Thả chuột: miền hai trục đổi thành đúng khung, ô lục giác được **tính lại ở độ phân giải mịn hơn**, nhãn trục đổi theo miền (xem FR-30), và các contact trong khung thành **vùng chọn**. Khung nhỏ hơn 6px thì coi như nhấp, không zoom. Esc, nút Clear hoặc nhấp ra ngoài bỏ chọn và trả miền về toàn cảnh. |
+
 | FR-21 | Bảng Contact hiện có **giữ nguyên các cột và ô tìm kiếm**, thêm: Lifetime (tiền, số lần), Last payment ("35 ngày trước, thường mỗi 21 ngày"), Next (On time / Due / Drifting kèm "trễ 14 ngày"). Contact chưa có thanh toán để trống ba cột này. Click dòng mở ngăn phải. |
-| FR-22 | Ngăn phải (mới cho trang Contact): tên, email, công ty, ba chỉ số (Lifetime, Orders, Usually every), trạng thái, nút "Soạn tin nhắn", lịch sử trả tiền, bản nháp đã soạn. Đóng bằng nút và Esc. |
-| FR-23 | Hộp xác nhận soạn hàng loạt: số người, tổng giá trị, nội dung mẫu có biến (`{name}`, `{code}`, `{valid_until}`), nút "Để sau" / "Tạo N bản nháp". Sau khi xong, thanh trạng thái ghi "Đã tạo N bản nháp (chưa gửi)" kèm "Huỷ lô". |
+| FR-22 | Ngăn phải mở khi bấm **một dòng bảng hoặc một avatar trên biểu đồ** (con trỏ bàn tay); dòng và avatar đang chọn được tô nổi; bấm contact khác thì ngăn đổi nội dung ngay. Gồm: avatar, tên, email, công ty · kênh · "từ tháng", ba chỉ số (Tổng chi, Số lần trả, Thường mỗi N ngày), trạng thái (Đúng hạn / Đến hạn / Trôi đi, kèm "trễ N ngày so với thường lệ"), hai nút "Soạn tin nhắn" và "Tặng ưu đãi 10%", mục "Gói đang dùng", mục "Lịch sử" (tóm tắt "19 lần trả trước đó từ 10/2024", mở rộng được). Đóng bằng nút × và Esc. Khi ngăn mở, nội dung trang co lại bên cạnh nó (không che bảng). |
+| FR-23 | **Hộp xác nhận ưu đãi.** Nền mờ, tiêu đề "Tặng ưu đãi 10% cho 142 contact" kèm **mô tả tự sinh từ lựa chọn** ("Tất cả contact quá hạn, tổng chi trên 5tr"), hàng avatar + "A, B và 140 người khác · 444tr tổng chi", khung "Họ nhận được" (lời nhắn mẫu + mã dạng chip + "dùng đến dd/mm"), nút "Để sau" / "Tạo 142 bản nháp". Mỗi contact có **lời nhắn và mã riêng** (tên + 10, ví dụ `PHUC10`) sinh từ mẫu, hạn dùng = hôm nay + 14 ngày. Chỉ tạo bản nháp. Sau khi tạo, dòng trạng thái ở góc phải trên đổi thành "Đã tạo 142 bản nháp (chưa gửi), mã GIAHAN10" kèm "Huỷ lô", nút CTA biến mất. |
 | FR-24 | Dữ liệu demo có nhãn "demo" ở bảng/ngăn và công tắc "Hiện dữ liệu mẫu" (mặc định **tắt**, trừ khi chưa có contact thật nào có thanh toán). Phía trên biểu đồ ghi "N contact chưa có lịch sử gia hạn". Trạng thái trống có nút "Tạo dữ liệu mẫu". |
 | FR-25 | Hàm tính toán phía trình duyệt (bin hexbin, thang log, chọn vùng, lọc) viết thành hàm thuần trong `retention.js`, kiểm thử bằng Node nếu có. Một nơi định nghĩa mỗi công thức: ngưỡng Due/Drifting lấy từ payload server (`thresholds`), không lặp lại ở JS. |
+
+### 5f. Chênh lệch với video (rà soát từng khung hình, 2026-10-08)
+
+| ID | Requirement |
+|---|---|
+| FR-26 | **Thanh tóm tắt vùng chọn** ở góc phải trên thay cho số đúng hạn/quá hạn khi có vùng chọn: "870 đã chọn  361tr · 0 quá hạn  Clear" (tổng chi của vùng, số quá hạn trong vùng). |
+| FR-27 | **Nút CTA chính** "Tặng ưu đãi 10% cho N contact" hiện cạnh thanh tóm tắt khi có vùng chọn, kể cả vùng toàn contact đúng hạn. |
+| FR-28 | **Bảng theo vùng chọn:** chỉ các contact trong vùng, tổng chi giảm dần, tối đa 4 dòng; chân bảng "Và 1.287 contact nữa, 1.290 trong 1.290 đã quá chu kỳ thường lệ" (số còn lại và số quá hạn trong vùng). Có cột **Since** (tháng trả đầu tiên). Ô "Lần trả cuối" tô màu hổ phách khi quá hạn. |
+| FR-29 | **Avatar ở hàng bảng** (chữ cái, màu theo tên) kèm dấu nhỏ loại kênh, dòng phụ "thành phố · kênh" nếu có. Avatar trên biểu đồ chỉ gồm contact giá trị cao nhất nằm trong miền đang xem, bấm được. |
+| FR-30 | **Nhãn trục theo miền:** miền toàn cảnh: "Vừa trả" / "Đến hạn" / "Gấp đôi chu kỳ" / "2,5 lần trở lên"; miền đã zoom ở đầu trái: "Vừa trả" và "25% chu kỳ"; miền bắt đầu từ vạch Đến hạn: "Đến hạn", "1,5 lần", "Gấp đôi", "2,5 lần trở lên". Nhãn tiền dùng 1/3/10 theo thang log cho mọi miền (50k, 100k, 300k ... 100tr). |
+| FR-31 | **Đầu trang khối:** tiêu đề "Ai sắp đến hạn, và họ đáng giá bao nhiêu" kèm nhãn số contact thường xuyên ("3.420 khách quen" ở video); hai chấm đếm "đúng hạn / quá hạn" ở góc phải trên khi chưa chọn. |
+| FR-32 | **Chuyển động:** zoom và đổi bộ lọc có chuyển tiếp mượt (ô mờ dần, ô mới hiện), tôn trọng `prefers-reduced-motion`. Không bắt buộc cho bản đầu. |
+| FR-33 | **Ngăn phải, sau khi tạo bản nháp cho một contact:** thay hai nút bằng dòng "Đã soạn ưu đãi 10% cho Phúc, dùng đến 22/10" và trích dẫn lời nhắn (bản nháp chờ duyệt) kèm "Đánh dấu đã gửi" (do người dùng bấm tay) và "Huỷ". |
+
+Chưa làm ở bản này (video không có hoặc ngoài phạm vi): tooltip khi rê chuột lên ô lục giác, gửi thật qua kênh, đồng bộ đơn hàng ngoài.
 
 ## 6. Safety & cost
 
