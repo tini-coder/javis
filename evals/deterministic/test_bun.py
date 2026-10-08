@@ -52,6 +52,20 @@ def test_a_blink_closes_the_lids_fully_half_way_through_and_reopens():
     assert run("[0, 75, 150, 300, -5].map(bunBlinkScale)") == pytest.approx([1, 0.1, 1, 1, 1])
 
 
+def test_it_has_a_name_and_a_status_line_that_the_chat_state_updates():
+    assert '<div class="bun-label"><b>Bao</b><span id="bun-status">Sẵn sàng</span></div>' in SRC, "the label the status code writes into"
+    assert 'document.getElementById("bun-status")' in SRC
+
+
+def test_when_the_chat_is_hidden_it_replaces_the_corner_button_and_a_click_opens_the_chat():
+    assert 'new MutationObserver(bunPlace).observe(document.body, {attributes: true, attributeFilter: ["class"]})' in SRC
+    assert 'reopen.insertBefore(s.stage, reopen.firstChild)' in SRC and 'head.insertAdjacentElement("afterend", s.stage)' in SRC
+    assert "#dock-reopen.bun-on .dock-reopen-text{display:none}" in SRC and "#dock-reopen.bun-on .dock-reopen-badge{position:absolute" in SRC
+    assert "align-items:flex-start" in SRC, "a button centres its content on its own, which pushed the bun below the corner"
+    assert 'document.body.classList.contains("dock-closed")) return;   // in the corner a click opens the chat instead' in SRC
+    assert 'reopen.classList.contains("has-badge")' in SRC, "it hops now and then while there are unread events"
+
+
 def test_it_hangs_under_the_dock_header_and_is_loaded_with_the_dashboard():
     assert 'head.insertAdjacentElement("afterend", stage)' in SRC and 'dock.querySelector(".dockhead")' in SRC
     assert '<script src="/static/js/bun.js"></script>' in (STATIC / "index.html").read_text(encoding="utf-8")

@@ -4,6 +4,8 @@
 // is petted: it squashes, squeezes its eyes into "> <", opens a big smile, blushes and sends up hearts.
 // Click and it jumps.
 // While Tini is answering it looks up and thinks; left alone for a while it dozes off.
+// When the chat dock is hidden, Bao takes over the corner button that reopens it: click it to open the
+// chat, and it hops now and then while there are unread events.
 //
 // The maths (gaze, spring, blink) is pure so it can be run in Node. Classic <script>, shared scope.
 
@@ -84,6 +86,11 @@ function bunEnsureStyle() {
 .bun-label b{font-size:11.5px;font-weight:650}.bun-label span{font-size:10px;color:var(--ink3)}
 .bun-heart{position:absolute;pointer-events:none;animation:bun-heart 1.1s ease-out forwards}
 @keyframes bun-heart{0%{opacity:0;transform:translateY(5px) scale(.5)}20%{opacity:1}100%{opacity:0;transform:translateY(-22px) scale(1) rotate(var(--r,8deg))}}
+#dock-reopen.bun-on{background:transparent;box-shadow:none;border:0;padding:0;min-height:0;gap:0;animation:none!important;width:46px;height:41px;align-items:flex-start}
+#dock-reopen.bun-on .dock-reopen-text{display:none}
+#dock-reopen.bun-on .bun-stage{padding:0;border:0}
+#dock-reopen.bun-on .bun-label{display:none}
+#dock-reopen.bun-on .dock-reopen-badge{position:absolute;top:-6px;right:-6px}
 .bun-arc,.bun-mouth-open{display:none}
 .bun-stage.happy .bun-lid{display:none}.bun-stage.happy .bun-arc{display:inline}
 .bun-stage.happy .bun-mouth-smile{display:none}.bun-stage.happy .bun-mouth-open{display:inline}
@@ -129,7 +136,7 @@ function bunSetHappy(on) {
 }
 function bunPoke() {                            // a click: hop, squash on landing, a few hearts
   const s = bunState;
-  if (s.reduced) return;
+  if (s.reduced || document.body.classList.contains("dock-closed")) return;   // in the corner a click opens the chat instead
   if (s.jump.y === 0) s.jump.v = -4.6;
   [0, 90, 180].forEach(ms => setTimeout(() => bunSpawnHeart(true), ms));
 }
@@ -187,6 +194,13 @@ function bunTick(now) {
            {x: lx * 3, y: bob + jumpY, rot: s.lean.x, sx: (1 + 0.06 * sq) * breathe, sy: (1 - 0.07 * sq) * (2 - breathe)},
            bunClamp(1 + bob * 0.02 - jumpY * 0.02, 0.6, 1.2), lid);
 
+  // in the corner with unread events: a little hop now and then
+  const reopen = document.getElementById("dock-reopen");
+  if (reopen && reopen.classList.contains("bun-on") && reopen.classList.contains("has-badge") && now > (s.attentionAt || 0)) {
+    s.attentionAt = now + 4500;
+    if (s.jump.y === 0 && s.jump.v === 0) s.jump.v = -4.6;
+  }
+
   // reflect what Tini is doing in the label
   if (Math.floor(now / 300) !== s.statusTick) {
     s.statusTick = Math.floor(now / 300);
@@ -200,13 +214,29 @@ function bunTick(now) {
   }
 }
 
+// Where Bao lives: under the dock header while the chat is open, in the reopen button while it is hidden.
+function bunPlace() {
+  const s = bunState, reopen = document.getElementById("dock-reopen"), head = document.querySelector("#dock .dockhead");
+  if (!s.stage || !reopen || !head) return;
+  if (document.body.classList.contains("dock-closed")) {
+    if (s.stage.parentElement !== reopen) reopen.insertBefore(s.stage, reopen.firstChild);
+    reopen.classList.add("bun-on");
+    reopen.setAttribute("aria-label", "Mở chat");
+    bunSetHappy(false);
+  } else {
+    reopen.classList.remove("bun-on");
+    reopen.removeAttribute("aria-label");
+    if (s.stage.previousElementSibling !== head) head.insertAdjacentElement("afterend", s.stage);
+  }
+}
+
 function bunMount() {
   const dock = document.getElementById("dock"), head = dock && dock.querySelector(".dockhead");
   if (!head || document.getElementById("bun-stage")) return;
   bunEnsureStyle();
   const stage = document.createElement("div");
   stage.id = "bun-stage"; stage.className = "bun-stage";
-  stage.innerHTML = `<div class="bun-wrap">${BUN_SVG}</div>`;
+  stage.innerHTML = `<div class="bun-wrap">${BUN_SVG}</div><div class="bun-label"><b>Bao</b><span id="bun-status">Sẵn sàng</span></div>`;
   head.insertAdjacentElement("afterend", stage);
   const s = bunState;
   s.stage = stage; s.svg = stage.querySelector("svg");
@@ -221,6 +251,8 @@ function bunMount() {
     if (s.sleepy) { s.sleepy = false; s.squash.v += 0.2; }        // woken up: a little start
   });
   document.documentElement.addEventListener("mouseleave", () => { s.pointer = null; });
+  new MutationObserver(bunPlace).observe(document.body, {attributes: true, attributeFilter: ["class"]});
+  bunPlace();
   if (s.reduced) return;                                           // no animation loop: a still bun that still smiles when petted
   const frame = now => { bunTick(now); requestAnimationFrame(frame); };
   requestAnimationFrame(frame);
