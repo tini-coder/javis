@@ -86,6 +86,16 @@ function rtStats(list) {
           late: list.filter(p => p.status !== "on_time").length, ids: list.map(p => p.id)};
 }
 
+function rtEase(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+function rtLerpDomain(a, b, t) {      // x linearly, y on its log scale, so the picture glides evenly
+  const lin = (u, v) => u + (v - u) * t, log = (u, v) => Math.pow(10, lin(Math.log10(u), Math.log10(v)));
+  return {x0: lin(a.x0, b.x0), x1: lin(a.x1, b.x1), y0: log(a.y0, b.y0), y1: log(a.y1, b.y1)};
+}
+function rtSameDomain(a, b) {
+  const near = (u, v) => Math.abs(u - v) <= 1e-9 * Math.max(1, Math.abs(u), Math.abs(v));
+  return near(a.x0, b.x0) && near(a.x1, b.x1) && near(a.y0, b.y0) && near(a.y1, b.y1);
+}
+
 function rtXLabel(v) {
   const near = t => Math.abs(v - t) < 1e-6;
   if (near(0)) return "Vừa trả";
@@ -117,11 +127,11 @@ function rtHexbin(points, scale, R) {
     if (dq > dr && dq > ds) q = -r - s; else if (dr > ds) r = -q - s;
     const key = q + "," + r;
     let bin = bins.get(key);
-    if (!bin) { bin = {cx: RT_PAD.l + R * Math.sqrt(3) * (q + r / 2), cy: RT_PAD.t + R * 1.5 * r, count: 0, late: 0}; bins.set(key, bin); }
-    bin.count++;
+    if (!bin) { bin = {key, cx: RT_PAD.l + R * Math.sqrt(3) * (q + r / 2), cy: RT_PAD.t + R * 1.5 * r, count: 0, late: 0, lifetime: 0, members: []}; bins.set(key, bin); }
+    bin.count++; bin.lifetime += p.lifetime; bin.members.push(p);
     if (p.status !== "on_time") bin.late++;
   }
-  return [...bins.values()].map(b => ({...b, isLate: b.late * 2 > b.count}));
+  return [...bins.values()].map(b => ({...b, isLate: b.late * 2 > b.count, ids: b.members.map(m => m.id)}));
 }
 function rtHexPoints(cx, cy, r) {
   const out = [];
@@ -131,31 +141,46 @@ function rtHexPoints(cx, cy, r) {
 
 // ---- state and interaction ---------------------------------------------------------------------
 
-// What the chart is showing. `view` is the zoom window (null = everything), `filter` a quick filter.
-// Whoever owns the page (js/contacts.js) sets `onChange` and repaints when it fires.
-const rtState = {view: null, filter: null, payload: null, onChange: () => {}};
-let rtLive = null;             // {scale} of the chart on screen, to turn pointer positions into data
+// What the chart is showing. `view` is the zoom window (null = everything), `filter` a quick filter,
+// `pick` a group chosen by clicking one hexagon. `shown` is the window actually on screen, which trails
+// `view` while the zoom animates. Whoever owns the page (js/contacts.js) sets the hooks.
+const RT_ANIM_MS = 420;
+const rtState = {view: null, filter: null, pick: null, payload: null, shown: null, avatars: null,
+                 names: new Map(), onChange: () => {}, needNames: () => {}};
+let rtLive = null;             // {scale, bins} of the chart on screen, to turn pointer positions into data
+let rtAnim = null;
 
 function rtCurrent() {
   const r = rtState.payload, over = rtOverThreshold(r.points);
   const domain = rtState.view || rtFullDomain(r.points);
-  const visible = rtVisible(r.points, domain, rtState.filter, over);
-  return {over, domain, visible, stats: rtStats(visible), active: !!(rtState.view || rtState.filter)};
+  const marks = rtVisible(r.points, domain, rtState.filter, over);
+  let selected = marks;
+  if (rtState.pick) { const ids = new Set(rtState.pick.ids); selected = marks.filter(p => ids.has(p.id)); }
+  return {over, domain, marks, visible: marks, selected, stats: rtStats(selected),
+          active: !!(rtState.view || rtState.filter || rtState.pick)};
 }
-function rtSelectionIds() {    // null when nothing is selected, else the ids inside the window
+function rtSelectionIds() {    // null when nothing is selected, else the ids of who is
   if (!rtState.payload || !rtState.payload.points.length) return null;
   const cur = rtCurrent();
   return cur.active ? cur.stats.ids : null;
 }
-function rtReset() { rtState.view = null; rtState.filter = null; }
-function rtClear() { rtReset(); rtState.onChange(); }
+function rtReset() { rtState.view = null; rtState.filter = null; rtState.pick = null; rtState.avatars = null; rtState.shown = null; }
+function rtClear() { rtState.view = null; rtState.filter = null; rtState.pick = null; rtState.avatars = null; rtState.onChange(); }
 function rtToggleFilter(filter) {
   const r = rtState.payload;
   if (rtState.filter === filter) { rtClear(); return; }
   const over = rtOverThreshold(r.points);
   const view = rtFilterDomain(r.points, filter, over, r.thresholds ? r.thresholds.due : 1);
   if (!view) return;
-  rtState.filter = filter; rtState.view = view;
+  rtState.filter = filter; rtState.view = view; rtState.pick = null; rtState.avatars = null;
+  rtState.onChange();
+}
+function rtPickBin(i) {        // clicking a hexagon: one contact opens the drawer, a group becomes the selection
+  const bin = rtLive && rtLive.bins[i];
+  if (!bin) return;
+  if (bin.count === 1) { crmOpenDrawer(bin.ids[0]); return; }
+  if (rtState.pick && rtState.pick.key === bin.key) { rtState.pick = null; rtState.avatars = null; }
+  else { rtState.pick = {key: bin.key, ids: bin.ids}; rtState.avatars = null; }
   rtState.onChange();
 }
 
@@ -170,10 +195,11 @@ function rtIntoPlot(p) {
   return {x: Math.min(Math.max(p.x, RT_PAD.l), RT_W - RT_PAD.r), y: Math.min(Math.max(p.y, RT_PAD.t), RT_H - RT_PAD.b)};
 }
 
-// Drag a rectangle over the chart: its contents become the new window (and the selection).
+// Press on the chart: a drag draws a rectangle that becomes the new window; a click acts on what is under it.
 function rtBrushStart(ev) {
-  if (ev.button !== 0 || !rtLive || ev.target.closest(".rt-avatar-hit")) return;
-  const svg = ev.currentTarget, from = rtToChart(svg, ev);
+  if (ev.button !== 0 || !rtLive) return;
+  const svg = ev.currentTarget, from = rtToChart(svg, ev), pressed = ev.target;
+  if (pressed.closest && pressed.closest(".rt-avatar-hit")) return;     // avatars handle their own click
   if (!rtInPlot(from)) return;
   ev.preventDefault();
   const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
@@ -183,20 +209,84 @@ function rtBrushStart(ev) {
     rect.setAttribute("x", Math.min(from.x, to.x)); rect.setAttribute("y", Math.min(from.y, to.y));
     rect.setAttribute("width", Math.abs(to.x - from.x)); rect.setAttribute("height", Math.abs(to.y - from.y));
   };
-  const move = e => draw(rtIntoPlot(rtToChart(svg, e)));
+  const move = e => { rtHoverEnd(); draw(rtIntoPlot(rtToChart(svg, e))); };
   const up = e => {
     window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
     rect.remove();
     const to = rtIntoPlot(rtToChart(svg, e)), scale = rtLive.scale;
-    if (Math.abs(to.x - from.x) < RT_MIN_DRAG || Math.abs(to.y - from.y) < RT_MIN_DRAG) {
-      if (rtState.view || rtState.filter) rtClear();          // a plain click on the chart lets go of the selection
+    if (Math.abs(to.x - from.x) < RT_MIN_DRAG || Math.abs(to.y - from.y) < RT_MIN_DRAG) {   // a click
+      const hit = pressed.closest && pressed.closest("[data-i],[data-id]");
+      if (hit && hit.dataset.i !== undefined) rtPickBin(+hit.dataset.i);
+      else if (hit) crmOpenDrawer(+hit.dataset.id);
+      else if (rtState.view || rtState.filter || rtState.pick) rtClear();                   // empty space lets go
       return;
     }
     rtState.view = {x0: scale.unx(Math.min(from.x, to.x)), x1: scale.unx(Math.max(from.x, to.x)),
                     y0: scale.uny(Math.max(from.y, to.y)), y1: scale.uny(Math.min(from.y, to.y))};
+    rtState.pick = null; rtState.avatars = null;
     rtState.onChange();
   };
   window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+}
+
+// ---- hover tooltip
+const RT_STATUS = {on_time: "Đúng hạn", due: "Đến hạn", drifting: "Trôi đi"};
+function rtTip() {
+  let tip = document.getElementById("rt-tip");
+  if (!tip) { tip = document.createElement("div"); tip.id = "rt-tip"; document.body.appendChild(tip); }
+  return tip;
+}
+function rtHoverEnd() { const tip = document.getElementById("rt-tip"); if (tip) tip.style.display = "none"; }
+function rtPersonTip(p) {
+  const name = rtState.names.get(p.id) || "Contact #" + p.id;
+  return `<b>${esc(name)}</b><br>${rtMoney(p.lifetime)} tổng chi · ${RT_STATUS[p.status] || ""}`;
+}
+function rtHover(ev) {
+  const hit = ev.target.closest && ev.target.closest("[data-i],[data-id]");
+  if (!hit || !rtLive) { rtHoverEnd(); return; }
+  let html;
+  if (hit.dataset.i !== undefined) {
+    const b = rtLive.bins[+hit.dataset.i];
+    if (!b) { rtHoverEnd(); return; }
+    html = b.count === 1 ? rtPersonTip(b.members[0])
+      : `<b>${b.count} contact</b> · ${rtMoney(b.lifetime)} tổng chi<br>${b.late} quá hạn, ${b.count - b.late} đúng hạn<br><span class="rt-tip-hint">Bấm để chọn nhóm này</span>`;
+  } else {
+    const p = (rtLive.byId || new Map()).get(+hit.dataset.id);
+    if (!p) { rtHoverEnd(); return; }
+    html = rtPersonTip(p) + `<br><span class="rt-tip-hint">Bấm để xem chi tiết</span>`;
+  }
+  const tip = rtTip();
+  tip.innerHTML = html;
+  tip.style.display = "block";
+  tip.style.left = Math.min(ev.clientX + 14, window.innerWidth - 250) + "px";
+  tip.style.top = (ev.clientY + 14) + "px";
+}
+
+// ---- zoom animation: the window glides from what is shown to where it should be
+function rtPaintChart(domain, final) {
+  const el = document.querySelector("#rt-block .rt-chart, #rt-block .rt-none");
+  if (el && rtState.payload) el.outerHTML = rtChartHTML(rtState.payload, rtCurrent(), domain, final);
+}
+function rtAnimateToCurrent() {
+  if (!rtState.payload || !rtState.payload.points.length) return;
+  if (rtAnim) rtAnim.cancel();
+  const to = rtCurrent().domain, from = rtState.shown || rtFullDomain(rtState.payload.points);
+  const land = () => { rtState.shown = to; rtPaintChart(to, true); };
+  if (rtSameDomain(from, to) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { land(); return; }
+  const t0 = performance.now();
+  let done = false, raf = 0, fallback = 0;
+  const finish = () => { if (done) return; done = true; cancelAnimationFrame(raf); clearTimeout(fallback); rtAnim = null; land(); };
+  const step = now => {
+    if (done) return;
+    const p = Math.min(1, (now - t0) / RT_ANIM_MS);
+    if (p >= 1) { finish(); return; }
+    rtState.shown = rtLerpDomain(from, to, rtEase(p));
+    rtPaintChart(rtState.shown, false);
+    raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+  fallback = setTimeout(finish, RT_ANIM_MS + 120);       // a hidden tab pauses frames: still land on the final picture
+  rtAnim = {cancel: () => { done = true; cancelAnimationFrame(raf); clearTimeout(fallback); rtAnim = null; }};
 }
 
 // ---- drawing -----------------------------------------------------------------------------------
@@ -230,13 +320,17 @@ function rtEnsureStyle() {
 .rt-legend{display:inline-flex;align-items:center;gap:6px}.rt-legend svg{display:block}
 .rt svg.rt-chart{width:100%;height:auto;display:block;cursor:crosshair;user-select:none}
 .rt-hex.ok,.rt-dot.ok{fill:#3b6bf0}.rt-hex.late,.rt-dot.late{fill:#a9774a}
+.rt-hex,.rt-dot{cursor:pointer}.rt-hex:hover,.rt-dot:hover{stroke:var(--ink);stroke-width:1.4}
+.rt-hex.picked{stroke:var(--ink);stroke-width:2.2}
 .rt-grid{stroke:var(--line);stroke-width:1}.rt-axis{stroke:var(--ink3);stroke-width:1}
 .rt-lbl{fill:var(--ink3);font-size:11px}
 .rt-due{stroke:var(--ink);stroke-width:1.2}.rt-duelbl{fill:#8a5a12;font-size:11.5px;font-weight:600}
-.rt-avatar-hit{cursor:pointer}
+.rt-avatar-hit{cursor:pointer}.rt-avatar-hit:hover .rt-avatar-ring{stroke-width:3}
 .rt-avatar-ring{fill:var(--panel);stroke-width:2}
 .rt-brush{fill:rgba(59,107,240,.08);stroke:#3b6bf0;stroke-width:1.2;stroke-dasharray:5 4;pointer-events:none}
 .rt-none{padding:60px 0;text-align:center;color:var(--ink3);font-size:13px}
+#rt-tip{position:fixed;display:none;z-index:40;max-width:240px;background:#1f2430;color:#fff;font-size:12px;line-height:1.45;padding:7px 10px;border-radius:7px;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+#rt-tip .rt-tip-hint{opacity:.65;font-size:11px}
 .rt-tool{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 0 4px;font-size:12px;color:var(--ink2)}
 .rt-empty{padding:18px 4px;color:var(--ink2);font-size:13px}
 .rt-st{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px}
@@ -251,7 +345,6 @@ tr.rt-row{cursor:pointer}tr.rt-row:hover td{background:var(--accent-soft)}
 .rt-drawer .rt-k{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
 .rt-drawer .rt-k b{display:block;font-size:16px}.rt-drawer .rt-k span{font-size:11.5px;color:var(--ink3)}
 .rt-pay{display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0}
-@media (prefers-reduced-motion:no-preference){.rt-hex,.rt-dot{transition:fill-opacity .2s}}
 `;
   document.head.appendChild(el);
 }
@@ -267,18 +360,23 @@ function rtLegendHTML(visible) {
   return `<span class="rt-legend">Ít hơn ${group("ok", "#3b6bf0")}${group("late", "#a9774a")} nhiều contact hơn</span>`;
 }
 
-function rtChartHTML(r, cur) {
-  if (!cur.visible.length) return `<div class="rt-none">Không có contact nào trong vùng này. Bấm “Bỏ chọn” hoặc kéo một vùng khác.</div>`;
-  const s = rtScale(r.points, cur.domain), d = cur.domain;
-  rtLive = {scale: s};
-  const base = RT_H - RT_PAD.b, vis = cur.visible;
-  let marks = "";
+// The chart for `domain` (which trails the real window while a zoom animates; `final` = it has arrived).
+function rtChartHTML(r, cur, domain, final) {
+  const d = domain || cur.domain;
+  const vis = rtVisible(r.points, d, rtState.filter, cur.over);
+  if (!vis.length) { rtLive = null; return `<div class="rt-none">Không có contact nào trong vùng này. Bấm “Bỏ chọn” hoặc kéo một vùng khác.</div>`; }
+  const s = rtScale(r.points, d), base = RT_H - RT_PAD.b;
+  const picked = rtState.pick && rtState.pick.key;
+  let marks = "", bins = [];
   if (vis.length < RT_DOTS_BELOW) {
-    marks = vis.map(p => `<circle class="rt-dot ${p.status === "on_time" ? "ok" : "late"}" cx="${s.x(p.ratio).toFixed(1)}" cy="${s.y(p.lifetime).toFixed(1)}" r="5" fill-opacity=".85"></circle>`).join("");
+    marks = vis.map(p => `<circle class="rt-dot ${p.status === "on_time" ? "ok" : "late"}" data-id="${p.id}" cx="${s.x(p.ratio).toFixed(1)}" cy="${s.y(p.lifetime).toFixed(1)}" r="5.5" fill-opacity=".85"></circle>`).join("");
+    if (final) rtState.needNames(vis.map(p => p.id));
   } else {
-    const bins = rtHexbin(vis, s, RT_HEX_R), peak = Math.max(...bins.map(b => b.count));
-    marks = bins.map(b => `<polygon class="rt-hex ${b.isLate ? "late" : "ok"}" points="${rtHexPoints(b.cx, b.cy, RT_HEX_R * 0.94)}" fill-opacity="${(0.18 + 0.82 * Math.pow(b.count / peak, 0.6)).toFixed(2)}"></polygon>`).join("");
+    bins = rtHexbin(vis, s, RT_HEX_R);
+    const peak = Math.max(...bins.map(b => b.count));
+    marks = bins.map((b, i) => `<polygon class="rt-hex ${b.isLate ? "late" : "ok"} ${b.key === picked ? "picked" : ""}" data-i="${i}" points="${rtHexPoints(b.cx, b.cy, RT_HEX_R * 0.94)}" fill-opacity="${(0.18 + 0.82 * Math.pow(b.count / peak, 0.6)).toFixed(2)}"></polygon>`).join("");
   }
+  rtLive = {scale: s, bins, byId: new Map(vis.map(p => [p.id, p]))};
   const grid = s.ticks.map(v => `<line class="rt-grid" x1="${RT_PAD.l}" x2="${RT_W - RT_PAD.r}" y1="${s.y(v).toFixed(1)}" y2="${s.y(v).toFixed(1)}"></line>
       <text class="rt-lbl" x="${RT_PAD.l - 8}" y="${(s.y(v) + 4).toFixed(1)}" text-anchor="end">${rtMoney(v)}</text>`).join("");
   const xt = rtXTicks(d);
@@ -287,15 +385,17 @@ function rtChartHTML(r, cur) {
   const dueLine = due >= d.x0 - 1e-9 && due <= d.x1 + 1e-9
     ? `<line class="rt-due" x1="${s.x(due).toFixed(1)}" x2="${s.x(due).toFixed(1)}" y1="${RT_PAD.t - 6}" y2="${base}"></line>
        <text class="rt-duelbl" x="${(s.x(due) + 6).toFixed(1)}" y="${RT_PAD.t + 4}">Quá hạn</text>` : "";
-  const seen = new Map(vis.map(p => [p.id, p]));
-  const avatars = (r.avatars || []).filter(a => seen.has(a.id)).slice(0, 6).map(a => {
+  // Avatars belong to whoever is richest INSIDE the window, so after a zoom they are the selection's top
+  // contacts (named by the table request), not the richest overall.
+  const seen = rtLive.byId;
+  const avatars = !final ? "" : (rtState.avatars || r.avatars || []).filter(a => seen.has(a.id)).slice(0, 6).map(a => {
     const p = seen.get(a.id), cx = s.x(p.ratio), cy = s.y(p.lifetime);
     return `<g class="rt-avatar-hit" onclick="crmOpenDrawer(${a.id})"><title>${esc(a.name)}</title>
-      <circle class="rt-avatar-ring" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="12" stroke="${a.status === "on_time" ? "#3b6bf0" : "#a9774a"}"></circle>
+      <circle class="rt-avatar-ring" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="12" stroke="${p.status === "on_time" ? "#3b6bf0" : "#a9774a"}"></circle>
       <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="10" fill="hsl(${rtHue(a.name)},45%,42%)"></circle>
       <text x="${cx.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">${esc(rtInitials(a.name))}</text></g>`;
   }).join("");
-  return `<svg class="rt-chart" viewBox="0 0 ${RT_W} ${RT_H}" role="img" aria-label="Contact theo mức chi tiêu và độ trễ gia hạn" onmousedown="rtBrushStart(event)">
+  return `<svg class="rt-chart" viewBox="0 0 ${RT_W} ${RT_H}" role="img" aria-label="Contact theo mức chi tiêu và độ trễ gia hạn" onmousedown="rtBrushStart(event)" onmousemove="rtHover(event)" onmouseleave="rtHoverEnd()">
     ${grid}<line class="rt-axis" x1="${RT_PAD.l}" x2="${RT_W - RT_PAD.r}" y1="${base}" y2="${base}"></line>
     ${marks}${dueLine}${avatars}${xlabels}</svg>`;
 }
@@ -305,6 +405,7 @@ function renderRetentionHTML(r, state) {
   rtEnsureStyle();
   if (!r) return "";
   rtState.payload = r;
+  (r.avatars || []).forEach(a => rtState.names.set(a.id, a.name));
   const t = r.totals || {};
   const summary = r.has_payments ? `${t.contacts} contact · ${t.on_time} đúng hạn · ${t.past_due} quá hạn` : "chưa có dữ liệu";
   const demoTools = `<label class="rt-tool" style="padding:0"><span class="vault-switch"><input type="checkbox" ${state.demo ? "checked" : ""} onchange="crmSetDemo(this.checked)"><span></span></span> Hiện dữ liệu mẫu</label>
@@ -327,9 +428,9 @@ function renderRetentionHTML(r, state) {
         <div class="rt-chips">
           <button class="rt-fchip ${rtState.filter === "past_due" ? "on" : ""}" type="button" onclick="rtToggleFilter('past_due')">Quá hạn</button>
           <button class="rt-fchip ${rtState.filter === "past_due_over" ? "on" : ""}" type="button" onclick="rtToggleFilter('past_due_over')">Quá hạn, trên ${rtMoney(cur.over)}</button>
-          <span class="rt-hint">Kéo chuột trên biểu đồ để zoom</span></div>
-        <div class="rt-sub2"><span>Tổng chi từ trước đến nay (thang log)</span>${rtLegendHTML(cur.visible)}</div>
-        ${rtChartHTML(r, cur)}`;
+          <span class="rt-hint">Kéo để zoom · bấm một ô để chọn nhóm</span></div>
+        <div class="rt-sub2"><span>Tổng chi từ trước đến nay (thang log)</span>${rtLegendHTML(cur.marks)}</div>
+        ${rtChartHTML(r, cur, rtState.shown || cur.domain, !rtAnim)}`;
     }
     body += `<div class="rt-tool">${demoTools}${t.without_history ? `<span>${t.without_history} contact chưa có lịch sử gia hạn</span>` : ""}</div>`;
   }

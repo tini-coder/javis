@@ -21,6 +21,7 @@ async function loadCrmContacts(opts = {}) {
     if (crmContactQuery.trim()) params.set("q", crmContactQuery.trim());
     const data = await (await fetch("/api/crm/contacts?" + params)).json();
     crmContacts = data.contacts || [];
+    crmContacts.forEach(c => rtState.names.set(c.id, c.name));
     crmContactTotal = data.total || 0;
     if (data.retention) { crmRetention = data.retention; rtReset(); crmSelRows = null; }   // new data: back to the whole picture
     if (D && D.crm_counts && typeof data.real_total === "number") { D.crm_counts.contacts = data.real_total; paintCrmCounts(); }
@@ -51,9 +52,11 @@ function crmRepaintBlock() {
   const el = document.getElementById("rt-block");
   if (el && crmRetention) el.outerHTML = renderRetentionHTML(crmRetention, {open: crmRetentionOpen, demo: crmContactDemo === "1"});
 }
-// The chart's window or filter changed: redraw it now, and fetch the table rows of whoever is inside.
+// The chart's window, filter or picked group changed: redraw the block, glide the chart to its new window,
+// and fetch the table rows (and avatar names) of whoever is selected.
 function crmRetentionChanged() {
   crmRepaintBlock();
+  rtAnimateToCurrent();
   const ids = rtSelectionIds();
   clearTimeout(crmSelTimer);
   const token = ++crmSelToken;
@@ -61,10 +64,25 @@ function crmRetentionChanged() {
   crmSelTimer = setTimeout(async () => {
     try {
       const data = await (await fetch("/api/crm/contacts/rows", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ids})})).json();
-      if (token === crmSelToken) { crmSelRows = data; paintCrmContactRows(); }   // a newer selection may already be on its way
+      if (token !== crmSelToken) return;                           // a newer selection may already be on its way
+      crmSelRows = data;
+      rtState.avatars = (data.contacts || []).slice(0, 6).map(c => ({id: c.id, name: c.name, status: c.status}));
+      (data.contacts || []).forEach(c => rtState.names.set(c.id, c.name));
+      paintCrmContactRows();
+      if (!rtAnim && rtState.payload) rtPaintChart(rtState.shown || rtCurrent().domain, true);   // the avatars of the selection
     } catch (e) { console.error("Failed to load the selection:", e); }
   }, 120);
 }
+// Names for the dots on screen, so hovering one can say who it is.
+async function crmNeedNames(ids) {
+  const missing = ids.filter(id => !rtState.names.has(id));
+  if (!missing.length) return;
+  try {
+    const data = await (await fetch("/api/crm/contacts/rows", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ids: missing, limit: 60})})).json();
+    (data.contacts || []).forEach(c => rtState.names.set(c.id, c.name));
+  } catch (e) { /* the tooltip falls back to the id */ }
+}
+rtState.needNames = crmNeedNames;
 rtState.onChange = crmRetentionChanged;
 
 // ---- the block's controls

@@ -114,8 +114,43 @@ def test_the_axis_labels_follow_the_window():
 
 def test_the_legend_shows_only_the_groups_on_screen_and_drag_wiring_exists():
     code = (SRC / "retention.js").read_text(encoding="utf-8")
-    assert "rtLegendHTML(cur.visible)" in code and "RT_MIN_DRAG" in code and "onmousedown=\"rtBrushStart(event)\"" in code
+    assert "rtLegendHTML(cur.marks)" in code and "RT_MIN_DRAG" in code and "onmousedown=\"rtBrushStart(event)\"" in code
     assert "rt-avatar-hit" in code and "crmOpenDrawer(${a.id})" in code, "chart avatars open the drawer"
     contacts = (SRC / "contacts.js").read_text(encoding="utf-8")
     assert "rtState.onChange = crmRetentionChanged" in contacts and "/api/crm/contacts/rows" in contacts
     assert "token === crmSelToken" in contacts, "a stale selection reply must not overwrite a newer one"
+
+
+# ---- zoom as a glide, bins that know their members, hover and click
+
+def test_the_window_glides_between_two_windows_and_lands_exactly():
+    a, b = "{x0:0,x1:2.5,y0:1e5,y1:1e9}", "{x0:0.5,x1:1.5,y0:1e7,y1:1e8}"
+    start, mid, end = (run(f"rtLerpDomain({a}, {b}, {t})") for t in (0, 0.5, 1))
+    assert start == {"x0": 0, "x1": 2.5, "y0": pytest.approx(1e5), "y1": pytest.approx(1e9)}
+    assert end == {"x0": 0.5, "x1": 1.5, "y0": pytest.approx(1e7), "y1": pytest.approx(1e8)}
+    assert mid["x0"] == 0.25 and mid["x1"] == 2.0, "x moves linearly"
+    assert mid["y0"] == pytest.approx(1e6) and mid["y1"] == pytest.approx(10 ** 8.5), "y moves on its log scale, evenly per decade"
+    assert run("[rtEase(0), rtEase(1), rtEase(0.5)]") == [0, 1, 0.5]
+    assert run(f"rtSameDomain({a}, {a})") is True and run(f"rtSameDomain({a}, {b})") is False
+
+
+def test_a_hexagon_remembers_who_is_in_it_so_it_can_be_described_and_picked():
+    pts = ("[{id:7,ratio:.2,lifetime:1e6,status:'on_time'},{id:8,ratio:.2,lifetime:1e6,status:'drifting'},"
+           "{id:9,ratio:2,lifetime:5e7,status:'due'}]")
+    bins = run(f"(() => {{ const p = {pts}; return rtHexbin(p, rtScale(p), 11); }})()")
+    pair = max(bins, key=lambda b: b["count"])
+    assert sorted(pair["ids"]) == [7, 8] and pair["lifetime"] == 2e6 and pair["late"] == 1
+    assert len({b["key"] for b in bins}) == len(bins), "each bin has its own key"
+
+
+def test_hover_click_zoom_and_avatars_are_wired_to_what_is_under_the_pointer():
+    code = (SRC / "retention.js").read_text(encoding="utf-8")
+    assert 'data-i="${i}"' in code and 'data-id="${p.id}"' in code, "hexagons and dots carry what they stand for"
+    assert 'onmousemove="rtHover(event)"' in code and "Bấm để chọn nhóm này" in code and "Bấm để xem chi tiết" in code
+    assert "if (bin.count === 1) { crmOpenDrawer(bin.ids[0]); return; }" in code, "a single contact opens the drawer, a group becomes the selection"
+    assert "rtState.pick = {key: bin.key, ids: bin.ids}" in code
+    assert "rtLerpDomain(from, to, rtEase(p))" in code and "setTimeout(finish, RT_ANIM_MS + 120)" in code, "it glides, and still lands when frames are paused"
+    assert "(rtState.avatars || r.avatars || [])" in code, "avatars come from the selection, not only the richest overall"
+    contacts = (SRC / "contacts.js").read_text(encoding="utf-8")
+    assert "rtState.avatars = (data.contacts || []).slice(0, 6)" in contacts and "rtState.needNames = crmNeedNames" in contacts
+    assert "rtAnimateToCurrent();" in contacts

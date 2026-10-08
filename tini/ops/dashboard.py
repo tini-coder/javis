@@ -2191,13 +2191,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/crm/contacts/rows":
             try:
-                ids = [int(i) for i in json.loads(self.rfile.read(length) or "{}").get("ids", [])][:5000]
+                body = json.loads(self.rfile.read(length) or "{}")
+                ids = [int(i) for i in body.get("ids", [])][:5000]
+                limit = max(1, min(int(body.get("limit") or retention.SELECTION_ROWS), 200))
             except (json.JSONDecodeError, TypeError, ValueError):
                 self._send_json({"error": "ids must be a list of integers"}, 400)
                 return
             conn, _ = self._db_user()
             try:
-                self._send_json(retention.rows_for(conn, ids, date.today()))
+                self._send_json(retention.rows_for(conn, ids, date.today(), limit))
             finally:
                 conn.close()
             return
