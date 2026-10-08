@@ -1,6 +1,6 @@
-# Implementation Plan: Contact Renewals
+# Implementation Plan: Contact Retention
 
-**Spec**: [spec.md](spec.md) · **Branch**: `033-contact-renewals`
+**Spec**: [spec.md](spec.md) · **Branch**: `033-contact-retention`
 
 ## Architecture
 
@@ -8,9 +8,9 @@
 contacts ──< contact_payments            crm_contact_drafts >── contacts
                 │                                  ▲
                 ▼                                  │ (chỉ soạn, không gửi)
-   services/renewals.py                    POST /api/renewals/drafts
+   services/retention.py                    POST /api/retention/drafts
      summarize(payments, today)                    ▲
-     portfolio(conn, today, demo) ─► GET /api/renewals ─► js/renewals.js
+     portfolio(conn, today, demo) ─► GET /api/retention ─► js/retention.js
      headline(portfolio)                              ├─ hexbin (SVG, hàm thuần)
      seed_demo / clear_demo                           ├─ lọc nhanh + kéo chọn vùng
                                                       ├─ bảng + ngăn phải
@@ -22,11 +22,11 @@ contacts ──< contact_payments            crm_contact_drafts >── contacts
 | File | Role |
 |---|---|
 | `tini/db.py` | `contact_payments`, `crm_contact_drafts`, migration `contacts.is_demo`. |
-| `tini/services/renewals.py` (mới) | Công thức mục 3, `portfolio`, `headline`, `seed_demo`, `clear_demo`, `draft_batch`. Thuần, nhận `today`. |
-| `tini/ops/dashboard.py` | Các route `/api/renewals*`; quyền theo spec. |
-| `tini/ops/static/js/renewals.js` (mới) | Trang: hàm thuần (bin, thang log, chọn vùng, lọc) + vẽ + sự kiện. |
-| `tini/ops/static/index.html`, `js/main.js`, `js/views.js`, `style.css` | Mục sidebar, route `#crm/renewals`, kiểu dáng. |
-| `evals/deterministic/test_renewals.py`, `test_renewals_js.py` (mới) | Công thức, demo, API, hàm JS bằng Node. |
+| `tini/services/retention.py` (mới) | Công thức mục 3, `portfolio`, `headline`, `seed_demo`, `clear_demo`, `draft_batch`. Thuần, nhận `today`. |
+| `tini/ops/dashboard.py` | Các route `/api/retention*`; quyền theo spec. |
+| `tini/ops/static/js/retention.js` (mới) | Trang: hàm thuần (bin, thang log, chọn vùng, lọc) + vẽ + sự kiện. |
+| `tini/ops/static/index.html`, `js/main.js`, `js/views.js`, `style.css` | Mục sidebar, route `#crm/retention`, kiểu dáng. |
+| `evals/deterministic/test_retention.py`, `test_retention_js.py` (mới) | Công thức, demo, API, hàm JS bằng Node. |
 
 ## Key decisions
 
