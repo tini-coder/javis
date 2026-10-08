@@ -293,11 +293,11 @@ def get_crm_lead_stats(conn: sqlite3.Connection) -> Dict[str, int]:
 
 def get_sidebar_counts(conn: sqlite3.Connection) -> Dict[str, int]:
     """The three numbers beside Scan / Lead / Contact in the sidebar, in one query. Same rules as
-    the pages: real leads only (no is_demo), and every contact."""
+    the pages: real leads only (no is_demo) and real contacts only (sample contacts are left out)."""
     row = conn.execute(
         """SELECT (SELECT COUNT(*) FROM social_leads WHERE COALESCE(is_demo, 0) = 0),
                   (SELECT COUNT(*) FROM social_leads WHERE COALESCE(is_demo, 0) = 0 AND status = 'NEW'),
-                  (SELECT COUNT(*) FROM contacts)""").fetchone()
+                  (SELECT COUNT(*) FROM contacts WHERE is_demo = 0)""").fetchone()
     return {"leads": row[0], "new": row[1], "contacts": row[2]}
 
 

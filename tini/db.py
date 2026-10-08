@@ -220,6 +220,29 @@ CREATE TABLE IF NOT EXISTS kg_proposals (
 CREATE INDEX IF NOT EXISTS idx_kg_edges_src ON kg_edges(src);
 CREATE INDEX IF NOT EXISTS idx_kg_edges_dst ON kg_edges(dst);
 
+-- Contact retention (tini/services/retention.py): monthly renewal payments per contact, and the
+-- drafts a bulk "win them back" action creates. Drafts are only ever written, never sent.
+CREATE TABLE IF NOT EXISTS contact_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    paid_at TEXT NOT NULL,                   -- ISO date
+    amount INTEGER NOT NULL,                 -- dong
+    product TEXT DEFAULT '',
+    is_demo INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_contact_payments ON contact_payments(contact_id, paid_at);
+CREATE TABLE IF NOT EXISTS crm_contact_drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    batch_id TEXT NOT NULL,
+    channel TEXT NOT NULL DEFAULT 'email',
+    subject TEXT DEFAULT '',
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending | sent | discarded
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_contact_drafts_batch ON crm_contact_drafts(batch_id);
+
 -- Affiliate: programs being watched/joined, the links we publish, monthly numbers per link.
 -- A link can point at the content it lives in (content_ref) and the lead it was sent to (lead_id).
 CREATE TABLE IF NOT EXISTS affiliate_programs (
@@ -601,6 +624,11 @@ CREATE TABLE IF NOT EXISTS signal_crm_handoffs (
 def _migrate(conn: sqlite3.Connection) -> None:
     """Additive, idempotent column upgrades for databases created before a
     column existed. SQLite has no 'ADD COLUMN IF NOT EXISTS', so we check."""
+    contact_cols = {r[1] for r in conn.execute("PRAGMA table_info(contacts)").fetchall()}
+    if "is_demo" not in contact_cols:
+        # sample contacts for the retention block are flagged so they can be hidden or removed alone
+        conn.execute("ALTER TABLE contacts ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
     agent_cols = {r[1] for r in conn.execute("PRAGMA table_info(background_agents)").fetchall()}
     if "icon" not in agent_cols:
         # each kind of background agent has its own icon on the overview timeline

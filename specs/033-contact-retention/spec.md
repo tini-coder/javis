@@ -1,4 +1,4 @@
-# Feature Specification: Contact Retention (ai sắp đến hạn gia hạn, và họ đáng giá bao nhiêu)
+# Feature Specification: Contact Retention (khối Gia hạn trên trang Contact: ai sắp đến hạn, và họ đáng giá bao nhiêu)
 
 **Feature Branch**: `033-contact-retention`
 **Created**: 2026-10-08
@@ -22,8 +22,9 @@ sinh ra bằng một nút (cộng thêm, không xoá gì), tách bạch khỏi c
 **Goals**
 - Mô hình dữ liệu cho thanh toán gia hạn hàng tháng của contact (`contact_payments`), đủ để
   tính: tổng chi, số lần, chu kỳ quen thuộc, lần trả cuối, ngày gia hạn kế tiếp, trạng thái.
-- Trang `#crm/retention` (mục "Retention" dưới Contact ở sidebar) có đúng các phần của video:
-  dòng tóm tắt, biểu đồ hexbin, bộ lọc nhanh, chọn vùng, bảng, ngăn chi tiết, hộp xác nhận.
+- Khối **"Gia hạn"** trên trang Contact hiện có (`#crm/contacts`, không thêm mục sidebar) với đúng
+  các phần của video: dòng tóm tắt, biểu đồ hexbin, bộ lọc nhanh, chọn vùng, ngăn chi tiết,
+  hộp xác nhận. Bảng Contact có sẵn **là** bảng của video: thêm cột Lifetime / Last payment / Next.
 - Hành động hàng loạt **chỉ soạn bản nháp** (người duyệt rồi gửi tay), không bao giờ tự gửi.
 - Demo: một nút "Tạo dữ liệu mẫu" sinh vài trăm contact có lịch sử trả tiền, xác định
   (cùng seed ra cùng dữ liệu), đánh dấu `is_demo`, ẩn/hiện được, xoá riêng được.
@@ -53,7 +54,7 @@ Biểu đồ: trục ngang `ratio` kẹp trong [0, 2.5], nhãn "Vừa trả" / "
 
 ## 4. User stories
 
-1. *Nhìn tổng thể*: mở Retention, thấy 1.800 contact trên biểu đồ, vùng xanh (đúng hạn) bên
+1. *Nhìn tổng thể*: mở trang Contact, thấy khối Gia hạn với 1.800 contact trên biểu đồ, vùng xanh (đúng hạn) bên
    trái vạch "Đến hạn", vùng nâu (quá hạn) bên phải; dòng đầu nêu hai contact quá hạn đáng giá nhất.
 2. *Lọc nhanh*: bấm "Quá hạn" hoặc "Quá hạn, trên 5 triệu": trục tự zoom vào nhóm đó.
 3. *Chọn vùng*: kéo một khung trên biểu đồ, thấy "142 đã chọn, 444 triệu, 142 quá hạn",
@@ -91,31 +92,32 @@ Biểu đồ: trục ngang `ratio` kẹp trong [0, 2.5], nhãn "Vừa trả" / "
 | FR-8 | `seed_demo` chỉ **thêm**; gọi lại không nhân đôi (đặt tên có chỉ số, bỏ qua khi đã đủ `n`). Không đụng hàng thật. |
 | FR-9 | `clear_demo(conn)` chỉ xoá hàng `is_demo=1` (contact, thanh toán, bản nháp của chúng). Không có đường nào xoá hàng thật. |
 
-### 5d. API (dashboard)
+### 5d. API (dashboard) — gộp vào `/api/crm/contacts`, không thêm request cho trang
 
 | ID | Requirement |
 |---|---|
-| FR-10 | `GET /api/retention?demo=1`: `{headline, totals:{contacts, on_time, past_due}, points:[...nhẹ], has_demo}`; `points` chỉ gồm `id, ratio, lifetime, status` cùng tên/avatar cho top theo giá trị. |
-| FR-11 | `GET /api/retention/contact?id=`: chi tiết một contact (đại lượng, thông tin liên hệ, danh sách thanh toán, bản nháp). Email/SĐT chỉ ở đây, không ở `points`. |
-| FR-12 | `GET /api/retention/rows?ids=...` hoặc lọc theo vùng: trang bảng (sắp theo `lifetime` giảm, tối đa 50) + tổng số còn lại để in "Và N contact nữa". |
-| FR-13 | `POST /api/retention/demo` (tạo) và `/api/retention/demo/clear` (xoá); quyền `settings.write`. |
-| FR-14 | `POST /api/retention/drafts` `{ids, template}` tạo bản nháp `pending` hàng loạt trong một giao dịch, trả `batch_id` và số lượng; `POST /api/retention/drafts/discard` huỷ cả lô. Không có route nào gửi tin. |
+| FR-10 | `GET /api/crm/contacts?demo=0|1`: `{contacts:[tối đa 100 dòng, sắp theo lifetime giảm rồi mới nhất], total, retention:{headline, thresholds:{due, drifting}, totals:{contacts, on_time, past_due, without_history}, points:[{id, ratio, lifetime, status}], avatars:[top giá trị], has_demo}}`. Một request cho cả bảng và biểu đồ. Mặc định `demo=0`. |
+| FR-11 | `GET /api/crm/contacts/detail?id=`: một contact đầy đủ (đại lượng, email, SĐT, danh sách thanh toán, bản nháp). Email/SĐT chỉ ở đây, không ở `points`. |
+| FR-12 | `POST /api/crm/contacts/rows {ids}`: các dòng của một vùng chọn (sắp theo lifetime giảm, tối đa 50) + `total` để in "Và N contact nữa". |
+| FR-13 | `POST /api/crm/contacts/demo` (tạo) và `/demo/clear` (xoá); quyền `settings.write`. |
+| FR-14 | `POST /api/crm/contacts/drafts {ids, template}` tạo bản nháp `pending` hàng loạt trong một giao dịch, trả `batch_id` và số lượng; `.../drafts/discard {batch_id}` huỷ cả lô. Không có route nào gửi tin. |
+| FR-14b | Con số Contact ở sidebar **không tính** contact demo (`get_sidebar_counts`). |
 
-### 5e. Giao diện (`js/retention.js`)
+### 5e. Giao diện (`js/retention.js` là khối mới; `js/contacts.js` gọi nó)
 
 | ID | Requirement |
 |---|---|
-| FR-15 | Mục "Retention" dưới Contact ở sidebar, route `#crm/retention`. |
+| FR-15 | Không thêm mục sidebar. Khối "Gia hạn" nằm giữa các ô số liệu và ô tìm kiếm của trang Contact, **thu gọn được** (nhớ lựa chọn trong trình duyệt). |
 | FR-16 | Dòng đầu: avatar chữ cái + câu `headline` + nhãn giá trị trung bình, nền nhạt như video. |
 | FR-17 | Biểu đồ hexbin SVG: ô lục giác đều; màu xanh (đúng hạn) và nâu (quá hạn) theo token màu hệ thống, **độ đậm = số contact trong ô**; chú giải "Fewer ... more customers"; vạch "Đến hạn"; lưới theo thang log; avatar chữ cái cho một ít contact giá trị cao nhất. |
 | FR-18 | Dưới 40 contact, vẽ chấm tròn riêng từng người thay vì hexbin (hexbin chỉ có nghĩa khi có mật độ). |
 | FR-19 | Bộ lọc nhanh "Quá hạn", "Quá hạn, trên N" (N lấy từ phân vị 75 của giá trị) thu hẹp miền hai trục kèm chuyển động ngắn; bấm lần nữa để bỏ. |
 | FR-20 | Kéo chọn vùng (hình chữ nhật); thanh trạng thái "K đã chọn, tổng giá trị, M quá hạn" và nút Clear; bảng lọc theo vùng. Phím Esc bỏ chọn. |
-| FR-21 | Bảng: Contact (tên, công ty), Since, Lifetime (tiền, số lần), Last payment ("35 ngày trước, thường mỗi 21 ngày"), Next (On time / Due / Drifting kèm "trễ 14 ngày"). Click dòng mở ngăn phải. |
-| FR-22 | Ngăn phải: tên, email, công ty, ba chỉ số (Lifetime, Orders, Usually every), trạng thái, nút "Soạn tin nhắn", lịch sử trả tiền, bản nháp đã soạn. Đóng bằng nút và Esc. |
+| FR-21 | Bảng Contact hiện có **giữ nguyên các cột và ô tìm kiếm**, thêm: Lifetime (tiền, số lần), Last payment ("35 ngày trước, thường mỗi 21 ngày"), Next (On time / Due / Drifting kèm "trễ 14 ngày"). Contact chưa có thanh toán để trống ba cột này. Click dòng mở ngăn phải. |
+| FR-22 | Ngăn phải (mới cho trang Contact): tên, email, công ty, ba chỉ số (Lifetime, Orders, Usually every), trạng thái, nút "Soạn tin nhắn", lịch sử trả tiền, bản nháp đã soạn. Đóng bằng nút và Esc. |
 | FR-23 | Hộp xác nhận soạn hàng loạt: số người, tổng giá trị, nội dung mẫu có biến (`{name}`, `{code}`, `{valid_until}`), nút "Để sau" / "Tạo N bản nháp". Sau khi xong, thanh trạng thái ghi "Đã tạo N bản nháp (chưa gửi)" kèm "Huỷ lô". |
-| FR-24 | Mọi dữ liệu demo có nhãn "demo" ở bảng/ngăn, và công tắc "Hiện dữ liệu mẫu" (mặc định bật khi chưa có contact thật nào có thanh toán). Trạng thái trống có nút "Tạo dữ liệu mẫu". |
-| FR-25 | Hàm tính toán phía trình duyệt (bin hexbin, thang log, chọn vùng, lọc) viết thành hàm thuần trong `retention.js`, kiểm thử bằng Node nếu có. Một nơi định nghĩa mỗi công thức: ngưỡng Due/Drifting lấy từ payload server, không lặp lại ở JS. |
+| FR-24 | Dữ liệu demo có nhãn "demo" ở bảng/ngăn và công tắc "Hiện dữ liệu mẫu" (mặc định **tắt**, trừ khi chưa có contact thật nào có thanh toán). Phía trên biểu đồ ghi "N contact chưa có lịch sử gia hạn". Trạng thái trống có nút "Tạo dữ liệu mẫu". |
+| FR-25 | Hàm tính toán phía trình duyệt (bin hexbin, thang log, chọn vùng, lọc) viết thành hàm thuần trong `retention.js`, kiểm thử bằng Node nếu có. Một nơi định nghĩa mỗi công thức: ngưỡng Due/Drifting lấy từ payload server (`thresholds`), không lặp lại ở JS. |
 
 ## 6. Safety & cost
 
@@ -138,9 +140,9 @@ Biểu đồ: trục ngang `ratio` kẹp trong [0, 2.5], nhãn "Vừa trả" / "
 
 ## 8. Open questions
 
-1. **Tên trang:** "Retention" (giữ chân khách gia hạn). Phương án khác nếu không hợp: "Health", "Cadence", "Pulse".
+1. **Tên khối:** "Gia hạn" trên trang Contact (nhãn nội bộ `retention`). Không còn là trang riêng nên tên không quan trọng.
 2. **Tiền tệ:** VND (đề xuất, hiển thị gọn: 299k, 1,2tr) hay USD.
 3. **Ngưỡng Due / Drifting** 1,0 và 1,25: giữ như video hay chỉnh cho gói tháng (gia hạn
    trễ vài ngày là chuyện thường).
 4. **Bản nháp hàng loạt xem ở đâu:** đề xuất ngăn phải của từng contact + một danh sách "Bản nháp
-   chờ duyệt" trên chính trang Retention; chưa nối vào trang Workflows hiện có.
+   chờ duyệt" ngay trong khối Gia hạn; chưa nối vào trang Workflows hiện có.
