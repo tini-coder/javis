@@ -154,3 +154,51 @@ def test_a_database_from_before_the_demo_flag_gets_the_column(tmp_path):
     c = connect(tmp_path)
     assert "is_demo" in {r[1] for r in c.execute("PRAGMA table_info(contacts)")}
     c.close()
+
+
+# ---- what the Contact page asks for
+
+def test_the_page_payload_has_rows_figures_and_chart_points_in_one_call(conn):
+    base = conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]          # contacts from the seeded demo leads
+    big = _contact(conn, "Big spender", pays(150, 120, 90, 60), 0)             # last paid 60 days ago: drifting
+    ok = _contact(conn, "Fine", pays(60, 30, 5), 0)
+    page = retention.contacts_page(conn, TODAY)
+    ids = [c["id"] for c in page["contacts"]]
+    assert ids[:2] == [big, ok] and page["total"] == len(page["contacts"]) == 2 + base
+    first = page["contacts"][0]
+    assert first["status"] == "drifting" and first["orders"] == 4 and first["lifetime"] == 4 * 599_000
+    never = [c for c in page["contacts"] if c["status"] == ""]
+    assert len(never) == base, "contacts without payments show empty cells"
+    r = page["retention"]
+    assert r["totals"] == {"contacts": 2, "on_time": 1, "past_due": 1, "without_history": base}
+    assert {p["id"] for p in r["points"]} == {big, ok} and r["thresholds"] == {"due": 1.0, "drifting": 1.25}
+    assert r["headline"]["names"] == ["Big spender"] and r["has_payments"] and not r["has_demo"]
+    assert set(r["points"][0]) == {"id", "ratio", "lifetime", "status"}, "no email or phone in the chart data"
+
+
+def test_sample_contacts_stay_out_until_asked_for_and_never_count_as_real(conn):
+    retention.seed_demo(conn, TODAY, n=130)
+    off = retention.contacts_page(conn, TODAY)
+    assert off["retention"]["totals"]["contacts"] == 0 and off["retention"]["has_demo"] and not off["retention"]["has_payments"]
+    assert not any(c["is_demo"] for c in off["contacts"])
+    on = retention.contacts_page(conn, TODAY, include_demo=True)
+    assert on["retention"]["totals"]["contacts"] == 130 and on["total"] == 130 + off["total"]
+    assert on["real_total"] == off["real_total"], "the sidebar number ignores samples either way"
+    assert len(on["contacts"]) == retention.PAGE_ROWS and on["contacts"][0]["lifetime"] >= on["contacts"][1]["lifetime"]
+
+
+def test_a_search_filters_the_rows_and_skips_the_chart_data(conn):
+    _contact(conn, "Alpha Nguyen", pays(30, 5), 0)
+    _contact(conn, "Beta Tran", pays(30, 5), 0)
+    page = retention.contacts_page(conn, TODAY, q="alpha")
+    assert [c["name"] for c in page["contacts"]] == ["Alpha Nguyen"] and "retention" not in page
+
+
+def test_contact_detail_carries_contact_info_and_the_payment_history(conn):
+    cid = _contact(conn, "Detail person", pays(60, 30, 5), 0)
+    conn.execute("UPDATE contacts SET email = 'd@example.com' WHERE id = ?", (cid,))
+    conn.commit()
+    d = retention.contact_detail(conn, cid, TODAY)
+    assert d["contact"]["email"] == "d@example.com" and d["figures"]["orders"] == 3
+    assert [p["amount"] for p in d["payments"]] == [599_000] * 3 and d["payments"][0]["paid_at"] > d["payments"][-1]["paid_at"]
+    assert retention.contact_detail(conn, 99999, TODAY) is None

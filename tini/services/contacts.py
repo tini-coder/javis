@@ -46,10 +46,12 @@ def convert_won_leads(conn: sqlite3.Connection) -> int:
     return len(ids)
 
 
-def list_contacts(conn: sqlite3.Connection) -> list[dict]:
-    """Contacts newest first, each with a few fields of the lead it came from."""
+def list_contacts(conn: sqlite3.Connection, include_demo: bool = True) -> list[dict]:
+    """Contacts newest first, each with a few fields of the lead it came from.
+    Sample contacts (is_demo) are included unless asked otherwise."""
     return [dict(r) for r in conn.execute(
-        """SELECT c.*, l.channel_id, l.intent_level, l.intent_score,
-                  l.ai_reason, l.content_snippet, l.post_url, l.author_profile_url
-           FROM contacts c LEFT JOIN social_leads l ON l.id = c.source_lead_id
-           ORDER BY c.created_at DESC, c.id DESC""")]
+        f"""SELECT c.*, l.channel_id, l.intent_level, l.intent_score,
+                   l.ai_reason, l.content_snippet, l.post_url, l.author_profile_url
+            FROM contacts c LEFT JOIN social_leads l ON l.id = c.source_lead_id
+            {"" if include_demo else "WHERE c.is_demo = 0"}
+            ORDER BY c.created_at DESC, c.id DESC""")]

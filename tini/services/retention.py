@@ -13,6 +13,8 @@ import sqlite3
 import statistics
 from datetime import date, timedelta
 
+from tini.services.contacts import list_contacts
+
 DEFAULT_GAP = 30          # days, when there are not two payments to measure from
 DUE_AT = 1.0              # ratio at which a renewal is due
 DRIFTING_AT = 1.25        # ratio at which a late renewal counts as drifting
@@ -146,3 +148,59 @@ def clear_demo(conn: sqlite3.Connection) -> dict:
         conn.execute(f"DELETE FROM contacts WHERE id IN ({marks})", ids)
     conn.commit()
     return {"contacts": len(ids), "payments": payments, "drafts": drafts}
+
+
+# --- what the Contact page asks for -----------------------------------------------------------
+
+PAGE_ROWS = 100
+_FIGURES = ("orders", "lifetime", "gap", "since_last", "ratio", "status", "past_due", "last_paid", "next_due", "days_late")
+
+
+def _matches(contact: dict, q: str) -> bool:
+    haystack = " ".join(str(contact.get(k) or "") for k in
+                        ("name", "company_name", "email", "phone", "ai_reason", "content_snippet")).lower()
+    return q.lower() in haystack
+
+
+def contacts_page(conn: sqlite3.Connection, today: date, include_demo: bool = False, q: str = "",
+                  limit: int = PAGE_ROWS) -> dict:
+    """Everything the Contact page needs in one go: the table rows (richest first, then newest) and,
+    unless a search is active, the retention block's headline, totals and chart points.
+
+    `real_total` counts real contacts only: it is what the sidebar badge shows."""
+    people = {p["id"]: p for p in portfolio(conn, today, include_demo)}
+    everyone = list_contacts(conn, include_demo)
+    real_total = sum(1 for c in everyone if not c["is_demo"]) if include_demo else len(everyone)
+    rows = [c for c in everyone if not q.strip() or _matches(c, q.strip())]
+    for c in rows:
+        figures = people.get(c["id"])
+        c.update({k: figures[k] for k in _FIGURES} if figures else {"status": ""})
+    rows.sort(key=lambda c: (c["id"] not in people, -(c.get("lifetime") or 0)))   # stable: newest first among equals
+    out = {"contacts": rows[:limit], "total": len(rows), "real_total": real_total}
+    if q.strip():
+        return out
+    ranked = list(people.values())
+    late = [p for p in ranked if p["past_due"]]
+    out["retention"] = {
+        "thresholds": THRESHOLDS,
+        "headline": headline(ranked),
+        "totals": {"contacts": len(ranked), "on_time": len(ranked) - len(late), "past_due": len(late),
+                   "without_history": len(everyone) - len(ranked)},
+        "points": [{"id": p["id"], "ratio": round(p["ratio"], 3), "lifetime": p["lifetime"], "status": p["status"]}
+                   for p in ranked],
+        "avatars": [{"id": p["id"], "name": p["name"], "status": p["status"]} for p in ranked[:6]],
+        "has_demo": bool(conn.execute("SELECT 1 FROM contacts WHERE is_demo = 1 LIMIT 1").fetchone()),
+        "has_payments": bool(ranked),
+    }
+    return out
+
+
+def contact_detail(conn: sqlite3.Connection, contact_id: int, today: date) -> dict | None:
+    """One contact in full (email and phone live here and nowhere in the chart data)."""
+    found = [c for c in list_contacts(conn) if c["id"] == contact_id]
+    if not found:
+        return None
+    pays = [dict(r) for r in conn.execute(
+        "SELECT paid_at, amount, product FROM contact_payments WHERE contact_id = ? ORDER BY paid_at DESC", (contact_id,))]
+    figures = summarize([(p["paid_at"], p["amount"]) for p in pays], today)
+    return {"contact": found[0], "figures": figures, "payments": pays}

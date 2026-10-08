@@ -28,7 +28,7 @@ import shutil
 import threading
 import time
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -38,7 +38,7 @@ from tini.db import connect
 from tini.ops import signal_intelligence, social_leads
 from tini.memory.graph import admin as kg_admin
 from tini.memory.graph import proposals as kg_proposals
-from tini.services import contacts
+from tini.services import contacts, retention
 from tini.integrations import (
     apply_integration,
     apply_provider,
@@ -1390,10 +1390,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"proposals": kg_proposals.list_proposals(conn)})
             finally:
                 conn.close()
-        elif self.path == "/api/crm/contacts":
+        elif self.path == "/api/crm/contacts" or self.path.startswith("/api/crm/contacts?"):
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
             conn, _ = self._db_user()
             try:
-                self._send_json({"contacts": contacts.list_contacts(conn)})
+                self._send_json(retention.contacts_page(
+                    conn, date.today(), include_demo=(q.get("demo") or ["0"])[0] == "1", q=(q.get("q") or [""])[0]))
+            finally:
+                conn.close()
+        elif self.path.startswith("/api/crm/contacts/detail"):
+            from urllib.parse import parse_qs, urlparse
+            conn, _ = self._db_user()
+            try:
+                try:
+                    found = retention.contact_detail(
+                        conn, int((parse_qs(urlparse(self.path).query).get("id") or ["0"])[0]), date.today())
+                except ValueError:
+                    found = None
+                self._send_json(found or {"error": "contact_not_found"}, 200 if found else 404)
             finally:
                 conn.close()
         elif self.path == "/api/crm/leads/stats":
@@ -1724,6 +1739,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/crm/leads/export/drive": "memory.read",
             "/api/kg/proposals/approve": "settings.write",
             "/api/kg/proposals/reject": "settings.write",
+            "/api/crm/contacts/demo": "settings.write", "/api/crm/contacts/demo/clear": "settings.write",
             "/api/kg/edge/status": "settings.write", "/api/kg/edge/delete": "settings.write",
             "/api/kg/alias": "settings.write",
             "/api/crm/gmail/status": "memory.read",
@@ -2172,6 +2188,16 @@ class Handler(BaseHTTPRequestHandler):
             social_leads.update_lead_status(conn, lead_id, new_status)
             conn.close()
             self._send_json({"ok": True, "lead_id": lead_id, "status": new_status})
+            return
+        if self.path in ("/api/crm/contacts/demo", "/api/crm/contacts/demo/clear"):
+            conn, _ = self._db_user()
+            try:
+                if self.path.endswith("/clear"):
+                    self._send_json({"ok": True, **retention.clear_demo(conn)})
+                else:
+                    self._send_json({"ok": True, "created": retention.seed_demo(conn, date.today())})
+            finally:
+                conn.close()
             return
         if self.path in ("/api/kg/edge/status", "/api/kg/edge/delete", "/api/kg/alias"):
             try:
