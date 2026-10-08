@@ -1,0 +1,62 @@
+"""DETERMINISTIC EVAL — Bao, the steamed-bun mascot under the chat dock's header (js/bun.js).
+
+The maths runs in Node (skipped without it); the wiring is checked in the source. The look and
+feel (does the gaze follow, does petting squash it) was checked by hand in the browser.
+"""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+STATIC = Path(__file__).resolve().parents[2] / "tini" / "ops" / "static"
+SRC = (STATIC / "js" / "bun.js").read_text(encoding="utf-8")
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+
+def run(expression: str):
+    pure = SRC[: SRC.index("// ---- the drawing")]
+    out = subprocess.run(["node", "-e", f"{pure}\nconsole.log(JSON.stringify({expression}))"],
+                         capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+@needs_node
+def test_the_gaze_points_at_the_pointer_and_weakens_close_to_the_bun():
+    assert run("bunGaze(300, 0)") == {"x": 1, "y": 0, "m": 1}
+    assert run("bunGaze(0, -120)") == {"x": 0, "y": -1, "m": 0.5}
+    assert run("bunGaze(0, 0)") == {"x": 0, "y": 0, "m": 0}
+    far = run("bunGaze(3000, 4000)")
+    assert far["m"] == 1 and (far["x"], far["y"]) == pytest.approx((0.6, 0.8))
+
+
+@needs_node
+def test_the_spring_settles_on_its_target_and_wobbles_on_the_way():
+    path = run("(() => { const s = {x: 0, v: 0}; const xs = []; for (let i = 0; i < 120; i++) xs.push(bunSpring(s, 1, 0.22, 0.82, 1)); return xs; })()")
+    assert abs(path[-1] - 1) < 0.01, "it comes to rest on the target"
+    assert max(path) > 1.01, "an underdamped spring overshoots: that is the squash wobble"
+
+
+@needs_node
+def test_a_blink_closes_the_lids_fully_half_way_through_and_reopens():
+    assert run("[0, 75, 150, 300, -5].map(bunBlinkScale)") == pytest.approx([1, 0.1, 1, 1, 1])
+
+
+def test_it_hangs_under_the_dock_header_and_is_loaded_with_the_dashboard():
+    assert 'head.insertAdjacentElement("afterend", stage)' in SRC and 'dock.querySelector(".dockhead")' in SRC
+    assert '<script src="/static/js/bun.js"></script>' in (STATIC / "index.html").read_text(encoding="utf-8")
+
+
+def test_it_reacts_to_the_pointer_a_click_and_the_chat():
+    assert 'window.addEventListener("pointermove"' in SRC, "the gaze follows the pointer anywhere on the page"
+    assert 'hit.addEventListener("mouseenter"' in SRC and 'hit.addEventListener("click", bunPoke)' in SRC
+    assert "CHAT.some(m => m.pending)" in SRC and "Đang nghĩ" in SRC, "it thinks while Tini answers"
+    assert "BUN_SLEEP_AFTER_MS" in SRC and "!s.thinking" in SRC, "it dozes off when left alone, but never while Tini is working"
+
+
+def test_it_respects_reduced_motion_and_uses_no_emoji():
+    assert "prefers-reduced-motion" in SRC and "if (s.reduced) return;" in SRC, "no animation loop for people who ask for none"
+    assert "|| bunState.reduced ||" in SRC, "no hearts either"
+    assert all(ord(ch) < 0x2190 or ch in "…·" for ch in SRC.replace("—", "-")), "hearts are drawn as vectors, not emoji characters"
