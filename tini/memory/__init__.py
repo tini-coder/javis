@@ -110,6 +110,7 @@ class Memory:
         found += self.episodes.search(query, top_k=3)
         self.last_knowledge_results = []
         try:
+            from tini.memory.knowledge import citations
             from tini.memory.knowledge.search import search_sources
 
             from tini.ops.auth import visible_group_ids
@@ -119,10 +120,12 @@ class Memory:
                 visible_group_ids=visible_group_ids(self.conn, user),
             )
             self.last_knowledge_results = knowledge
+            if knowledge:   # labelled, so the reply's Sources list only what it used (knowledge/citations.py)
+                found.append(citations.INSTRUCTION)
             found += [
-                (f"[source: {item['source_title']} ({item['source_id']})] {item['passage_text']} "
-                 f"(version {item['source_version_id']}; {item['location']})")
-                for item in knowledge
+                (f"[{citations.label(i)}] [source: {item['source_title']} ({item['source_id']})] "
+                 f"{item['passage_text']} (version {item['source_version_id']}; {item['location']})")
+                for i, item in enumerate(knowledge, 1)
             ]
         except Exception as exc:
             if notify:
