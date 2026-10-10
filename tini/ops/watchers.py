@@ -7,7 +7,7 @@ changed AND the next step worth taking, then goes out through the same delivery 
 background agent (chat row + dashboard alert, and a phone push at TINI_PUSH_LEVEL).
 
     tick every 15 min ──► leads      hot lead still NEW after a day
-                          affiliate  a program earned much less last month
+    (first: 1 min in)     affiliate  a program earned much less last month
                           retention  a paying contact is past their usual renewal
                       ──► not delivered within its reminder window? ──► deliver
 
@@ -30,6 +30,7 @@ LEAD_MAX_AGE_DAYS = 14       # older than this it is history, not an opportunity
 AFFILIATE_DROP = 0.30        # last month earned at least 30% less than the month before
 AFFILIATE_MIN_EARNINGS = 20  # ...and the month before was worth noticing
 TICK_SECONDS = 900
+FIRST_CHECK_SECONDS = 60
 
 Finding = dict  # {key, level, title, body, suggest, remind_hours}
 Deliver = Callable[[dict, dict], None]   # the background-agent signature: (agent, run)
@@ -191,8 +192,8 @@ def start_ticker(home, deliver: Deliver, interval_s: float = TICK_SECONDS) -> No
         return
 
     def loop() -> None:
+        time.sleep(FIRST_CHECK_SECONDS)   # first check soon after start, not a full interval later
         while True:
-            time.sleep(interval_s)
             try:
                 c = connect(home)
                 try:
@@ -201,6 +202,7 @@ def start_ticker(home, deliver: Deliver, interval_s: float = TICK_SECONDS) -> No
                     c.close()
             except Exception as exc:  # noqa: BLE001 — the timer must keep ticking
                 print(f"watcher tick failed: {exc}")
+            time.sleep(interval_s)
 
     threading.Thread(target=loop, daemon=True, name="proactive-watchers").start()
 
