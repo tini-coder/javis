@@ -2483,3 +2483,15 @@ nav .nav-status.done{color:var(--good)}
 nav .nav-status.fail{color:var(--bad)}
 @keyframes nav-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){nav .nav-status.run svg{animation:none}}
+
+/* Contact table pager (contacts.js crmPagerHTML). */
+.crm-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 4px}
+.crm-pager{display:flex;align-items:center;gap:4px}
+.crm-page{min-width:30px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);
+  color:var(--ink2);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center}
+.crm-page:hover:not(:disabled){border-color:var(--ink3);color:var(--ink)}
+.crm-page.on{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.crm-page:disabled{opacity:.4;cursor:default}
+.crm-page .ui-icon,.crm-page svg{width:14px;height:14px}
+.crm-page-gap{color:var(--ink3);font-size:12px;padding:0 2px}

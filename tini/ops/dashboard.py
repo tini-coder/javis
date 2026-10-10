@@ -1395,8 +1395,13 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(urlparse(self.path).query)
             conn, _ = self._db_user()
             try:
+                try:
+                    page = max(1, int((q.get("page") or ["1"])[0]))
+                except ValueError:
+                    page = 1
                 self._send_json(retention.contacts_page(
-                    conn, date.today(), include_demo=(q.get("demo") or ["0"])[0] == "1", q=(q.get("q") or [""])[0]))
+                    conn, date.today(), include_demo=(q.get("demo") or ["0"])[0] == "1", q=(q.get("q") or [""])[0],
+                    offset=(page - 1) * retention.PAGE_ROWS, rows_only=(q.get("rows") or ["0"])[0] == "1"))
             finally:
                 conn.close()
         elif self.path.startswith("/api/crm/contacts/detail"):
@@ -2194,12 +2199,13 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(length) or "{}")
                 ids = [int(i) for i in body.get("ids", [])][:5000]
                 limit = max(1, min(int(body.get("limit") or retention.SELECTION_ROWS), 200))
+                offset = max(0, int(body.get("offset") or 0))
             except (json.JSONDecodeError, TypeError, ValueError):
                 self._send_json({"error": "ids must be a list of integers"}, 400)
                 return
             conn, _ = self._db_user()
             try:
-                self._send_json(retention.rows_for(conn, ids, date.today(), limit))
+                self._send_json(retention.rows_for(conn, ids, date.today(), limit, offset))
             finally:
                 conn.close()
             return
