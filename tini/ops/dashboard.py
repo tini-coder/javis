@@ -2560,9 +2560,9 @@ def _background_hooks():
             "source": cfg["name"], "type": f"agent.{run['level']}", "entity_id": cfg["id"],
             "priority": {"urgent": "urgent", "warning": "high"}.get(run["level"], "normal"),
             "message": run["title"]})
-        if run["level"] == "urgent":   # urgent also reaches the phone, when Telegram is set up
+        if background.should_push(run["level"]):   # reaches the phone too, when Telegram is set up
             from tini.gateway.telegram import push
-            push(f"[URGENT] {cfg['name']}: {run['title']}\n\n{run['result'][:3000]}")
+            push(f"[{run['level'].upper()}] {cfg['name']}: {run['title']}\n\n{run['result'][:3000]}")
 
     def judge(text: str):
         if not getattr(get_agent().settings, "jev_enabled", False):
@@ -2606,6 +2606,8 @@ def main() -> None:
         start_ticker(load_settings().home)   # resumes workflow Delay nodes when due
         from tini.subagents import background
         background.start_ticker(load_settings().home, *_background_hooks())   # spec 031
+        from tini.ops import watchers
+        watchers.start_ticker(load_settings().home, _background_hooks()[1])   # same chat + alert + push delivery
         print(f"Tini dashboard → http://localhost:{port}  (Ctrl-C to stop)")
         try:
             server.serve_forever()

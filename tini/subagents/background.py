@@ -19,6 +19,7 @@ The model runner and JEV are injected, so the evals drive all of this offline.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import threading
@@ -109,6 +110,13 @@ def combine_levels(agent_level: str, jev_level: str | None, jev_confidence: floa
 
 def should_notify(level: str, notify_level: str) -> bool:
     return LEVELS.index(level) >= LEVELS.index(notify_level if notify_level in LEVELS else "warning")
+
+
+def should_push(level: str) -> bool:
+    """Whether a delivered finding also goes to the phone. TINI_PUSH_LEVEL sets the floor
+    (default urgent); "off" keeps everything in the dashboard."""
+    floor = os.getenv("TINI_PUSH_LEVEL", "urgent").strip().lower()
+    return floor in LEVELS and level in LEVELS and LEVELS.index(level) >= LEVELS.index(floor)
 
 
 def _title_key(title: str) -> str:

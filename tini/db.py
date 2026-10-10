@@ -485,6 +485,16 @@ CREATE TABLE IF NOT EXISTS background_agent_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_bg_runs_agent ON background_agent_runs(agent_id, id);
 
+-- Proactive watchers (tini/ops/watchers.py): one row per finding delivered, so the
+-- same finding is not repeated before its reminder window is up.
+CREATE TABLE IF NOT EXISTS proactive_findings (
+    key TEXT PRIMARY KEY,
+    watcher TEXT NOT NULL,
+    level TEXT NOT NULL,
+    title TEXT NOT NULL,
+    notified_at TEXT NOT NULL
+);
+
 -- Social Lead Scanner: Background Scan Jobs
 CREATE TABLE IF NOT EXISTS scan_jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
