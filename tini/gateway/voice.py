@@ -1,6 +1,6 @@
 """Voice gateway — talk to your laptop, it talks back.
 
-    pip install -e '.[voice]'
+    uv sync --extra voice      # pip users: pip install -e '.[voice]'
     make voice
 
 Push-to-talk MVP: press Enter, speak, press Enter again. Your speech runs
@@ -311,7 +311,7 @@ def main() -> None:
     try:
         import sounddevice  # noqa: F401
     except ImportError:
-        raise SystemExit("Voice extra not installed: pip install -e '.[voice]'")
+        raise SystemExit("Voice extra not installed: uv sync --extra voice")
 
     tini = Tini()
     tini.session.session_id = "voice"   # its own conversation thread in the inbox

@@ -916,7 +916,7 @@ def transcribe_audio(raw: bytes) -> dict:
     try:
         from faster_whisper import WhisperModel
     except ImportError:
-        return {"error": "voice isn't installed — run: pip install -e '.[voice]'"}
+        return {"error": "voice isn't installed — run: uv sync --extra voice, then restart the dashboard"}
     global _whisper
     import os as _os
     import tempfile
