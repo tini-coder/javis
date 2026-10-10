@@ -176,6 +176,18 @@ CREATE TABLE IF NOT EXISTS contacts (
     created_at TEXT DEFAULT (datetime('now'))
 );
 
+-- Action log (tini/memory/actions.py): every tool call the agent made, verbatim, so
+-- "what did I do?" is looked up, not remembered.
+CREATE TABLE IF NOT EXISTS action_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tool TEXT NOT NULL,
+    args TEXT NOT NULL DEFAULT '{}',
+    output TEXT NOT NULL DEFAULT '',
+    ok INTEGER NOT NULL DEFAULT 1,
+    at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_action_log_tool ON action_log(tool);
+
 -- Enterprise knowledge graph (tini/memory/graph/): entities, other names for them, and
 -- typed relations. Every edge carries the record it came from (source_ref).
 CREATE TABLE IF NOT EXISTS kg_entities (

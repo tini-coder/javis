@@ -53,6 +53,7 @@ TOOL_PERMISSIONS: dict[str, str] = {
     "create_user": "users.create",
     "update_user_role": "users.update_role",
     "delete_user": "users.delete",
+    "recall_actions": "memory.read",   # the action log spans every user's turns
 }
 
 _sessions: dict[str, tuple[int, float]] = {}
