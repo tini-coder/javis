@@ -31,12 +31,21 @@ const esc = s => (s??"").toString().replace(/[&<>"']/g,
 // escape first, then apply a small set of transforms the LLM actually uses:
 // bold/italic/code, links, ordered/unordered lists, and tables).
 function mdInline(s){   // s is already HTML-escaped
+  // Links first, parked behind a token: a Drive id like "1aB_cD_eF" must not
+  // reach the italic rule, which would cut the URL in half. A bare URL (a tool
+  // result often has one) is a link too. Every link opens in a new tab.
+  const links = [];
+  const park = (url, text) => `\u0000${links.push(`<a href="${url}" target="_blank" rel="noopener">${text}</a>`) - 1}\u0000`;
   return s
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|message:\/\/[^\s)]+)\)/g,
-             (m, text, url) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`)
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|message:\/\/[^\s)]+)\)/g, (m, text, url) => park(url, text))
+    .replace(/https?:\/\/[^\s<>]+/g, raw => {   // trailing punctuation and an escaped quote stay outside
+      const url = raw.replace(/(?:&quot;|&#39;|[.,;:!?)\]])+$/, "");
+      return park(url, url) + raw.slice(url.length);
+    })
     .replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*_`])[*_]([^*_`\s][^*_`]*?)[*_](?![\w*])/g, "$1<em>$2</em>")
-    .replace(/`([^`]+?)`/g, "<code>$1</code>");
+    .replace(/`([^`]+?)`/g, "<code>$1</code>")
+    .replace(/\u0000(\d+)\u0000/g, (m, i) => links[i]);
 }
 function renderMarkdown(text){
   const lines = esc(text).split(/\r?\n/);

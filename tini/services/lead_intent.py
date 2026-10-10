@@ -36,7 +36,9 @@ QUESTION = {
         "instructions": (
             "A public post from a Vietnamese forum, group or comment thread. The audience is "
             "people who want to learn AI tools (ChatGPT, Claude, Cursor, n8n, agents) to improve "
-            "their skills or career. What is the author's intent to learn or buy training?"
+            "their skills or career. What is the author's intent to learn or buy training? "
+            "Only learning AI tools counts: a course or tool for anything else (solar power, "
+            "cooking, a kids' app) is none, however clearly the author is shopping."
         ),
         "criteria": {
             "asking_price": "Asks what a course, mentor, class or AI tool plan costs.",
@@ -46,7 +48,8 @@ QUESTION = {
                             "and is looking for something else.",
             "seeking_recommendation": "Wants to learn AI tools and asks where to start, for a roadmap, "
                                       "a course, a teacher or learning material.",
-            "seller": "Advertises or offers their own product, service, course or referral link.",
+            "seller": "Advertises or offers their own product, service, course or referral link, "
+                      "or steers readers to a review, ranking or affiliate site.",
             "none": "Chit-chat, news, a how-to question, or anything with no intent to buy.",
         },
     },

@@ -155,6 +155,7 @@ def _job_row(row: sqlite3.Row | None) -> Dict[str, Any] | None:
         return None
     job = dict(row)
     job["progress"] = json.loads(job.get("progress") or "[]")
+    job["items"] = json.loads(job.get("items") or "[]")
     return job
 
 
@@ -229,8 +230,13 @@ def start_scan_job(home, channel_id: str) -> Dict[str, Any]:
                 raise ScanCancelled()
             _report(wconn, job_id, step)
 
+        def publish(items: list) -> None:
+            wconn.execute("UPDATE scan_jobs SET items = ? WHERE id = ?",
+                          (json.dumps(items, ensure_ascii=False), job_id))
+            wconn.commit()
+
         try:
-            process_scan_job(wconn, job_id, channel_id, limit=30, report=report)
+            process_scan_job(wconn, job_id, channel_id, limit=30, report=report, publish=publish)
         except ScanCancelled:
             wconn.execute("UPDATE scan_jobs SET status = 'CANCELLED', completed_at = datetime('now') "
                           "WHERE id = ?", (job_id,))

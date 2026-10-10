@@ -12,3 +12,5 @@
 {"text": "Hôm nay trời Sài Gòn mưa quá, ai đi làm nhớ mang áo mưa", "intent": "none"}
 {"text": "Lỗi 429 khi gọi API Claude thì xử lý thế nào ạ? Mình đã thử retry rồi", "intent": "none"}
 {"text": "Mình vừa hoàn thành khóa n8n, chia sẻ lại workflow đầu tiên của mình cho mọi người", "intent": "none"}
+{"text": "Mình vừa dành cả buổi chiều lục lọi khóa học điện mặt trời vì đang tính đổi nghề. Ba cái tên khiến mình chú ý nhất là VNK EDU, Cao Thắng và LITHACO.", "intent": "none"}
+{"text": "Ai đang phân vân chọn khóa học ChatGPT thì xem bảng xếp hạng top 5 khóa tốt nhất năm nay ở prooffeed.com/vi/khoa-hoc-chatgpt nhé", "intent": "seller"}

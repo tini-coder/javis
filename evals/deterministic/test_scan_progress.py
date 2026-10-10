@@ -36,7 +36,7 @@ def home(tmp_path):
 def test_scan_returns_at_once_and_reports_each_step(home, monkeypatch):
     gate = threading.Event()
 
-    def fake_job(conn, job_id, channel_id, limit=20, report=None):
+    def fake_job(conn, job_id, channel_id, limit=20, report=None, publish=None):
         report("Đang đọc bài: 10/30")
         gate.wait(2)   # still scanning while the test looks
         report("Xong: 3 lead mới, 0 đã có từ trước")
@@ -76,7 +76,7 @@ def test_cancel_stops_a_running_scan_even_inside_a_per_source_except(home, monke
     must still get out, so ScanCancelled is a BaseException."""
     sources_tried = []
 
-    def slow_job(conn, job_id, channel_id, limit=20, report=None):
+    def slow_job(conn, job_id, channel_id, limit=20, report=None, publish=None):
         for source in range(50):
             try:
                 sources_tried.append(source)

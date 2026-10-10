@@ -154,7 +154,7 @@ def clear_demo(conn: sqlite3.Connection) -> dict:
 
 # --- what the Contact page asks for -----------------------------------------------------------
 
-PAGE_ROWS = 100
+PAGE_ROWS = 25          # contact table rows per page
 AVATAR_POOL = 40          # richest contacts whose names the chart may need as avatars
 SELECTION_ROWS = 10       # rows the table shows for a chart selection
 _FIGURES = ("orders", "lifetime", "gap", "since_last", "ratio", "status", "past_due", "first_paid", "last_paid",
@@ -168,9 +168,10 @@ def _matches(contact: dict, q: str) -> bool:
 
 
 def contacts_page(conn: sqlite3.Connection, today: date, include_demo: bool = False, q: str = "",
-                  limit: int = PAGE_ROWS) -> dict:
-    """Everything the Contact page needs in one go: the table rows (richest first, then newest) and,
-    unless a search is active, the retention block's headline, totals and chart points.
+                  limit: int = PAGE_ROWS, offset: int = 0, rows_only: bool = False) -> dict:
+    """Everything the Contact page needs in one go: one page of table rows (richest first, then
+    newest) and, unless a search or `rows_only` (turning a page) asks for rows alone, the retention
+    block's headline, totals and chart points.
 
     `real_total` counts real contacts only: it is what the sidebar badge shows."""
     people = {p["id"]: p for p in portfolio(conn, today, include_demo)}
@@ -181,8 +182,9 @@ def contacts_page(conn: sqlite3.Connection, today: date, include_demo: bool = Fa
         figures = people.get(c["id"])
         c.update({k: figures[k] for k in _FIGURES} if figures else {"status": ""})
     rows.sort(key=lambda c: (c["id"] not in people, -(c.get("lifetime") or 0)))   # stable: newest first among equals
-    out = {"contacts": rows[:limit], "total": len(rows), "real_total": real_total}
-    if q.strip():
+    out = {"contacts": rows[offset:offset + limit], "total": len(rows), "offset": offset, "limit": limit,
+           "real_total": real_total}
+    if q.strip() or rows_only:
         return out
     ranked = list(people.values())
     late = [p for p in ranked if p["past_due"]]
@@ -211,13 +213,14 @@ def contact_detail(conn: sqlite3.Connection, contact_id: int, today: date) -> di
     return {"contact": found[0], "figures": figures, "payments": pays}
 
 
-def rows_for(conn: sqlite3.Connection, ids: list[int], today: date, limit: int = SELECTION_ROWS) -> dict:
-    """The table rows for a chart selection: the richest `limit` of `ids`, with their figures, plus how
-    many were asked for. Sample contacts are allowed here because the chart already decided what to show."""
+def rows_for(conn: sqlite3.Connection, ids: list[int], today: date, limit: int = SELECTION_ROWS,
+             offset: int = 0) -> dict:
+    """The table rows for a chart selection: one page of `ids`, richest first, with their figures, plus
+    how many were asked for. Sample contacts are allowed here because the chart already decided what to show."""
     wanted = {int(i) for i in ids}
     people = {p["id"]: p for p in portfolio(conn, today, include_demo=True) if p["id"] in wanted}
     rows = [c for c in list_contacts(conn, include_demo=True) if c["id"] in people]
     for c in rows:
         c.update({k: people[c["id"]][k] for k in _FIGURES})
     rows.sort(key=lambda c: (-c["lifetime"], c["id"]))
-    return {"contacts": rows[:limit], "total": len(rows)}
+    return {"contacts": rows[offset:offset + limit], "total": len(rows), "offset": offset, "limit": limit}

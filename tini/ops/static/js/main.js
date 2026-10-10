@@ -370,6 +370,10 @@ function bindAlertStream(){
       }
       if (typeof syncChatLogs === "function") syncChatLogs();
       if (typeof render === "function") render();
+      // A background agent or watcher also wrote its report into the active thread:
+      // pull it in now instead of on the next page load.
+      if (String(msg.event.event_type || "").startsWith("agent.") && !CHAT.some(m => m.pending))
+        loadThreadInto(liveView || SESSION, {guard: true, snapshot: CHAT.slice()});
     } catch (e) {
       console.warn("alert stream parse failed", e);
     }

@@ -2263,6 +2263,63 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
   color:var(--ink2);font-size:15px;line-height:1;cursor:pointer;padding:0}
 .scan-cancel:hover{color:#c0392b;border-color:#c0392b}
 .scan-status.cancelled summary{color:var(--ink3)}
+/* CRM > Scan, compact channel rows (views.js renderSocialScannerHTML): icon, name, one
+   status line, two buttons. Overrides the older tall card above. */
+.social-card-grid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px;margin-bottom:18px}
+.social-card{flex-direction:row;align-items:center;gap:8px;padding:7px 8px 7px 10px;border-radius:10px;box-shadow:none}
+.social-card:hover{transform:none;box-shadow:none}
+.social-card.off{opacity:.5}
+.social-card .social-icon-box{width:30px;height:30px;border-radius:8px;font-size:15px;flex-shrink:0}
+.social-card-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.social-card-name{display:flex;align-items:baseline;gap:6px;font-size:13px;color:var(--ink);white-space:nowrap;min-width:0}
+.social-card-name b{overflow:hidden;text-overflow:ellipsis}
+.social-card-name .meta{flex-shrink:0}
+.social-card-name .meta{font-size:11px}
+.social-card-status{min-width:0}
+.scan-line{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--ink3);min-width:0}
+.scan-line,.scan-line-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scan-line-text{min-width:0;flex:1}
+.scan-line.running{color:var(--accent)}
+.scan-line.failed{color:#c0392b}
+.scan-line .scan-spinner{width:9px;height:9px;border-width:1.5px}
+.scan-line .scan-cancel{width:18px;height:18px;font-size:13px;margin-left:2px;flex-shrink:0}
+.social-card .btn-scan-primary{padding:6px 10px;font-size:12px;border-radius:8px;flex-shrink:0}
+.social-card .btn-scan-primary:disabled{opacity:.6;cursor:default}
+.btn-scan-icon{width:28px;height:28px;flex-shrink:0;display:grid;place-items:center;border:0;border-radius:8px;
+  background:transparent;color:var(--ink3);cursor:pointer}
+.btn-scan-icon:hover{background:var(--bg);color:var(--ink)}
+.btn-scan-icon .ui-icon,.btn-scan-icon svg{width:16px;height:16px}
+
+/* The live feed: one card per record of the latest scan (views.js feedSync / feedPump). */
+.scan-feed-head{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
+.scan-feed-head h3{margin:0;font-size:14px}
+.scan-feed-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.scan-feed-empty{color:var(--ink3);font-size:13px;padding:28px 0;text-align:center}
+.scan-feed-empty:empty{display:none}
+.feed-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+  display:flex;flex-direction:column;gap:6px;transition:border-color .3s,opacity .8s,transform .8s}
+.feed-head{display:flex;align-items:center;gap:6px;font-size:13px;min-width:0}
+.feed-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feed-head .ui-icon,.feed-head svg{width:14px;height:14px;color:var(--ink3);flex-shrink:0}
+.feed-score{margin-left:auto;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink3);white-space:nowrap}
+.feed-text{margin:0;font-size:12.5px;line-height:1.45;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden}
+.feed-foot{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink3)}
+.feed-foot a{margin-left:auto;color:var(--ink3)}
+.feed-foot a:hover{color:var(--accent)}
+.feed-card.fresh{animation:feed-fresh 1.1s ease-out both}
+@keyframes feed-fresh{0%,35%{border-color:var(--good);box-shadow:0 0 0 1px var(--good)}100%{border-color:var(--line);box-shadow:0 0 0 0 transparent}}
+.feed-card.qualified{border-color:var(--good)}
+.feed-card.qualified .feed-score,.feed-card.qualified .feed-state{color:var(--good)}
+.feed-card.blink{animation:feed-blink .55s ease-in-out 3}
+@keyframes feed-blink{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 4px var(--good-soft),0 0 18px var(--good-soft);
+  background:var(--good-soft)}}
+.feed-card.out{opacity:0;transform:scale(.96);pointer-events:none}
+/* Beat 3: winners fly into their channel row (feedGather sets the transform), which then pulses. */
+.feed-card.gather{transition:transform .6s cubic-bezier(.55,0,.75,.2),opacity .6s ease-in;opacity:0;pointer-events:none;z-index:5;position:relative}
+.social-card.caught{animation:scan-caught .9s ease-out}
+@keyframes scan-caught{0%{box-shadow:0 0 0 0 var(--good-soft)}30%{box-shadow:0 0 0 4px var(--good-soft);border-color:var(--good)}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.feed-card.fresh,.feed-card.blink,.social-card.caught{animation:none}.feed-card{transition:none}}
 /* CRM overview: the vault graph is the page's centrepiece; give it room. */
 #crm-overview-container .vault-graph-container{height:clamp(560px,78vh,900px)}
 .vault-folder-filters{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center;padding:12px 16px 4px}
@@ -2276,6 +2333,15 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .ov-sub{font-size:11px;color:var(--ink3);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ov-badge{font-size:11px;font-weight:700;min-width:20px;padding:1px 7px;border-radius:99px;background:var(--accent-soft);color:var(--accent);text-align:center}
 .ov-badge.alert{background:#fdecea;color:#c0392b}
+.ov-tabs{display:flex;flex:1;gap:2px;padding:3px;border-radius:9px;background:color-mix(in srgb,var(--ink) 5%,transparent);min-width:0}
+.ov-tab{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;border:0;background:transparent;color:var(--ink3);font:inherit;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:6px 8px;border-radius:6px;cursor:pointer;transition:background .15s,color .15s}
+.ov-tab:hover{color:var(--ink)}
+.ov-tab.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.10)}
+@media (prefers-color-scheme:dark){.ov-tab.on{background:color-mix(in srgb,var(--ink) 12%,var(--panel))}}
+.ov-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ov-tab-n{font-size:10px;min-width:16px;padding:0 5px;border-radius:99px;background:#fdecea;color:#c0392b;text-align:center;letter-spacing:0}
+.ov-tabbed .ov-card-head{align-items:center}
+.ov-tabbed[data-tab="todo"] .ov-for-agents,.ov-tabbed[data-tab="agents"] .ov-for-todo{display:none}
 .ov-list{display:flex;flex-direction:column;gap:2px}
 .ov-item{display:grid;grid-template-columns:62px minmax(0,1fr);gap:10px;padding:7px 6px;margin:0 -6px;border-radius:6px;text-decoration:none;color:inherit}
 .ov-item.link{cursor:pointer}
@@ -2417,3 +2483,15 @@ nav .nav-status.done{color:var(--good)}
 nav .nav-status.fail{color:var(--bad)}
 @keyframes nav-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){nav .nav-status.run svg{animation:none}}
+
+/* Contact table pager (contacts.js crmPagerHTML). */
+.crm-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 4px}
+.crm-pager{display:flex;align-items:center;gap:4px}
+.crm-page{min-width:30px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);
+  color:var(--ink2);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center}
+.crm-page:hover:not(:disabled){border-color:var(--ink3);color:var(--ink)}
+.crm-page.on{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.crm-page:disabled{opacity:.4;cursor:default}
+.crm-page .ui-icon,.crm-page svg{width:14px;height:14px}
+.crm-page-gap{color:var(--ink3);font-size:12px;padding:0 2px}
