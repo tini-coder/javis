@@ -2263,6 +2263,59 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
   color:var(--ink2);font-size:15px;line-height:1;cursor:pointer;padding:0}
 .scan-cancel:hover{color:#c0392b;border-color:#c0392b}
 .scan-status.cancelled summary{color:var(--ink3)}
+/* CRM > Scan, compact channel rows (views.js renderSocialScannerHTML): icon, name, one
+   status line, two buttons. Overrides the older tall card above. */
+.social-card-grid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px;margin-bottom:18px}
+.social-card{flex-direction:row;align-items:center;gap:8px;padding:7px 8px 7px 10px;border-radius:10px;box-shadow:none}
+.social-card:hover{transform:none;box-shadow:none}
+.social-card.off{opacity:.5}
+.social-card .social-icon-box{width:30px;height:30px;border-radius:8px;font-size:15px;flex-shrink:0}
+.social-card-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.social-card-name{display:flex;align-items:baseline;gap:6px;font-size:13px;color:var(--ink);white-space:nowrap;min-width:0}
+.social-card-name b{overflow:hidden;text-overflow:ellipsis}
+.social-card-name .meta{flex-shrink:0}
+.social-card-name .meta{font-size:11px}
+.social-card-status{min-width:0}
+.scan-line{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--ink3);min-width:0}
+.scan-line,.scan-line-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scan-line-text{min-width:0;flex:1}
+.scan-line.running{color:var(--accent)}
+.scan-line.failed{color:#c0392b}
+.scan-line .scan-spinner{width:9px;height:9px;border-width:1.5px}
+.scan-line .scan-cancel{width:18px;height:18px;font-size:13px;margin-left:2px;flex-shrink:0}
+.social-card .btn-scan-primary{padding:6px 10px;font-size:12px;border-radius:8px;flex-shrink:0}
+.social-card .btn-scan-primary:disabled{opacity:.6;cursor:default}
+.btn-scan-icon{width:28px;height:28px;flex-shrink:0;display:grid;place-items:center;border:0;border-radius:8px;
+  background:transparent;color:var(--ink3);cursor:pointer}
+.btn-scan-icon:hover{background:var(--bg);color:var(--ink)}
+.btn-scan-icon .ui-icon,.btn-scan-icon svg{width:16px;height:16px}
+
+/* The live feed: one card per record of the latest scan (views.js feedSync / feedPump). */
+.scan-feed-head{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
+.scan-feed-head h3{margin:0;font-size:14px}
+.scan-feed-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.scan-feed-empty{color:var(--ink3);font-size:13px;padding:28px 0;text-align:center}
+.scan-feed-empty:empty{display:none}
+.feed-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+  display:flex;flex-direction:column;gap:6px;transition:border-color .3s,opacity .8s,transform .8s}
+.feed-head{display:flex;align-items:center;gap:6px;font-size:13px;min-width:0}
+.feed-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feed-head .ui-icon,.feed-head svg{width:14px;height:14px;color:var(--ink3);flex-shrink:0}
+.feed-score{margin-left:auto;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink3);white-space:nowrap}
+.feed-text{margin:0;font-size:12.5px;line-height:1.45;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden}
+.feed-foot{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink3)}
+.feed-foot a{margin-left:auto;color:var(--ink3)}
+.feed-foot a:hover{color:var(--accent)}
+.feed-card.enter{animation:feed-in .45s cubic-bezier(.16,1,.3,1) both}
+@keyframes feed-in{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+.feed-card.qualified{border-color:var(--good)}
+.feed-card.qualified .feed-score,.feed-card.qualified .feed-state{color:var(--good)}
+.feed-card.blink{animation:feed-blink .55s ease-in-out 4}
+@keyframes feed-blink{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 4px var(--good-soft),0 0 18px var(--good-soft);
+  background:var(--good-soft)}}
+.feed-card.out{opacity:0;transform:scale(.96);pointer-events:none}
+@media (prefers-reduced-motion:reduce){.feed-card.enter,.feed-card.blink{animation:none}.feed-card{transition:none}}
 /* CRM overview: the vault graph is the page's centrepiece; give it room. */
 #crm-overview-container .vault-graph-container{height:clamp(560px,78vh,900px)}
 .vault-folder-filters{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center;padding:12px 16px 4px}

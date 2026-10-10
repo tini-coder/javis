@@ -690,6 +690,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     job_cols = {r[1] for r in conn.execute("PRAGMA table_info(scan_jobs)").fetchall()}
     if "progress" not in job_cols:   # JSON [{at, step}], shown live on #crm/scan
         conn.execute("ALTER TABLE scan_jobs ADD COLUMN progress TEXT DEFAULT '[]'")
+    if "items" not in job_cols:      # JSON [{author, snippet, url, state, ...}]: the scan's live feed
+        conn.execute("ALTER TABLE scan_jobs ADD COLUMN items TEXT DEFAULT '[]'")
     if "tags" not in sl_cols:   # JSON list, written by workflow Tag nodes
         conn.execute("ALTER TABLE social_leads ADD COLUMN tags TEXT DEFAULT '[]'")
     conn.execute(

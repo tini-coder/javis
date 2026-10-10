@@ -689,34 +689,27 @@ function scanIsActive(job){
   return job && SCAN_ACTIVE.includes(job.status) && Date.now() - utcDate(job.started_at) < 15 * 60000;
 }
 
+// One line under the channel name: what the last or current scan did. The step list
+// lives in its tooltip; the records themselves go to the live feed below the cards.
 function scanStatusHTML(channelId){
   const job = socialJobs[channelId];
-  if (!job) return `<div class="scan-status idle">Chưa quét lần nào</div>`;
+  if (!job) return `<span class="scan-line idle">Chưa quét lần nào</span>`;
   const steps = job.progress || [];
+  const tip = esc(steps.map(st => `${st.at} ${st.step}`).join("\n") + (job.error_message ? "\n" + job.error_message : ""));
   if (scanIsActive(job)) {
     const waitingLogin = job.status === "LOGIN_REQUIRED";
-    const recent = steps.slice(-5);
-    return `<div class="scan-status running">
-      <div class="scan-status-head"><span class="scan-spinner" aria-hidden="true"></span>
-        <b>${waitingLogin ? "Chờ bạn đăng nhập" : "Đang quét"}</b>
-        <span class="meta" data-scan-elapsed="${channelId}">${scanElapsed(job)}</span>
-        ${job.id ? `<button class="scan-cancel" type="button" title="Huỷ lượt quét này" aria-label="Huỷ quét"
-          onclick="cancelScan('${channelId}')">×</button>` : ""}</div>
-      <ol class="scan-steps">${recent.map((st, i) => `<li class="${i === recent.length - 1 ? "now" : "done"}">
-        <span class="meta">${esc(st.at)}</span> ${esc(st.step)}</li>`).join("")}</ol>
-      ${waitingLogin ? `<div class="meta">Một cửa sổ đăng nhập đã mở trên máy chạy Tini. Đăng nhập xong sẽ tự quét lại.</div>`
-                     : `<div class="meta">Có thể rời trang; quét vẫn chạy trên máy chủ.</div>`}
-    </div>`;
+    return `<span class="scan-line running" title="${tip}"><span class="scan-spinner" aria-hidden="true"></span>
+      <span class="scan-line-text">${waitingLogin ? "Chờ đăng nhập trên máy chạy Tini" : esc((steps.at(-1) || {}).step || "Đang quét")}</span>
+      <span class="meta" data-scan-elapsed="${channelId}">${scanElapsed(job)}</span>
+      ${job.id ? `<button class="scan-cancel" type="button" title="Huỷ lượt quét này" aria-label="Huỷ quét"
+        onclick="cancelScan('${channelId}')">×</button>` : ""}</span>`;
   }
   const ok = job.status === "COMPLETED" || job.status === "PARTIAL";
   const cancelled = job.status === "CANCELLED";
-  const summary = ok ? `${job.leads_found_count} lead mới${job.status === "PARTIAL" ? " (một số nguồn lỗi)" : ""}`
+  const summary = ok ? `${job.leads_found_count} lead mới${job.status === "PARTIAL" ? ", một số nguồn lỗi" : ""}`
                      : cancelled ? "Đã huỷ" : job.status === "LOGIN_REQUIRED" ? "Chưa đăng nhập" : "Thất bại";
-  return `<details class="scan-status ${ok ? "ok" : cancelled ? "cancelled" : "failed"}">
-    <summary><b>Lần quét cuối:</b> ${esc(summary)} · ${esc(relativeTime(utcDate(job.completed_at || job.started_at).toISOString()))}</summary>
-    ${!ok && !cancelled && job.error_message ? `<div class="scan-error">${esc(job.error_message)}</div>` : ""}
-    <ol class="scan-steps">${steps.map(st => `<li class="done"><span class="meta">${esc(st.at)}</span> ${esc(st.step)}</li>`).join("")}</ol>
-  </details>`;
+  return `<span class="scan-line ${ok ? "ok" : cancelled ? "cancelled" : "failed"}" title="${tip}">
+    ${esc(summary)} · ${esc(relativeTime(utcDate(job.completed_at || job.started_at).toISOString()))}</span>`;
 }
 
 function paintScanState(channelId){
@@ -725,19 +718,11 @@ function paintScanState(channelId){
   const active = scanIsActive(socialJobs[channelId]);
   document.querySelectorAll(`[data-scan-btn="${channelId}"]`).forEach(btn => {
     btn.disabled = active;
-    btn.innerHTML = `${icon("scan-line")} ${active ? "Đang quét..." : "Quét ngay"}`;
+    btn.textContent = active ? "Đang quét" : "Quét";
   });
   const card = document.querySelector(`[data-scan-card="${channelId}"]`);
   if (card) card.classList.toggle("scanning", active);
-  const banner = document.getElementById("scan-banner");
-  if (banner) banner.innerHTML = scanBannerHTML();
-}
-
-function scanBannerHTML(){
-  const live = Object.entries(socialJobs).filter(([, job]) => scanIsActive(job));
-  if (!live.length) return "";
-  return `<div class="scan-banner"><span class="scan-spinner" aria-hidden="true"></span>
-    Đang quét ${live.map(([ch, job]) => `<b>${esc(SCAN_NAMES[ch] || ch)}</b> (${esc((job.progress.at(-1) || {}).step || "...")})`).join(", ")}</div>`;
+  feedSync();
 }
 
 // Poll one job until it ends; a login pause waits for the login window, then re-scans.
@@ -888,89 +873,145 @@ function renderSocialScannerHTML() {
   const formatNum = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
   // Switched-off channels go last (the sort is stable, so the rest keep their order).
+  // Each channel is one compact row; the space below belongs to the live feed.
   const cardsHtml = [...socialChannelsData].sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled)).map(ch => {
-  
-    
-    // Segments tags
-    // The card shows the keywords configured for this channel (Cấu hình), up
-    // to three, then "+N" with the rest in its tooltip.
-    let keywords = [];
-    try { keywords = JSON.parse(ch.target_keywords || "[]").map(k => String(k).trim()).filter(Boolean); } catch (e) { keywords = []; }
-    const maxVisible = 3;
-    const rest = keywords.slice(maxVisible);
-    const tagsHtml = keywords.length
-      ? keywords.slice(0, maxVisible).map(k => `<span class="social-tag-chip" title="Từ khoá">${icon("search")} ${esc(k)}</span>`).join("") +
-        (rest.length ? `<span class="social-tag-more" title="${esc(rest.join(", "))}">+${rest.length}</span>` : "")
-      : `<span class="social-tag-empty" onclick="openChannelConfigModal('${ch.id}')">Chưa đặt từ khoá · Cấu hình</span>`;
-
-    // Activity distribution bars (24 hours)
-    const act = ch.hourly_activity || [];
-    const maxAct = Math.max(...act, 1);
-    const barsHtml = act.map((v, i) => {
-      const hPct = Math.round((v / maxAct) * 100);
-      return `<div class="social-bar-col" style="height:${Math.max(10, hPct)}%;--i:${i}" title="${v} leads"></div>`;
-    }).join("");
-
-    const channelDescription = ch.id === "threads"
-      ? "Chỉ lưu bài Threads có URL, ID và nội dung quan sát được; không dùng dữ liệu mẫu."
-      : ch.description;
-
-    const off = !!ch.disabled;   // switched off server-side: the whole card is dimmed and cannot scan
+    const off = !!ch.disabled;   // switched off server-side: dimmed and cannot scan
+    const active = scanIsActive(socialJobs[ch.id]);
     return `
-      <div class="social-card ${scanIsActive(socialJobs[ch.id]) ? "scanning" : ""}" data-scan-card="${ch.id}"${off ? ' style="opacity:.5" title="Tạm tắt"' : ""}>
-        <div class="social-card-head">
-          <div class="social-brand-info">
-            <div class="social-icon-box">${socialChannelIcon(ch.id)}</div>
-            <div class="social-title-area">
-              <h3>${esc(ch.name)}</h3>
-            </div>
-          </div>
-          
+      <div class="social-card ${active ? "scanning" : ""}${off ? " off" : ""}" data-scan-card="${ch.id}"${off ? ' title="Tạm tắt"' : ""}>
+        <div class="social-icon-box">${socialChannelIcon(ch.id)}</div>
+        <div class="social-card-body">
+          <div class="social-card-name"><b>${esc(ch.name)}</b><span class="meta">${formatNum(ch.total_leads)} lead</span></div>
+          <div id="scan-status-${ch.id}" class="social-card-status">${scanStatusHTML(ch.id)}</div>
         </div>
-        
-        <div class="social-desc">${esc(channelDescription)}</div>
-
-        <div class="social-metrics-row">
-          <div>
-            <div class="social-metric-big">
-              ${formatNum(ch.total_leads)}
-              <span class="social-growth-badge">${icon("trending-up")} +${ch.growth_7d_percent}%</span>
-            </div>
-            <div class="social-sub-metric">tổng lead · +${formatNum(ch.leads_added_7d)} trong 7 ngày qua</div>
-          </div>
-          
-          <div class="social-chart-container">
-            <div class="social-bars">${barsHtml}</div>
-            <div class="social-chart-label">giờ đăng bài (14d)</div>
-          </div>
-        </div>
-
-        <div class="social-tags-wrap">${tagsHtml}</div>
-
-        <div class="social-card-actions">
-          <button class="btn-scan-primary" data-scan-btn="${ch.id}" onclick="triggerSocialScan('${ch.id}')"
-            ${off || scanIsActive(socialJobs[ch.id]) ? "disabled" : ""}>${icon("scan-line")} ${off ? "Tạm tắt" : scanIsActive(socialJobs[ch.id]) ? "Đang quét..." : "Quét ngay"}</button>
-          <button class="btn-scan-secondary" onclick="openChannelConfigModal('${ch.id}')"${off ? " disabled" : ""}>⚙️ Cấu hình</button>
-        </div>
-
-        <div id="scan-status-${ch.id}">${scanStatusHTML(ch.id)}</div>
-
-      </div>
-    `;
+        <button class="btn-scan-icon" title="Cấu hình" aria-label="Cấu hình ${esc(ch.name)}"
+          onclick="openChannelConfigModal('${ch.id}')"${off ? " disabled" : ""}>${icon("settings-2")}</button>
+        <button class="btn-scan-primary" data-scan-btn="${ch.id}" onclick="triggerSocialScan('${ch.id}')"
+          ${off || active ? "disabled" : ""}>${off ? "Tắt" : active ? "Đang quét" : "Quét"}</button>
+      </div>`;
   }).join("");
 
-  // Filter leads
-  let filteredLeads = socialLeadsData;
-  if (socialIntentFilter !== "all") {
-    filteredLeads = filteredLeads.filter(l => (l.intent_level || "").toUpperCase() === socialIntentFilter.toUpperCase());
-  }
-
-  
-
+  setTimeout(feedSync, 0);   // the feed host was just re-rendered: put its cards back
   return `
-    <div id="scan-banner">${scanBannerHTML()}</div>
     <div class="social-card-grid">${cardsHtml}</div>
+    <section class="scan-feed">
+      <div class="scan-feed-head"><h3>Kết quả quét</h3><span class="meta" id="scan-feed-count"></span></div>
+      <div class="scan-feed-list" id="scan-feed-list"></div>
+      <div class="scan-feed-empty" id="scan-feed-empty"></div>
+    </section>
   `;
+}
+
+// --- the live feed --------------------------------------------------------------------------
+// Each record of the latest scan per channel becomes a card the moment the worker
+// publishes it (scan_jobs.items). Two beats, never interleaved: every card appears
+// first, one after another; then the verdicts land in the same order. A qualified
+// record (HIGH intent) blinks green and stays; the rest fade out and are removed.
+// Opening the page after a scan shows only what qualified, without the show.
+const feed = {cards: new Map(), queue: [], live: new Set(), timer: null};
+const FEED_STEP_MS = 200;
+
+function feedCardHTML(c){
+  const it = c.item;
+  const scored = it.state !== "found";
+  return `<article class="feed-card${c.applied ? " " + c.applied : ""}" data-feed-key="${c.key}">
+    <div class="feed-head">${socialChannelIcon(c.ch)}<b>${esc(it.author || "Không rõ")}</b>
+      <span class="feed-score">${scored && it.score != null ? `${it.score} · ${esc(it.level || "")}` : ""}</span></div>
+    <p class="feed-text">${esc(it.snippet || "")}</p>
+    <div class="feed-foot"><span class="feed-state">${c.applied === "qualified" ? "Đạt chuẩn" : "Chờ chấm điểm"}</span>
+      ${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener">Mở bài</a>` : ""}</div>
+  </article>`;
+}
+
+function feedSync(){
+  // Only the latest job per channel is on the feed; cards of older jobs leave.
+  const current = new Set();
+  for (const [ch, job] of Object.entries(socialJobs)) {
+    if (!job || !job.id) continue;
+    current.add(String(job.id));
+    if (scanIsActive(job)) feed.live.add(job.id);
+    const live = feed.live.has(job.id);
+    (job.items || []).forEach((it, i) => {
+      const key = `${job.id}:${i}`;
+      let c = feed.cards.get(key);
+      if (!c) {
+        if (!live && it.state !== "qualified") return;   // a scan from before this visit: winners only
+        c = {key, ch, item: it, shown: !live, applied: live ? "" : "qualified", verdictQueued: !live};
+        feed.cards.set(key, c);
+        if (live) feed.queue.push({type: "appear", key});
+      }
+      c.item = it;
+      if (live && it.state !== "found" && !c.verdictQueued) {
+        c.verdictQueued = true;
+        feed.queue.push({type: "verdict", key});
+      }
+    });
+  }
+  for (const [key, c] of feed.cards) {
+    if (!current.has(key.split(":")[0])) { feed.cards.delete(key); feedEl(key)?.remove(); }
+  }
+  feedPaint();
+  if (!feed.timer && feed.queue.length) feed.timer = setInterval(feedPump, FEED_STEP_MS);
+}
+
+function feedEl(key){ return document.querySelector(`[data-feed-key="${key}"]`); }
+
+// Re-renders of the scan page replace the feed host: put back every card already shown.
+function feedPaint(){
+  const host = document.getElementById("scan-feed-list");
+  if (!host) return;
+  for (const c of feed.cards.values()) {
+    if (c.shown && !c.removed && !feedEl(c.key)) host.insertAdjacentHTML("beforeend", feedCardHTML(c));
+  }
+  feedCount();
+}
+
+function feedCount(){
+  const shown = [...feed.cards.values()].filter(c => c.shown && !c.removed);
+  const passed = shown.filter(c => c.applied === "qualified").length;
+  const count = document.getElementById("scan-feed-count");
+  if (count) count.textContent = shown.length ? `${shown.length} record · ${passed} đạt chuẩn` : "";
+  const empty = document.getElementById("scan-feed-empty");
+  if (!empty) return;
+  const scanning = Object.values(socialJobs).some(scanIsActive);
+  empty.textContent = shown.length || feed.queue.length ? ""
+    : scanning ? "Đang đọc bài. Mỗi record sẽ hiện ở đây ngay khi thu được."
+    : "Bấm Quét ở một kênh. Record đạt chuẩn của lần quét gần nhất sẽ ở lại đây.";
+}
+
+function feedPump(){
+  // Appearances first, always: the scoring beat starts only when every card is on screen.
+  let at = feed.queue.findIndex(a => a.type === "appear");
+  if (at < 0) at = feed.queue.findIndex(a => feed.cards.get(a.key)?.shown);
+  if (at < 0) { clearInterval(feed.timer); feed.timer = null; feedCount(); return; }
+  const [action] = feed.queue.splice(at, 1);
+  const c = feed.cards.get(action.key);
+  const host = document.getElementById("scan-feed-list");
+  if (!c) return;
+  if (action.type === "appear") {
+    c.shown = true;
+    if (host) {
+      host.insertAdjacentHTML("beforeend", feedCardHTML(c));
+      feedEl(c.key)?.classList.add("enter");
+    }
+  } else {
+    const passed = c.item.state === "qualified";
+    c.applied = passed ? "qualified" : "";
+    const el = feedEl(c.key);
+    if (!el) { if (!passed) c.removed = true; feedCount(); return; }
+    el.outerHTML = feedCardHTML(c);
+    const fresh = feedEl(c.key);
+    if (passed) fresh.classList.add("blink");
+    else {
+      // Show the score and why it lost for a moment, then fade it out and take it off the grid.
+      const why = c.item.state === "skipped" ? c.item.reason : "chưa đủ điểm";
+      fresh.querySelector(".feed-state").textContent = why ? `Loại: ${why}` : "Loại";
+      c.removed = true;
+      setTimeout(() => fresh.classList.add("out"), 500);
+      setTimeout(() => { fresh.remove(); feedCount(); }, 1400);
+    }
+  }
+  feedCount();
 }
 
 let crmLeadStatsData = { total: 0, new: 0, contacted: 0, responded: 0, won: 0 };
