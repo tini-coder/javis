@@ -2276,10 +2276,11 @@ details.subterm > summary.subterm-h::-webkit-details-marker{ display:none; }
 .ov-sub{font-size:11px;color:var(--ink3);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ov-badge{font-size:11px;font-weight:700;min-width:20px;padding:1px 7px;border-radius:99px;background:var(--accent-soft);color:var(--accent);text-align:center}
 .ov-badge.alert{background:#fdecea;color:#c0392b}
-.ov-tabs{display:flex;flex:1;gap:2px;padding:3px;border-radius:9px;background:var(--bg);border:1px solid var(--line);min-width:0}
+.ov-tabs{display:flex;flex:1;gap:2px;padding:3px;border-radius:9px;background:color-mix(in srgb,var(--ink) 5%,transparent);min-width:0}
 .ov-tab{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;border:0;background:transparent;color:var(--ink3);font:inherit;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:6px 8px;border-radius:6px;cursor:pointer;transition:background .15s,color .15s}
 .ov-tab:hover{color:var(--ink)}
-.ov-tab.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--line)}
+.ov-tab.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.10)}
+@media (prefers-color-scheme:dark){.ov-tab.on{background:color-mix(in srgb,var(--ink) 12%,var(--panel))}}
 .ov-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .ov-tab-n{font-size:10px;min-width:16px;padding:0 5px;border-radius:99px;background:#fdecea;color:#c0392b;text-align:center;letter-spacing:0}
 .ov-tabbed .ov-card-head{align-items:center}
