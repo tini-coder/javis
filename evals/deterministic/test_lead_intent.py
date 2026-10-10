@@ -90,3 +90,10 @@ def test_vietnamese_gate_and_learner_posts():
     assert is_vietnamese("Mình muốn học AI, bắt đầu từ đâu?")
     assert not is_vietnamese("Looking for a developer to build a chatbot")
     assert score_lead_intent("Mình muốn học ChatGPT và n8n, có khóa học nào không?").intent_level == "HIGH"
+
+
+def test_the_question_rules_out_off_topic_shopping_and_review_site_spam():
+    # A live scan scored SEO spam about solar-power courses HIGH as "comparing_tools".
+    q = li.QUESTION["intent"]
+    assert "Only learning AI tools counts" in q["instructions"]
+    assert "review, ranking or affiliate site" in q["criteria"]["seller"]
