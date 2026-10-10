@@ -374,6 +374,12 @@ python -m tini skill install https://github.com/<someone>/<repo>/blob/main/skill
 PR it into [`skills/community/`](skills/community). CI validates the frontmatter.
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+**Your marketing brain.** `tini brain init` creates a skill in `.tini/skills/marketing-brain/`:
+`SKILL.md` for voice and never-say rules, and `references/` for brand, products,
+audience, positioning, design and campaign history. Fill them in; a request to
+write a post or plan a campaign then loads the brain plus the one file closest to
+the request, so product claims come from `products.md`, not from the model.
+
 ## Every command
 
 The `tini` command is installed with the package; the `make` targets are equivalent aliases.

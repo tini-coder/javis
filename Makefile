@@ -34,6 +34,9 @@ brief:          ## morning briefing from calendar + mail + memory (as a LOOP)
 gather:         ## same job as a GRAPH: 4 sources in parallel, then one digest
 	$(PY) -m tini gather
 
+brain:          ## create the marketing brain (brand, products, audience, history) in .tini/skills/
+	$(PY) -m tini brain init
+
 radar:          ## content ideas for a YouTube creator -> .tini/radar/YYYY-MM-DD.md
 	$(PY) -m tini radar
 
