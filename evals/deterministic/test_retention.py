@@ -211,10 +211,23 @@ def test_rows_for_a_selection_are_the_richest_first_with_the_total_asked(conn):
     assert out["total"] == 15 and len(out["contacts"]) == retention.SELECTION_ROWS
     lifetimes = [c["lifetime"] for c in out["contacts"]]
     assert lifetimes == sorted(lifetimes, reverse=True) and lifetimes[0] == 3 * 1_500_000
-    assert "first_paid" in out["contacts"][0] and retention.rows_for(conn, [], TODAY) == {"contacts": [], "total": 0}
+    assert "first_paid" in out["contacts"][0] and retention.rows_for(conn, [], TODAY)["contacts"] == []
 
 
 def test_the_payload_offers_enough_avatars_for_a_zoomed_view(conn):
     retention.seed_demo(conn, TODAY, n=80)
     r = retention.contacts_page(conn, TODAY, include_demo=True)["retention"]
     assert len(r["avatars"]) == retention.AVATAR_POOL and r["avatars"][0]["name"]
+
+
+def test_the_table_pages_through_every_contact_without_resending_the_chart(conn):
+    retention.seed_demo(conn, TODAY, n=60)
+    first = retention.contacts_page(conn, TODAY, include_demo=True)
+    second = retention.contacts_page(conn, TODAY, include_demo=True, offset=retention.PAGE_ROWS, rows_only=True)
+    assert "retention" in first and "retention" not in second, "turning a page sends rows only"
+    assert second["offset"] == retention.PAGE_ROWS and second["total"] == first["total"]
+    assert not {c["id"] for c in first["contacts"]} & {c["id"] for c in second["contacts"]}
+    assert first["contacts"][-1]["lifetime"] >= second["contacts"][0]["lifetime"], "the order carries across pages"
+    ids = [p["id"] for p in first["retention"]["points"]]
+    page2 = retention.rows_for(conn, ids, TODAY, limit=25, offset=25)
+    assert page2["offset"] == 25 and len(page2["contacts"]) == 25 and page2["total"] == len(ids)

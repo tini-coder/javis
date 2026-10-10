@@ -39,5 +39,6 @@ def test_dashboard_refuses_the_scan_request_and_the_card_is_dimmed():
     dashboard = (SRC / "dashboard.py").read_text()
     assert "social_leads.scan_blocked_reason(ch_id)" in dashboard and "409" in dashboard
     views = (SRC / "static" / "js" / "views.js").read_text()
-    assert 'style="opacity:.5"' in views and "ch.disabled" in views
+    css = (SRC / "static" / "style.css").read_text()
+    assert '" off"' in views and ".social-card.off{opacity:.5}" in css and "ch.disabled" in views
     assert "Number(!!a.disabled) - Number(!!b.disabled)" in views         # switched-off cards sort last

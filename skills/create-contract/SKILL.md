@@ -3,7 +3,16 @@ name: create-contract
 description: Tạo, soạn hoặc viết bản thảo hợp đồng với một khách hàng hoặc contact (draft a contract, hợp đồng mua bán, hợp đồng dịch vụ). Use when the user asks to create, draft or prepare a contract for a named client or contact.
 ---
 
-## Cách soạn hợp đồng
+## Khi có tool `create_contract` (Google Drive đã kết nối)
+
+Người dùng muốn tạo hợp đồng với một contact: gọi `create_contract` với tên contact.
+Tool chép file mẫu trong Drive (Contract.docx) thành file mới và điền thông tin contact
+vào phần Bên sử dụng. Trả lời bằng link file mới, giữ nguyên dạng [tên file](link) tool trả về, và những mục còn trống mà tool báo.
+Tool báo có nhiều contact trùng tên thì hỏi chọn ai; báo không thấy contact hay file mẫu
+thì nói đúng như vậy. Chỉ soạn bản thảo bằng chữ (phần dưới) khi người dùng muốn thế,
+hoặc khi không có tool này.
+
+## Cách soạn bản thảo bằng chữ
 
 1. Đọc trước phần "Relevant context (knowledge graph)" trong prompt: nó cho biết
    người/công ty này là ai, họ đến từ đâu, họ cần gì, và các bản thảo, cuộc họp,

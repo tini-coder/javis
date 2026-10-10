@@ -225,3 +225,21 @@ def test_reddit_requests_use_a_descriptive_agent(monkeypatch):
     monkeypatch.setattr(feeds.urllib.request, "urlopen", lambda req, timeout=0: seen.setdefault("ua", req.get_header("User-agent")) and Reply())
     feeds.http_get("https://www.reddit.com/r/n8n/new.rss")
     assert seen["ua"].startswith("python:tini-agent")
+
+
+def test_the_live_feed_shows_every_record_before_any_verdict(tmp_path, monkeypatch):
+    """#crm/scan draws a card per record as it is found, then marks each one once scored."""
+    conn = db.connect(tmp_path)
+    conn.execute("UPDATE social_channels SET target_keywords = ?, target_sources = ? WHERE id = 'rss'",
+                 (json.dumps(["khoa hoc"]), json.dumps(["https://voz.vn/f/x/index.rss"])))
+    job = conn.execute("INSERT INTO scan_jobs (channel_id, trigger_type, status) VALUES ('rss','MANUAL','RUNNING')").lastrowid
+    conn.commit()
+    monkeypatch.setitem(worker.SCANNER_REGISTRY, "rss", lambda: feeds.RssScanner(fake({"voz.vn": RSS})))
+    monkeypatch.delenv("TINI_LEAD_SCORING", raising=False)
+    snapshots = []
+    worker.process_scan_job(conn, job, "rss", limit=10, publish=lambda items: snapshots.append([dict(i) for i in items]))
+    assert snapshots[0][0]["state"] == "found" and snapshots[0][0]["author"] == "minh"
+    found_phase = [s for s in snapshots if all(i["state"] == "found" for i in s)]
+    assert len(found_phase[-1]) == len(snapshots[-1]), "all records appear before scoring starts"
+    final = snapshots[-1][0]
+    assert final["state"] == ("qualified" if final["level"] == "HIGH" else "rejected") and "score" in final

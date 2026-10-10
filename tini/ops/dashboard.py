@@ -916,7 +916,7 @@ def transcribe_audio(raw: bytes) -> dict:
     try:
         from faster_whisper import WhisperModel
     except ImportError:
-        return {"error": "voice isn't installed — run: pip install -e '.[voice]'"}
+        return {"error": "voice isn't installed — run: uv sync --extra voice, then restart the dashboard"}
     global _whisper
     import os as _os
     import tempfile
@@ -1395,8 +1395,13 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(urlparse(self.path).query)
             conn, _ = self._db_user()
             try:
+                try:
+                    page = max(1, int((q.get("page") or ["1"])[0]))
+                except ValueError:
+                    page = 1
                 self._send_json(retention.contacts_page(
-                    conn, date.today(), include_demo=(q.get("demo") or ["0"])[0] == "1", q=(q.get("q") or [""])[0]))
+                    conn, date.today(), include_demo=(q.get("demo") or ["0"])[0] == "1", q=(q.get("q") or [""])[0],
+                    offset=(page - 1) * retention.PAGE_ROWS, rows_only=(q.get("rows") or ["0"])[0] == "1"))
             finally:
                 conn.close()
         elif self.path.startswith("/api/crm/contacts/detail"):
@@ -2194,12 +2199,13 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(length) or "{}")
                 ids = [int(i) for i in body.get("ids", [])][:5000]
                 limit = max(1, min(int(body.get("limit") or retention.SELECTION_ROWS), 200))
+                offset = max(0, int(body.get("offset") or 0))
             except (json.JSONDecodeError, TypeError, ValueError):
                 self._send_json({"error": "ids must be a list of integers"}, 400)
                 return
             conn, _ = self._db_user()
             try:
-                self._send_json(retention.rows_for(conn, ids, date.today(), limit))
+                self._send_json(retention.rows_for(conn, ids, date.today(), limit, offset))
             finally:
                 conn.close()
             return
@@ -2560,9 +2566,9 @@ def _background_hooks():
             "source": cfg["name"], "type": f"agent.{run['level']}", "entity_id": cfg["id"],
             "priority": {"urgent": "urgent", "warning": "high"}.get(run["level"], "normal"),
             "message": run["title"]})
-        if run["level"] == "urgent":   # urgent also reaches the phone, when Telegram is set up
+        if background.should_push(run["level"]):   # reaches the phone too, when Telegram is set up
             from tini.gateway.telegram import push
-            push(f"[URGENT] {cfg['name']}: {run['title']}\n\n{run['result'][:3000]}")
+            push(f"[{run['level'].upper()}] {cfg['name']}: {run['title']}\n\n{run['result'][:3000]}")
 
     def judge(text: str):
         if not getattr(get_agent().settings, "jev_enabled", False):
@@ -2606,6 +2612,8 @@ def main() -> None:
         start_ticker(load_settings().home)   # resumes workflow Delay nodes when due
         from tini.subagents import background
         background.start_ticker(load_settings().home, *_background_hooks())   # spec 031
+        from tini.ops import watchers
+        watchers.start_ticker(load_settings().home, _background_hooks()[1])   # same chat + alert + push delivery
         print(f"Tini dashboard → http://localhost:{port}  (Ctrl-C to stop)")
         try:
             server.serve_forever()

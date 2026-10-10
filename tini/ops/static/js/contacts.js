@@ -6,6 +6,7 @@ let crmContacts = [];
 let crmContactTotal = 0;
 let crmRetention = null;
 let crmContactQuery = "";
+let crmContactPage = 1, crmContactOffset = 0, crmPageSize = 25;   // the server says the page size (retention.PAGE_ROWS)
 let crmContactsLoaded = false;
 let crmContactDemo = (() => { try { return localStorage.getItem("tini-contacts-demo"); } catch (e) { return null; } })();   // "1" | "0" | null
 let crmRetentionOpen = (() => { try { return localStorage.getItem("tini-retention-open") !== "0"; } catch (e) { return true; } })();
@@ -19,8 +20,12 @@ async function loadCrmContacts(opts = {}) {
   try {
     const params = new URLSearchParams({demo: crmContactDemo === "1" ? "1" : "0"});
     if (crmContactQuery.trim()) params.set("q", crmContactQuery.trim());
+    params.set("page", crmContactPage);
+    if (opts.rowsOnly) params.set("rows", "1");   // turning a page or searching: the chart data stays as it is
     const data = await (await fetch("/api/crm/contacts?" + params)).json();
     crmContacts = data.contacts || [];
+    crmContactOffset = data.offset || 0;
+    if (data.limit) crmPageSize = data.limit;
     crmContacts.forEach(c => rtState.names.set(c.id, c.name));
     crmContactTotal = data.total || 0;
     if (data.retention) { crmRetention = data.retention; rtReset(); crmSelRows = null; }   // new data: back to the whole picture
@@ -61,17 +66,20 @@ function crmRetentionChanged() {
   clearTimeout(crmSelTimer);
   const token = ++crmSelToken;
   if (!ids) { crmSelRows = null; paintCrmContactRows(); return; }
-  crmSelTimer = setTimeout(async () => {
+  crmSelTimer = setTimeout(() => crmLoadSelection(ids, 1, token), 120);
+}
+async function crmLoadSelection(ids, page, token = ++crmSelToken) {
     try {
-      const data = await (await fetch("/api/crm/contacts/rows", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ids})})).json();
+      const body = {ids, offset: (page - 1) * crmPageSize, limit: crmPageSize};
+      const data = await (await fetch("/api/crm/contacts/rows", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json();
       if (token !== crmSelToken) return;                           // a newer selection may already be on its way
       crmSelRows = data;
+      if (page > 1) { paintCrmContactRows(); return; }             // the chart's avatars are the richest, on page 1
       rtState.avatars = (data.contacts || []).slice(0, 6).map(c => ({id: c.id, name: c.name, status: c.status}));
       (data.contacts || []).forEach(c => rtState.names.set(c.id, c.name));
       paintCrmContactRows();
       if (!rtAnim && rtState.payload) rtPaintChart(rtState.shown || rtCurrent().domain, true);   // the avatars of the selection
     } catch (e) { console.error("Failed to load the selection:", e); }
-  }, 120);
 }
 // Names for the dots on screen, so hovering one can say who it is.
 async function crmNeedNames(ids) {
@@ -87,7 +95,7 @@ rtState.onChange = crmRetentionChanged;
 
 // ---- the block's controls
 function crmToggleRetention() { crmRetentionOpen = !crmRetentionOpen; crmStore("tini-retention-open", crmRetentionOpen ? "1" : "0"); paintCrmContacts(); }
-function crmSetDemo(on) { crmContactDemo = on ? "1" : "0"; crmStore("tini-contacts-demo", crmContactDemo); loadCrmContacts(); }
+function crmSetDemo(on) { crmContactPage = 1; crmContactDemo = on ? "1" : "0"; crmStore("tini-contacts-demo", crmContactDemo); loadCrmContacts(); }
 async function crmCreateDemo() {
   await fetch("/api/crm/contacts/demo", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
   crmSetDemo(true);
@@ -119,6 +127,7 @@ function crmContactRowsHTML() {
       crmContactsLoaded ? (crmContactQuery.trim() ? "Không có contact nào khớp." : "Chưa có contact. Một lead chuyển sang Thành công sẽ tự thành contact.") : "Đang tải..."}</td></tr>`;
   }
   const dash = `<span style="color:var(--ink3)">-</span>`;
+  const first = (crmSelRows ? crmSelRows.offset || 0 : crmContactOffset) + 1;
   return shown.map((c, idx) => {
     const url = getLeadPostUrl({post_url: c.post_url, author_profile_url: c.author_profile_url, channel_id: c.channel_id});
     const nameInner = rtAvatar(c.name) + (c.channel_id ? `<span class="${esc(c.channel_id)}">${socialChannelIcon(c.channel_id)}</span>` : "")
@@ -133,7 +142,7 @@ function crmContactRowsHTML() {
     const last = c.status ? `<span class="${c.past_due ? "rt-late" : ""}">${crmAgo(c.since_last)}</span><br><span class="rt-sub">thường mỗi ${Math.round(c.gap)} ngày</span>` : dash;
     const since = c.first_paid ? esc(c.first_paid.slice(0, 7)) : dash;
     return `<tr class="rt-row" onclick="crmOpenDrawer(${c.id})">
-      <td style="color:var(--ink3);font-size:12px">${idx + 1}</td>
+      <td style="color:var(--ink3);font-size:12px">${first + idx}</td>
       <td>${name}</td>
       <td style="font-size:12.5px;color:var(--ink2)">${esc(c.company_name) || dash}</td>
       <td style="font-size:12px;color:var(--ink2)">${since}</td>
@@ -147,17 +156,40 @@ function crmContactRowsHTML() {
     </tr>`;
   }).join("");
 }
+// Page links: first, last, and the two around the current page; gaps become "...".
+function crmPagerHTML(total, page) {
+  const pages = Math.max(1, Math.ceil(total / crmPageSize));
+  if (pages <= 1) return "";
+  const nums = [...new Set([1, pages, page - 1, page, page + 1])].filter(n => n >= 1 && n <= pages).sort((a, b) => a - b);
+  const btn = (n, label, on = false, off = false) =>
+    `<button type="button" class="crm-page${on ? " on" : ""}" ${off ? "disabled" : `onclick="crmContactGo(${n})"`}>${label}</button>`;
+  let links = "", prev = 0;
+  for (const n of nums) { if (n - prev > 1) links += `<span class="crm-page-gap">...</span>`; links += btn(n, n, n === page); prev = n; }
+  return `<div class="crm-pager" role="navigation" aria-label="Trang">${btn(page - 1, icon("chevron-left"), false, page === 1)}${links}${
+    btn(page + 1, icon("chevron-right"), false, page === pages)}</div>`;
+}
 function crmContactFootHTML() {
-  if (crmSelRows && crmRetention && crmRetention.points.length) {
-    const st = rtCurrent().stats, more = st.count - crmSelRows.contacts.length;
-    return more > 0 ? `<div class="meta" style="padding:10px 4px">Và ${more.toLocaleString("vi-VN")} contact nữa, ${st.late.toLocaleString("vi-VN")} trong ${st.count.toLocaleString("vi-VN")} đã quá chu kỳ thường lệ.</div>` : "";
-  }
-  const more = crmContactTotal - crmContacts.length;
-  return more > 0 ? `<div class="meta" style="padding:10px 4px">Và ${more} contact nữa, sắp theo tổng chi giảm dần. Tìm theo tên để thu hẹp.</div>` : "";
+  const sel = crmSelRows, total = sel ? sel.total || 0 : crmContactTotal;
+  if (!total) return "";
+  const offset = sel ? sel.offset || 0 : crmContactOffset, count = crmShownContacts().length;
+  const page = Math.floor(offset / crmPageSize) + 1;
+  let note = `${(offset + 1).toLocaleString("vi-VN")}-${(offset + count).toLocaleString("vi-VN")} trong ${total.toLocaleString("vi-VN")} contact`;
+  if (sel && crmRetention && crmRetention.points.length) {
+    const st = rtCurrent().stats;
+    note += `, ${st.late.toLocaleString("vi-VN")} đã quá chu kỳ thường lệ`;
+  } else if (!sel) note += ", sắp theo tổng chi giảm dần";
+  return `<div class="crm-foot"><span class="meta">${note}</span>${crmPagerHTML(total, page)}</div>`;
+}
+function crmContactGo(page) {
+  if (crmSelRows) { const ids = rtSelectionIds(); if (ids) crmLoadSelection(ids, page); }
+  else { crmContactPage = page; loadCrmContacts({rowsOnly: true}); }
+  const box = document.getElementById("crm-contacts-body")?.closest(".scrolly");
+  if (box) box.scrollTop = 0;
 }
 
 function crmContactSearch(value) {
   crmContactQuery = value;
+  crmContactPage = 1;
   if (rtState.view || rtState.filter) { rtReset(); crmSelRows = null; crmRepaintBlock(); }   // a search replaces the chart selection
   clearTimeout(crmSearchTimer);
   crmSearchTimer = setTimeout(() => loadCrmContacts({rowsOnly: true}), 250);   // rows only; the chart data is not re-sent

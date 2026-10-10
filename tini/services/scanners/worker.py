@@ -38,10 +38,14 @@ def process_scan_job(
     channel_id: str,
     limit: int = 20,
     report=None,
+    publish=None,
 ) -> int:
     """Execute a scanning job, process leads through intent scoring, and persist to DB.
-    `report(step)` receives human-readable progress ("Đã đọc 12/30 bài") as it happens."""
+    `report(step)` receives human-readable progress ("Đã đọc 12/30 bài") as it happens.
+    `publish(items)` receives the scan's records for the live feed on #crm/scan: each one
+    first as "found", then "qualified" (HIGH intent), "rejected" or "skipped" once scored."""
     report = report or (lambda step: None)
+    publish = publish or (lambda items: None)
     logger.info(f"Starting ScanJob #{job_id} for channel '{channel_id}'...")
 
     # Update job status to RUNNING
@@ -87,15 +91,25 @@ def process_scan_job(
             limit=limit,
         )
 
+        items = []
+        for r_lead in raw_leads:   # every record appears before any is scored
+            items.append({"author": r_lead.author_name, "snippet": r_lead.content_snippet[:240],
+                          "url": r_lead.post_url, "state": "found"})
+            publish(items)
         report(f"Đã thu {len(raw_leads)} kết quả khớp từ khóa, đang chấm điểm và lưu")
         inserted_count = 0
         duplicates = 0
         current_hour = datetime.now().hour
 
         not_vietnamese = 0
-        for r_lead in raw_leads:
+        def verdict(i: int, state: str, **extra) -> None:
+            items[i].update(state=state, **extra)
+            publish(items)
+
+        for i, r_lead in enumerate(raw_leads):
             if not is_vietnamese(r_lead.content_snippet):
                 not_vietnamese += 1   # the audience is the Vietnamese market
+                verdict(i, "skipped", reason="không phải tiếng Việt")
                 continue
             if channel_id in {"facebook", "linkedin"} and not r_lead.raw_metadata.get("source_verified"):
                 raise RuntimeError(f"{channel_id.title()} scanner returned an unverified result")
@@ -108,6 +122,7 @@ def process_scan_job(
 
             if exists > 0:
                 duplicates += 1
+                verdict(i, "skipped", reason="đã có từ trước")
                 continue
 
             # Run intent scoring
@@ -152,6 +167,9 @@ def process_scan_job(
                 ),
             )
             inserted_count += 1
+            # Every new lead is saved; only HIGH intent stays on the live feed.
+            verdict(i, "qualified" if scored.intent_level == "HIGH" else "rejected",
+                    score=scored.intent_score, level=scored.intent_level, reason=scored.ai_reason[:160])
 
         # Update channel metrics
         if inserted_count > 0:

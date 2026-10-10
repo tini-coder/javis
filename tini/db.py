@@ -485,6 +485,16 @@ CREATE TABLE IF NOT EXISTS background_agent_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_bg_runs_agent ON background_agent_runs(agent_id, id);
 
+-- Proactive watchers (tini/ops/watchers.py): one row per finding delivered, so the
+-- same finding is not repeated before its reminder window is up.
+CREATE TABLE IF NOT EXISTS proactive_findings (
+    key TEXT PRIMARY KEY,
+    watcher TEXT NOT NULL,
+    level TEXT NOT NULL,
+    title TEXT NOT NULL,
+    notified_at TEXT NOT NULL
+);
+
 -- Social Lead Scanner: Background Scan Jobs
 CREATE TABLE IF NOT EXISTS scan_jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -680,6 +690,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     job_cols = {r[1] for r in conn.execute("PRAGMA table_info(scan_jobs)").fetchall()}
     if "progress" not in job_cols:   # JSON [{at, step}], shown live on #crm/scan
         conn.execute("ALTER TABLE scan_jobs ADD COLUMN progress TEXT DEFAULT '[]'")
+    if "items" not in job_cols:      # JSON [{author, snippet, url, state, ...}]: the scan's live feed
+        conn.execute("ALTER TABLE scan_jobs ADD COLUMN items TEXT DEFAULT '[]'")
     if "tags" not in sl_cols:   # JSON list, written by workflow Tag nodes
         conn.execute("ALTER TABLE social_leads ADD COLUMN tags TEXT DEFAULT '[]'")
     conn.execute(

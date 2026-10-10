@@ -74,7 +74,7 @@ function radarRunHTML(run){
   const n = run.ideas.length;
   const notes = run.notes
     ? `<details class="radar-notes"><summary>${n ? "Worth watching, new repos and notes" : "Report"}</summary>
-        <div class="card radar-report">${radarLinkify(renderMarkdown(run.notes))}</div></details>` : "";
+        <div class="card radar-report">${renderMarkdown(run.notes)}</div></details>` : "";
   return `<section class="radar-run">
     <h3>Scan ${esc(radarWhen(run.created_at))} <span>${n} idea${n === 1 ? "" : "s"}</span></h3>
     ${n ? `<div class="radar-ideas">${run.ideas.map(i => radarIdeaHTML(i, false)).join("")}</div>` : ""}
