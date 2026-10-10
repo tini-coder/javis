@@ -149,6 +149,58 @@ def upload_csv(home: Path, filename: str, content: bytes) -> dict[str, str]:
     return {"id": file_id, "url": result.get("webViewLink") or f"https://drive.google.com/open?id={file_id}"}
 
 
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def find_file(home: Path, name: str) -> dict[str, Any] | None:
+    """The newest non-trashed file called exactly `name` (id, name, mimeType, parents, link)."""
+    service = _service(home)
+    escaped = name.replace("\\", "\\\\").replace("'", "\\'")
+    files = service.files().list(
+        q=f"name = '{escaped}' and trashed = false", orderBy="modifiedTime desc", pageSize=1,
+        fields="files(id,name,mimeType,parents,webViewLink)",
+    ).execute().get("files", [])
+    return files[0] if files else None
+
+
+def download_docx(home: Path, file: dict[str, Any]) -> bytes:
+    """A .docx file's bytes; a Google Doc is exported as .docx first."""
+    service = _service(home)
+    if file.get("mimeType") == "application/vnd.google-apps.document":
+        return service.files().export(fileId=file["id"], mimeType=DOCX_MIME).execute()
+    buffer = io.BytesIO()
+    downloader = _media_downloader(service.files().get_media(fileId=file["id"]), buffer)
+    done = False
+    while not done:
+        _, done = downloader.next_chunk()
+    return buffer.getvalue()
+
+
+def upload_docx(home: Path, filename: str, content: bytes, parents: list[str] | None = None) -> dict[str, str]:
+    """Create a new .docx in Drive, next to `parents` when Drive allows it, else in My Drive.
+    The drive.file scope only covers files this app creates, so this never touches the template."""
+    service = _service(home, [DRIVE_READONLY_SCOPE, DRIVE_FILE_SCOPE])
+    try:
+        from googleapiclient.errors import HttpError
+        from googleapiclient.http import MediaIoBaseUpload
+    except ImportError as exc:
+        raise RuntimeError("Google Drive support is not installed; run pip install -e '.[gcal]'") from exc
+
+    def create(body: dict) -> dict:
+        media = MediaIoBaseUpload(io.BytesIO(content), mimetype=DOCX_MIME, resumable=False)
+        return service.files().create(body=body, media_body=media, fields="id,webViewLink").execute()
+
+    body = {"name": filename, "mimeType": DOCX_MIME}
+    try:
+        result = create({**body, "parents": parents} if parents else body)
+    except HttpError as exc:
+        if not parents or getattr(exc, "status_code", None) not in (403, 404):
+            raise
+        result = create(body)   # no write access to the template's folder: My Drive instead
+    file_id = result.get("id", "")
+    return {"id": file_id, "url": result.get("webViewLink") or f"https://drive.google.com/open?id={file_id}"}
+
+
 def fetch_file(home: Path, file_id: str) -> dict[str, Any]:
     service = _service(home)
     metadata = service.files().get(

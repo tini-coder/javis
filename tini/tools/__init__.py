@@ -52,6 +52,12 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None, cl
     # ("find the World Cup games left and add them to my calendar").
     registry.register(search.make_tool())
 
+    # Contracts from the Drive template: only once Google Drive is connected.
+    if any((settings.home / f).exists() for f in ("google-drive-token.json", "google-drive-service-account.json")):
+        from tini.tools import contract
+
+        registry.register(contract.make_tool(conn, settings.home))
+
     if getattr(settings, "affiliate", False):
         from tini.tools import affiliate
 
