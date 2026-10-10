@@ -904,12 +904,16 @@ function renderSocialScannerHTML() {
 
 // --- the live feed --------------------------------------------------------------------------
 // Each record of the latest scan per channel becomes a card the moment the worker
-// publishes it (scan_jobs.items). Two beats, never interleaved: every card appears
-// first, one after another; then the verdicts land in the same order. A qualified
-// record (HIGH intent) blinks green and stays; the rest fade out and are removed.
-// Opening the page after a scan shows only what qualified, without the show.
-const feed = {cards: new Map(), queue: [], live: new Set(), timer: null};
+// publishes it (scan_jobs.items). Three beats, never interleaved:
+//   1. every card appears, one after another, its border green for a moment;
+//   2. the verdicts land in the same order: a qualified record (HIGH intent) blinks
+//      green and stays, the rest show why they lost, fade out and are removed;
+//   3. once the scan is over and every verdict is in, a short hold, then the winners
+//      fly into their channel's row, where they now count as leads.
+// Only scans that run while the page is open are played; there is nothing to replay later.
+const feed = {cards: new Map(), queue: [], live: new Set(), gathered: new Set(), timer: null};
 const FEED_STEP_MS = 200;
+const FEED_HOLD_MS = 2000;
 
 function feedCardHTML(c){
   const it = c.item;
@@ -930,18 +934,17 @@ function feedSync(){
     if (!job || !job.id) continue;
     current.add(String(job.id));
     if (scanIsActive(job)) feed.live.add(job.id);
-    const live = feed.live.has(job.id);
+    if (!feed.live.has(job.id)) continue;   // finished before this visit: nothing to play
     (job.items || []).forEach((it, i) => {
       const key = `${job.id}:${i}`;
       let c = feed.cards.get(key);
       if (!c) {
-        if (!live && it.state !== "qualified") return;   // a scan from before this visit: winners only
-        c = {key, ch, item: it, shown: !live, applied: live ? "" : "qualified", verdictQueued: !live};
+        c = {key, ch, job: job.id, item: it, shown: false, applied: "", verdictQueued: false};
         feed.cards.set(key, c);
-        if (live) feed.queue.push({type: "appear", key});
+        feed.queue.push({type: "appear", key});
       }
       c.item = it;
-      if (live && it.state !== "found" && !c.verdictQueued) {
+      if (it.state !== "found" && !c.verdictQueued) {
         c.verdictQueued = true;
         feed.queue.push({type: "verdict", key});
       }
@@ -952,6 +955,7 @@ function feedSync(){
   }
   feedPaint();
   if (!feed.timer && feed.queue.length) feed.timer = setInterval(feedPump, FEED_STEP_MS);
+  feedGatherReady();
 }
 
 function feedEl(key){ return document.querySelector(`[data-feed-key="${key}"]`); }
@@ -976,14 +980,14 @@ function feedCount(){
   const scanning = Object.values(socialJobs).some(scanIsActive);
   empty.textContent = shown.length || feed.queue.length ? ""
     : scanning ? "Đang đọc bài. Mỗi record sẽ hiện ở đây ngay khi thu được."
-    : "Bấm Quét ở một kênh. Record đạt chuẩn của lần quét gần nhất sẽ ở lại đây.";
+    : "Bấm Quét ở một kênh. Record hiện ở đây khi đang quét; record đạt chuẩn được gom về thẻ kênh.";
 }
 
 function feedPump(){
   // Appearances first, always: the scoring beat starts only when every card is on screen.
   let at = feed.queue.findIndex(a => a.type === "appear");
   if (at < 0) at = feed.queue.findIndex(a => feed.cards.get(a.key)?.shown);
-  if (at < 0) { clearInterval(feed.timer); feed.timer = null; feedCount(); return; }
+  if (at < 0) { clearInterval(feed.timer); feed.timer = null; feedCount(); feedGatherReady(); return; }
   const [action] = feed.queue.splice(at, 1);
   const c = feed.cards.get(action.key);
   const host = document.getElementById("scan-feed-list");
@@ -992,11 +996,12 @@ function feedPump(){
     c.shown = true;
     if (host) {
       host.insertAdjacentHTML("beforeend", feedCardHTML(c));
-      feedEl(c.key)?.classList.add("enter");
+      feedEl(c.key)?.classList.add("fresh");   // no fade: it is there at once, its border green for a moment
     }
   } else {
     const passed = c.item.state === "qualified";
     c.applied = passed ? "qualified" : "";
+    c.judgedAt = Date.now();
     const el = feedEl(c.key);
     if (!el) { if (!passed) c.removed = true; feedCount(); return; }
     el.outerHTML = feedCardHTML(c);
@@ -1012,6 +1017,45 @@ function feedPump(){
     }
   }
   feedCount();
+}
+
+// Beat 3: a job is ready to gather when its scan is over and nothing of it is still queued.
+function feedGatherReady(){
+  for (const job of Object.values(socialJobs)) {
+    if (!job || !job.id || !feed.live.has(job.id) || scanIsActive(job) || feed.gathered.has(job.id)) continue;
+    const mine = [...feed.cards.values()].filter(c => c.job === job.id);
+    if (feed.queue.some(a => feed.cards.get(a.key)?.job === job.id)) continue;
+    if (mine.some(c => c.item.state === "found")) continue;   // the last verdicts are still on their way
+    feed.gathered.add(job.id);
+    const last = Math.max(0, ...mine.map(c => c.judgedAt || 0));
+    setTimeout(() => feedGather(job.id), Math.max(0, last + FEED_HOLD_MS - Date.now()));
+  }
+}
+
+function feedGather(jobId){
+  const winners = [...feed.cards.values()].filter(c => c.job === jobId && c.shown && !c.removed);
+  if (!winners.length) return;
+  const target = document.querySelector(`[data-scan-card="${winners[0].ch}"]`);
+  const to = target?.getBoundingClientRect();
+  winners.forEach((c, i) => {
+    c.removed = true;   // a re-render from here on must not bring it back
+    const el = feedEl(c.key);
+    if (!el || !to) { el?.remove(); return; }
+    const from = el.getBoundingClientRect();
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+    const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+    el.classList.remove("blink");
+    el.style.transitionDelay = `${i * 70}ms`;
+    el.style.transform = `translate(${dx}px, ${dy}px) scale(.18)`;
+    el.classList.add("gather");
+  });
+  const done = 650 + winners.length * 70;
+  setTimeout(() => {
+    winners.forEach(c => feedEl(c.key)?.remove());
+    const row = document.querySelector(`[data-scan-card="${winners[0].ch}"]`);
+    if (row) { row.classList.remove("caught"); void row.offsetWidth; row.classList.add("caught"); }
+    feedCount();
+  }, done);
 }
 
 let crmLeadStatsData = { total: 0, new: 0, contacted: 0, responded: 0, won: 0 };
