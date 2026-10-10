@@ -2582,6 +2582,7 @@ async function loadCrmOverdue(refresh = false){
   catch (e) { crmOverdue = {items: [], sources: {x: {ok: false, error: "Không tải được"}}}; }
   const box = document.getElementById("crm-overdue");
   if (box) box.innerHTML = crmOverdueHTML();
+  refreshCrmOpsTabs();
 }
 
 function crmLeadTrend() {   // leads per month, last 6 months, from crmLeadsList
@@ -2631,6 +2632,36 @@ function crmLeadTrendHTML() {
     <div class="lt-axis">${months.map(m => `<span>${m.label}</span>`).join("")}</div>`;
 }
 
+// "Cần xử lý" and "Agents chạy ngầm" share one card as two tabs. Both panels are always
+// rendered (their loaders fill them by id); the card's data-tab attribute shows one, and
+// the chosen tab is remembered per browser.
+function crmOpsTab(){
+  try { return localStorage.getItem("crmOpsTab") === "agents" ? "agents" : "todo"; } catch (e) { return "todo"; }
+}
+function setCrmOpsTab(tab){
+  try { localStorage.setItem("crmOpsTab", tab); } catch (e) {}
+  const card = document.querySelector(".ov-tabbed");
+  if (card) card.dataset.tab = tab;
+  refreshCrmOpsTabs();
+}
+function crmOpsTabsHTML(){
+  const tab = crmOpsTab();
+  const todo = crmOverdue ? (crmOverdue.items || []).length : null;
+  // Agents tab counts what needs a look: warning, urgent or failed runs from the last 24h.
+  const since = Date.now() - 864e5;
+  const flagged = crmAgentRuns ? (crmAgentRuns.runs || []).filter(r =>
+    (r.status === "failed" || r.level === "warning" || r.level === "urgent")
+    && Date.parse((r.started_at || "").replace(" ", "T")) >= since).length : null;
+  const btn = (key, label, n) => `<button type="button" role="tab" aria-selected="${tab === key}"
+      class="ov-tab${tab === key ? " on" : ""}" onclick="setCrmOpsTab('${key}')">${label}${
+      n ? `<span class="ov-tab-n">${n}</span>` : ""}</button>`;
+  return btn("todo", "Cần xử lý", todo) + btn("agents", "Agents chạy ngầm", flagged);
+}
+function refreshCrmOpsTabs(){
+  const bar = document.getElementById("crm-ops-tabs");
+  if (bar) bar.innerHTML = crmOpsTabsHTML();
+}
+
 // "Agents chạy ngầm": the latest background-agent runs (spec 031), newest first,
 // from GET /api/agents. Refreshed every 30s while the overview is open.
 let crmAgentRuns = null;
@@ -2662,7 +2693,8 @@ function crmAgentRunsHTML(){
     </a>`;
   }).join("");
   return `<div class="ov-tl">${rows || `<div class="ov-empty">Chưa có lần chạy nào. Bật agent ở Tools · Agents.</div>`}</div>
-    <div class="ov-foot"><span class="ov-badge">${on}</span><span>agent đang bật${running.length ? ` · đang chạy: ${esc(running.join(", "))}` : ""}</span></div>`;
+    <div class="ov-foot"><span class="ov-badge">${on}</span><span>agent đang bật${running.length ? ` · đang chạy: ${esc(running.join(", "))}` : ""}</span>
+    <a href="#tools/subagents">quản lý</a></div>`;
 }
 async function loadCrmAgentRuns(){
   if (Date.now() - crmAgentRunsAt < 30000) return;
@@ -2673,6 +2705,7 @@ async function loadCrmAgentRuns(){
   } catch (e) { crmAgentRuns = {agents: [], runs: []}; }
   const box = document.getElementById("crm-agent-runs");
   if (box) box.innerHTML = crmAgentRunsHTML();
+  refreshCrmOpsTabs();
   // keep it live while the overview is on screen (the page itself is not rebuilt on polls)
   clearTimeout(crmAgentRunsTimer);
   crmAgentRunsTimer = setTimeout(() => { if (document.getElementById("crm-agent-runs")) loadCrmAgentRuns(); }, 30500);
@@ -2872,20 +2905,12 @@ function renderCrmOverviewHTML() {
       </div>
 
       <div class="ov-col${crmOverviewColClass()}">
-        <section class="ov-card">
+        <section class="ov-card ov-tabbed" data-tab="${crmOpsTab()}">
           <div class="ov-card-head">
-            <span class="ov-title">🔥 Cần xử lý</span>
-            <span class="ov-sub">việc trễ · linear · email lọc bằng JEV</span>
+            <div class="ov-tabs" role="tablist" id="crm-ops-tabs">${crmOpsTabsHTML()}</div>
           </div>
-          <div id="crm-overdue">${crmOverdueHTML()}</div>
-        </section>
-
-        <section class="ov-card">
-          <div class="ov-card-head">
-            <span class="ov-title">Agents chạy ngầm</span>
-            <a class="ov-sub" href="#tools/subagents">quản lý</a>
-          </div>
-          <div id="crm-agent-runs">${crmAgentRunsHTML()}</div>
+          <div id="crm-overdue" class="ov-for-todo" role="tabpanel">${crmOverdueHTML()}</div>
+          <div id="crm-agent-runs" class="ov-for-agents" role="tabpanel">${crmAgentRunsHTML()}</div>
         </section>
 
         ${next14DaysHTML}
