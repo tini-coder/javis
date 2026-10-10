@@ -217,6 +217,35 @@ CREATE TABLE IF NOT EXISTS kg_proposals (
     status TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | rejected
     created_at TEXT DEFAULT (datetime('now'))
 );
+-- Learning loop (tini/memory/lessons.py): every lead status change, the lessons a model
+-- proposed from feedback and lead outcomes, and how far each run read.
+CREATE TABLE IF NOT EXISTS lead_status_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lead_id INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    at TEXT DEFAULT (datetime('now'))
+);
+CREATE TRIGGER IF NOT EXISTS lead_status_logged AFTER UPDATE OF status ON social_leads
+WHEN NEW.status IS NOT OLD.status
+BEGIN
+    INSERT INTO lead_status_log (lead_id, status) VALUES (NEW.id, NEW.status);
+END;
+CREATE TABLE IF NOT EXISTS lesson_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,                       -- preference | hypothesis
+    lesson TEXT NOT NULL,
+    evidence TEXT NOT NULL DEFAULT '',
+    applies_to TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | rejected
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS lesson_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    feedback_upto INTEGER NOT NULL,
+    lead_event_upto INTEGER NOT NULL,
+    proposed INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now'))
+);
 CREATE INDEX IF NOT EXISTS idx_kg_edges_src ON kg_edges(src);
 CREATE INDEX IF NOT EXISTS idx_kg_edges_dst ON kg_edges(dst);
 

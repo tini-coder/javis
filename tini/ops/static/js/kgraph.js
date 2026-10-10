@@ -115,7 +115,9 @@ function kgPanelHTML() {
 
 function kgraphView() {
   setTimeout(kgLoad, 0);
+  setTimeout(lessonsLoad, 0);   // js/lessons.js
   return `<div class="meta" style="margin-bottom:12px">Đồ thị tri thức: những gì hệ thống biết về khách hàng và
     cách chúng liên kết. Phần "Agent nhìn thấy gì" là đúng đoạn văn agent nhận khi bạn nhắc tên thực thể.</div>
-    <div id="kg-panel">${kgPanelHTML()}</div>`;
+    <div id="kg-panel">${kgPanelHTML()}</div>
+    <div class="card" id="lessons-panel" style="margin-top:16px">${lessonsHTML()}</div>`;
 }

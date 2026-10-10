@@ -7,6 +7,7 @@
 Plus the two agents that manage them:
     retrieval_gate   decides IF a turn needs memory   (hero moment #1)
     consolidation    distills chats into facts, every N exchanges
+    lessons          turns feedback + lead outcomes into lessons to approve
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pathlib import Path
 import anthropic
 
 from tini.config import Settings
-from tini.memory import consolidation, retrieval_gate
+from tini.memory import consolidation, lessons, retrieval_gate
 from tini.memory.episodic.store import SqliteEpisodeStore
 from tini.memory.procedural.loader import SkillLoader
 from tini.memory.semantic.store import SqliteFactStore
@@ -289,3 +290,11 @@ class Memory:
                 "graph_edges": self.last_consolidation.graph_edges,
                 "graph_proposed": self.last_consolidation.graph_proposed,
             })
+        # The learning loop rides the same beat: feedback and lead outcomes since the last
+        # run become lesson proposals for a human to approve (memory/lessons.py).
+        try:
+            outcome = lessons.propose_if_due(self.conn, self.client, self.settings.small_model)
+            if notify and outcome.proposed:
+                notify("lessons", {"proposed": outcome.proposed})
+        except Exception:  # noqa: BLE001 — optional layer: never costs the turn or the consolidation
+            pass
