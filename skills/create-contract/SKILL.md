@@ -7,7 +7,7 @@ description: Tạo, soạn hoặc viết bản thảo hợp đồng với một 
 
 Người dùng muốn tạo hợp đồng với một contact: gọi `create_contract` với tên contact.
 Tool chép file mẫu trong Drive (Contract.docx) thành file mới và điền thông tin contact
-vào phần Bên sử dụng. Trả lời bằng link file mới và những mục còn trống mà tool báo.
+vào phần Bên sử dụng. Trả lời bằng link file mới, giữ nguyên dạng [tên file](link) tool trả về, và những mục còn trống mà tool báo.
 Tool báo có nhiều contact trùng tên thì hỏi chọn ai; báo không thấy contact hay file mẫu
 thì nói đúng như vậy. Chỉ soạn bản thảo bằng chữ (phần dưới) khi người dùng muốn thế,
 hoặc khi không có tool này.

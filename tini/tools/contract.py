@@ -212,7 +212,7 @@ def create_contract(conn: sqlite3.Connection, home: Path, contact: str, drive=No
     filename = f"Hợp đồng - {person['name']} - {date.today().isoformat()}.docx"
     made = drive.upload_docx(home, filename, filled_doc, template.get("parents"))
     missing = [FIELD_VI[f] for f in ("phone", "email") if not values[f]]
-    lines = [f"Đã tạo '{filename}' từ '{template['name']}' cho {person['name']}: {made['url']}",
+    lines = [f"Đã tạo [{filename}]({made['url']}) từ '{template['name']}' cho {person['name']}.",
              "Đã điền: " + ", ".join(FIELD_VI.get(f, f) for f in sorted(filled) if f in FIELD_VI) + "."]
     if missing:
         lines.append("Contact chưa có " + ", ".join(missing) + ", các chỗ đó vẫn để trống.")
