@@ -37,6 +37,7 @@ from tini.config import load_settings
 from tini.db import connect
 from tini.ops import signal_intelligence, social_leads
 from tini.memory.graph import admin as kg_admin
+from tini.memory import lessons
 from tini.memory.graph import proposals as kg_proposals
 from tini.services import contacts, retention
 from tini.integrations import (
@@ -1384,6 +1385,12 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json({"entities": kg_admin.list_entities(conn, (q.get("q") or [""])[0])})
             finally:
                 conn.close()
+        elif self.path == "/api/lessons":
+            conn, _ = self._db_user()
+            try:
+                self._send_json({"lessons": lessons.list_proposals(conn)})
+            finally:
+                conn.close()
         elif self.path == "/api/kg/proposals":
             conn, _ = self._db_user()
             try:
@@ -1744,6 +1751,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/crm/leads/export/drive": "memory.read",
             "/api/kg/proposals/approve": "settings.write",
             "/api/kg/proposals/reject": "settings.write",
+            "/api/lessons/approve": "settings.write", "/api/lessons/reject": "settings.write",
             "/api/crm/contacts/demo": "settings.write", "/api/crm/contacts/demo/clear": "settings.write",
             "/api/kg/edge/status": "settings.write", "/api/kg/edge/delete": "settings.write",
             "/api/kg/alias": "settings.write",
@@ -2235,6 +2243,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True})
             except (json.JSONDecodeError, TypeError, ValueError) as exc:
                 self._send_json({"error": str(exc)}, 400)
+            return
+        if self.path in ("/api/lessons/approve", "/api/lessons/reject"):
+            try:
+                lesson_id = int(json.loads(self.rfile.read(length) or "{}").get("id"))
+            except (json.JSONDecodeError, TypeError, ValueError):
+                self._send_json({"error": "id must be an integer"}, 400)
+                return
+            conn, _ = self._db_user()
+            try:
+                if self.path.endswith("approve"):
+                    path = lessons.approve(conn, load_settings().home, lesson_id)
+                    self._send_json({"ok": True, "written_to": str(path)})
+                else:
+                    lessons.reject(conn, lesson_id)
+                    self._send_json({"ok": True})
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, 404)
+            finally:
+                conn.close()
             return
         if self.path in ("/api/kg/proposals/approve", "/api/kg/proposals/reject"):
             try:
