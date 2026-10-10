@@ -65,8 +65,7 @@ def check_leads(conn: sqlite3.Connection, now: datetime) -> list[Finding]:
         "level": level,
         "title": f"{len(rows)} lead nóng chưa được liên hệ",
         "body": "\n".join(lines),
-        "suggest": "Liên hệ những người điểm cao nhất trước, rồi đổi trạng thái sang CONTACTED. "
-                   "Nói \"soạn tin nhắn cho các lead này\" để Tini viết nháp.",
+        "suggest": "Liên hệ những người điểm cao nhất trước, rồi đổi trạng thái sang CONTACTED.",
         "remind_hours": 24,
     }]
 
