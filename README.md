@@ -358,6 +358,18 @@ Voice, Telegram, Apple Calendar and Mail, Google Calendar, MCP servers — each
 one is opt-in, behind its own extra, and none of them change the loop. Setup
 for all of them: **[specs/004-multichannel-gateway-layer/spec.md](specs/004-multichannel-gateway-layer/spec.md)**.
 
+### Fill the systems an organisation already runs
+
+`TINI_RECORDS=1` turns files into records: an invoice photo or PDF becomes one
+invoice, a CSV becomes one record per row. Drop files with `tini inbox <files>`
+or the paperclip in the dashboard chat, then ask *"create records from the file
+hoadon.jpg"*. Every source goes through one pipeline: extract (a vision model, or
+the CSV rows) → map to the target object → validate → **draft** (nothing written,
+problems and duplicates shown) → you confirm → **commit**. The same invoice is
+never created twice. Records go through a `Connector`; until a real ERP/CRM is
+connected, `LocalConnector` keeps them in `state.db`, and the objects live in
+`.tini/records/schema.json` for you to edit. See [tini/records/](tini/records).
+
 ## It manages its own memory
 
 The agent has tools to keep itself useful — no black box:

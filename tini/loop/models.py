@@ -360,6 +360,7 @@ class OpenAICompatClient:
                 oai_messages.append(entry)
             else:
                 # anthropic tool_result blocks → one 'tool' message each
+                parts = []
                 for block in content:
                     if isinstance(block, dict) and block.get("type") == "tool_result":
                         oai_messages.append({
@@ -367,6 +368,10 @@ class OpenAICompatClient:
                             "tool_call_id": block["tool_use_id"],
                             "content": block["content"],
                         })
+                    elif isinstance(block, dict):
+                        parts.append(self._user_part(block))
+                if parts:  # text + image blocks (e.g. tini/records reading an invoice)
+                    oai_messages.append({"role": message["role"], "content": parts})
 
         kwargs: dict = {"model": model, "messages": oai_messages,
                         "max_completion_tokens": max_tokens}
@@ -378,6 +383,20 @@ class OpenAICompatClient:
                 for t in tools
             ]
         return kwargs
+
+    @staticmethod
+    def _user_part(block: dict) -> dict:
+        """One anthropic user block → one chat.completions content part."""
+        if block.get("type") == "text":
+            return {"type": "text", "text": block["text"]}
+        source = block.get("source") or {}
+        if block.get("type") == "image" and source.get("type") == "base64":
+            url = f"data:{source['media_type']};base64,{source['data']}"
+            return {"type": "image_url", "image_url": {"url": url}}
+        if block.get("type") == "document" and source.get("type") == "base64":
+            return {"type": "file", "file": {"filename": "document.pdf",
+                    "file_data": f"data:{source['media_type']};base64,{source['data']}"}}
+        raise ValueError(f"unsupported content block '{block.get('type')}'")
 
     def _call(self, kwargs: dict, **extra):
         """Run chat.completions.create with the max_tokens key-name fallback

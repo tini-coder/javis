@@ -8,6 +8,8 @@
     tini connect facebook      log the social scanner's browser profile in to Facebook
     tini connect google-calendar  authorize Google Calendar (writes .tini/token.json)
     tini connect linkedin      log the social scanner's browser profile in to LinkedIn
+  tini inbox [files...]      copy files into .tini/inbox/ for the records tools
+                             (TINI_RECORDS=1): invoice photos, PDFs, CSVs
   tini voice                 talk to it (needs the [voice] extra)
   tini telegram              phone → laptop (needs TELEGRAM_BOT_TOKEN)
   tini discord               Discord → laptop (needs DISCORD_BOT_TOKEN)
@@ -25,6 +27,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 
 def main() -> None:
@@ -89,6 +92,17 @@ def main() -> None:
         except (RuntimeError, OSError) as exc:
             print(f"Facebook connection failed: {exc}")
             sys.exit(1)
+    elif args[0] == "inbox":
+        # Drop files where the records tools can read them: `tini inbox a.jpg b.csv`.
+        import shutil
+
+        from tini.config import load_settings
+        from tini.records.pipeline import inbox
+
+        folder = inbox(load_settings().home)
+        for name in args[1:]:
+            print(f"added {shutil.copy(name, folder / Path(name).name)}")
+        print(f"inbox {folder}: {', '.join(sorted(p.name for p in folder.iterdir())) or '(empty)'}")
     elif args[0] == "voice":
         from tini.gateway.voice import main as voice_main
 

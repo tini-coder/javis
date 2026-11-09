@@ -317,6 +317,25 @@ function encodeWAV(chunks, rate){
 }
 function wireMic(){ const b = document.getElementById("mic"); if (b) b.onclick = toggleMic; }
 
+// Attach: the file goes to .tini/inbox/ and the composer gets a ready request,
+// so the human still reads (and can edit) what they are asking for before sending.
+function wireAttach(){
+  const btn = document.getElementById("dattach"), picker = document.getElementById("dattach-file");
+  if (!btn || !picker) return;
+  btn.onclick = () => picker.click();
+  picker.onchange = async () => {
+    const file = picker.files && picker.files[0]; picker.value = "";
+    if (!file) return;
+    let r; try {
+      r = await (await fetch("/api/records/inbox?name=" + encodeURIComponent(file.name),
+                             {method: "POST", body: file})).json();
+    } catch(e){ r = {error: String(e)}; }
+    if (r.error){ micHint("attach: " + r.error); return; }
+    const input = document.getElementById("dmsg");
+    input.value = `Create records from the file "${r.name}"`; input.focus();
+  };
+}
+
 window.addEventListener("hashchange", render);
 window.addEventListener("focus", () => refresh());
 window.__hold = (v)=>{ animating = v; };   // test hook: freeze the diagram
@@ -385,7 +404,7 @@ function bindAlertStream(){
     }
   };
 }
-wireDock(); wireChrome(); wireMic();
+wireDock(); wireChrome(); wireMic(); wireAttach();
 bindAlertStream();
 refresh();
 if (!location.hash.startsWith("#connections")) {
