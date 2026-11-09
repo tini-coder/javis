@@ -23,7 +23,7 @@ from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
 
 CACHE_SECONDS = 300
-_cache: dict = {"at": 0.0, "value": None}
+_cache: dict[str, dict] = {}  # per home, so one tenant never sees another's list
 JEV_EMAIL_QUESTION = {
     "needs_action": {
         "type": "choice",
@@ -159,12 +159,13 @@ def _gmail(home: Path, judge=None) -> tuple[list[dict], dict]:
 
 
 def overdue(home: Path, call_tool: Callable[[str, dict], str] | None, refresh: bool = False) -> dict:
-    if not refresh and _cache["value"] and time.time() - _cache["at"] < CACHE_SECONDS:
-        return _cache["value"]
+    hit = _cache.get(str(home))
+    if not refresh and hit and time.time() - hit["at"] < CACHE_SECONDS:
+        return hit["value"]
     linear_items, linear_status = _linear(call_tool)
     email_items, email_status = _gmail(home)
     value = {"items": sorted(linear_items + email_items, key=lambda i: -i["days"]),
              "sources": {"linear": linear_status, "email": email_status},
              "checked_at": datetime.now().strftime("%H:%M")}
-    _cache.update(at=time.time(), value=value)
+    _cache[str(home)] = {"at": time.time(), "value": value}
     return value

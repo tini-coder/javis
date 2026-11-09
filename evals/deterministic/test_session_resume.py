@@ -77,8 +77,8 @@ def test_agent_writes_to_the_thread_the_dock_was_told(monkeypatch):
 
     ids = (f"dashboard-20261003-1328{n:02d}" for n in itertools.count())
     monkeypatch.setattr(browser_agent, "resume_or_new_session", lambda conn: next(ids))
-    monkeypatch.setattr(browser_agent, "_dashboard_session", None)
-    monkeypatch.setattr(browser_agent, "_agent", None)
+    monkeypatch.setattr(browser_agent, "_sessions", {})
+    monkeypatch.setattr(browser_agent, "_agents", type(browser_agent._agents)())
     monkeypatch.setattr(browser_agent, "connect", lambda *a, **k: None)
 
     class FakeTini:

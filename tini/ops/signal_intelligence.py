@@ -20,6 +20,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
+from tini import tenancy
+
 RUN_STATUSES = {"QUEUED", "RUNNING", "COMPLETED", "PARTIAL", "FAILED"}
 ACCESS_STATES = {"available", "restricted", "deleted", "unavailable"}
 INTENT_STATES = ("awareness", "problem", "research", "comparison", "evaluation", "purchase", "post_purchase")
@@ -576,4 +578,4 @@ def start_research_run(run_id: str) -> None:
         if run_id in _ACTIVE_RUNS:
             return
         _ACTIVE_RUNS.add(run_id)
-    threading.Thread(target=process_research_run, args=(run_id,), name=f"signal-{run_id}", daemon=True).start()
+    tenancy.spawn(process_research_run, run_id, name=f"signal-{run_id}")  # carries the tenant

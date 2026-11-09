@@ -210,4 +210,13 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    return Settings()
+    """Settings for the current request. With tenancy on (tini/tenancy.py) the
+    home is the current tenant's directory; everything else comes from the
+    shared environment."""
+    settings = Settings()
+    from tini import tenancy
+
+    slug = tenancy.current()
+    if slug is not None:
+        settings.home = tenancy.home_for(slug)
+    return settings

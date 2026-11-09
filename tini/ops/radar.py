@@ -33,6 +33,7 @@ from pathlib import Path
 
 from rich.console import Console
 
+from tini import tenancy
 from tini.app import Tini
 from tini.ops import radar_ideas
 from tini.graph import run_graph
@@ -215,7 +216,7 @@ def start_background(tini: Tini) -> bool:
         with _bg_lock:
             _bg.update(running=False, error=error, finished_at=datetime.now().isoformat(timespec="seconds"))
 
-    threading.Thread(target=work, daemon=True, name="radar").start()
+    tenancy.spawn(work, name="radar")  # carries the request's tenant
     return True
 
 

@@ -8,6 +8,7 @@ import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from tini import tenancy
 from tini.services.contacts import convert_won_leads
 from tini.services.lead_scoring import score_lead_intent
 from tini.services.scanners.base import LoginRequired
@@ -141,7 +142,8 @@ def trigger_scan_job(conn: sqlite3.Connection, channel_id: str) -> Dict[str, Any
 # thread and polls get_scan_job(); every step lands in scan_jobs.progress.
 
 ACTIVE = ("RUNNING", "LOGIN_REQUIRED")
-_cancel: dict[int, "threading.Event"] = {}   # job_id -> set by cancel_scan_job()
+# (tenant, job_id) -> set by cancel_scan_job(); job ids are per tenant database
+_cancel: dict[tuple[str | None, int], "threading.Event"] = {}
 
 
 class ScanCancelled(BaseException):
@@ -179,7 +181,7 @@ def cancel_scan_job(conn: sqlite3.Connection, job_id: int) -> Dict[str, Any] | N
     job = get_scan_job(conn, job_id)
     if job is None or job["status"] not in ACTIVE:
         return job
-    event = _cancel.get(job_id)
+    event = _cancel.get((tenancy.current(), job_id))
     if event is not None and job["status"] == "RUNNING":
         event.set()
         _report(conn, job_id, "Đang huỷ...")
@@ -216,7 +218,7 @@ def start_scan_job(home, channel_id: str) -> Dict[str, Any]:
     finally:
         conn.close()
 
-    cancelled = _cancel.setdefault(job_id, threading.Event())
+    cancelled = _cancel.setdefault((tenancy.current(), job_id), threading.Event())
 
     def work() -> None:
         from tini.services.scanners.worker import process_scan_job
@@ -250,10 +252,10 @@ def start_scan_job(home, channel_id: str) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 — worker already marked the job FAILED
             _report(wconn, job_id, f"Lỗi: {str(exc)[:200]}")
         finally:
-            _cancel.pop(job_id, None)
+            _cancel.pop((tenancy.current(), job_id), None)
             wconn.close()
 
-    threading.Thread(target=work, daemon=True, name=f"scan-{channel_id}").start()
+    tenancy.spawn(work, name=f"scan-{channel_id}")  # carries the request's tenant
     return job
 
 

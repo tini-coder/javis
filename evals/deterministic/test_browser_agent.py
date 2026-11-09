@@ -26,8 +26,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("TINI_HOME", str(tmp_path))
     monkeypatch.setenv("TINI_PROVIDER", "anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key-for-tests")
-    monkeypatch.setattr(browser_agent, "_agent", None)
-    monkeypatch.setattr(browser_agent, "_dashboard_session", None)
+    monkeypatch.setattr(browser_agent, "_agents", type(browser_agent._agents)())
+    monkeypatch.setattr(browser_agent, "_sessions", {})
     return tmp_path
 
 

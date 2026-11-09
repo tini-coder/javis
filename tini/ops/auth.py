@@ -9,6 +9,8 @@ import threading
 import time
 from http.cookies import SimpleCookie
 
+from tini import tenancy
+
 SESSION_COOKIE = "tini_session"
 SESSION_TTL = 12 * 60 * 60
 
@@ -62,7 +64,10 @@ TOOL_PERMISSIONS: dict[str, str] = {
     "recall_actions": "memory.read",   # the action log spans every user's turns
 }
 
-_sessions: dict[str, tuple[int, float]] = {}
+# token -> (user id, expiry, tenant). User ids are per-tenant (each tenant has its
+# own state.db), so a token is only valid in the tenant that issued it: acme's
+# user 1 is not globex's user 1.
+_sessions: dict[str, tuple[int, float, str | None]] = {}
 _session_lock = threading.Lock()
 
 
@@ -103,9 +108,11 @@ def current_user(conn, token: str | None) -> dict | None:
         session = _sessions.get(token)
         if not session:
             return None
-        user_id, expires = session
+        user_id, expires, tenant = session
         if expires <= time.time():
             _sessions.pop(token, None)
+            return None
+        if tenant != tenancy.current():
             return None
     row = conn.execute(
         "SELECT u.id, u.username, u.role_id, r.name AS role, r.permissions "
@@ -125,7 +132,7 @@ def login(conn, username: str, password: str) -> tuple[str | None, dict | None]:
         return None, None
     token = secrets.token_urlsafe(32)
     with _session_lock:
-        _sessions[token] = (row["id"], time.time() + SESSION_TTL)
+        _sessions[token] = (row["id"], time.time() + SESSION_TTL, tenancy.current())
     return token, current_user(conn, token)
 
 

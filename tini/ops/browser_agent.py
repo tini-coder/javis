@@ -16,6 +16,11 @@ across page refreshes, so it needs two things the other gateways don't:
   tester came back days later and their new message landed in a week-old
   32-message thread.)
 
+With tenancy on (tini/tenancy.py) "one" means one per TENANT: each organisation
+gets its own agent, lock and chat thread, keyed by the request's tenant, and the
+least recently used agents are closed once more than TINI_TENANT_AGENTS (8) are
+alive. Off, the key is always None and this is exactly the single agent.
+
 This lives in its own module because two callers mutate the singleton —
 dashboard.py builds it for a chat, settings_api rebuilds it when you switch
 provider — and a module global can only be rebound by the module that owns it.
@@ -27,32 +32,63 @@ from __future__ import annotations
 
 import os
 import threading
+from collections import OrderedDict
 from datetime import UTC, datetime
 
+from tini import tenancy
 from tini.config import load_settings
 from tini.db import connect
 
-# One shared agent for the browser gateway. Built lazily (first chat), reused
+# One agent per tenant (None = single-tenant). Built lazily (first chat), reused
 # across the threaded server's workers via a cross-thread connection + a lock
-# so chats run one at a time — correct for a single-user local tool.
-_agent = None
-agent_lock = threading.Lock()
-_dashboard_session = None  # this dashboard run's chat thread (dated; stable across refreshes)
+# so one tenant's chats run one at a time — correct for a local tool, and it
+# never makes acme wait on globex.
+_agents: OrderedDict[str | None, object] = OrderedDict()
+_locks: dict[str | None, threading.Lock] = {}
+_sessions: dict[str | None, str] = {}  # each tenant's chat thread (dated; stable across refreshes)
+_registry_lock = threading.Lock()
+
+
+def _lock_for(key: str | None) -> threading.Lock:
+    with _registry_lock:
+        return _locks.setdefault(key, threading.Lock())
+
+
+class _TenantLock:
+    """`with agent_lock:` takes the CURRENT tenant's lock. Callers keep the
+    one name they always used; which lock it is follows the request."""
+
+    _held = threading.local()
+
+    def __enter__(self):
+        lock = _lock_for(tenancy.current())
+        lock.acquire()
+        stack = getattr(self._held, "stack", None) or []
+        stack.append(lock)
+        self._held.stack = stack
+        return self
+
+    def __exit__(self, *exc):
+        self._held.stack.pop().release()
+        return False
+
+
+agent_lock = _TenantLock()
 
 
 def dash_session() -> str:
-    """The thread new dashboard chats belong to. Resolved once per process:
-    RESUME the most recent recent dashboard thread (so a restart keeps the chat
-    on screen), else start a fresh dated one. Never the eternal 'default'."""
-    global _dashboard_session
-    if _dashboard_session is None:
+    """The thread new dashboard chats belong to. Resolved once per process
+    (per tenant): RESUME the most recent dashboard thread (so a restart keeps
+    the chat on screen), else start a fresh dated one. Never the eternal 'default'."""
+    key = tenancy.current()
+    if key not in _sessions:
         try:
             conn = connect(load_settings().home)
-            _dashboard_session = resume_or_new_session(conn)
+            _sessions[key] = resume_or_new_session(conn)
             conn.close()
         except Exception:
-            _dashboard_session = datetime.now().strftime("dashboard-%Y%m%d-%H%M%S")
-    return _dashboard_session
+            _sessions[key] = datetime.now().strftime("dashboard-%Y%m%d-%H%M%S")
+    return _sessions[key]
 
 
 def resume_or_new_session(conn) -> str:
@@ -80,23 +116,41 @@ def resume_or_new_session(conn) -> str:
     return datetime.now().strftime("dashboard-%Y%m%d-%H%M%S")
 
 
+def _evict_idle() -> None:
+    """Close least recently used agents beyond TINI_TENANT_AGENTS. An agent
+    mid-turn (its lock held) is skipped, never closed under a running chat."""
+    limit = max(1, int(os.getenv("TINI_TENANT_AGENTS", "8")))
+    for key in list(_agents)[:-limit] if len(_agents) > limit else []:
+        lock = _lock_for(key)
+        if lock.acquire(blocking=False):
+            try:
+                agent = _agents.pop(key, None)
+                if agent is not None:
+                    agent.close()
+            finally:
+                lock.release()
+
+
 def get_agent():
-    global _agent
-    if _agent is None:
+    key = tenancy.current()
+    agent = _agents.get(key)
+    if agent is None:
         from tini.app import Tini
 
         settings = load_settings()
         settings.ensure_home()
         conn = connect(settings.home, check_same_thread=False)
-        _agent = Tini(settings=settings, conn=conn)
+        agent = _agents[key] = Tini(settings=settings, conn=conn)
         # A dashboard run resumes its last recent thread (so a restart/refresh
         # keeps the chat on screen), or starts fresh if that thread is idle.
         # The SAME id collect() already reported (dash_session), so the dock and
         # the agent agree. Resolving it a second time here minted a different
         # dated id seconds later on a fresh run, and the dock's live poll then
         # replaced the just-finished turn with the other (empty) thread.
-        _agent.session.session_id = dash_session()
-    return _agent
+        agent.session.session_id = dash_session()
+        _evict_idle()
+    _agents.move_to_end(key)
+    return agent
 
 
 def maybe_rotate_session(agent) -> None:
@@ -121,10 +175,10 @@ def maybe_rotate_session(agent) -> None:
 
 
 def current():
-    """The shared agent, or None if nobody has chatted yet. Read-only peek —
+    """This tenant's agent, or None if nobody has chatted yet. Read-only peek —
     use this for status (collect, tools_info) so a page load never pays for
     building an agent nobody asked for."""
-    return _agent
+    return _agents.get(tenancy.current())
 
 
 def rebuild() -> str | None:
@@ -136,9 +190,9 @@ def rebuild() -> str | None:
     The global is rebound here rather than by the caller: this module owns it,
     and a `global` statement in someone else's file is how two writers end up
     disagreeing about which agent is live."""
-    global _agent, _dashboard_session
+    key = tenancy.current()
     with agent_lock:
-        old = _agent
+        old = _agents.get(key)
         try:
             from tini.app import Tini
 
@@ -154,10 +208,9 @@ def rebuild() -> str | None:
             fresh.session.session_id = (
                 old.session.session_id if old is not None else dash_session()
             )
-            _dashboard_session = fresh.session.session_id
-            _agent = fresh
+            _sessions[key] = fresh.session.session_id
+            _agents[key] = fresh
         except (Exception, SystemExit) as exc:   # get_client raises SystemExit
-            _agent = old
             return str(exc)
     if old is not None:
         old.close()
