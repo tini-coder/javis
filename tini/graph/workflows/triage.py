@@ -6,13 +6,19 @@ structure: two things happen AT THE SAME TIME (a small model classifies the
 message; today's calendar loads from disk), then a code router picks the path:
 
     START ── classify ──────┐
-         └── check_calendar ┴─► route:  quick → quick_reply (small model) → END
-                                        full  → full_agent (THE loop)     → END
+         └── check_calendar ┴─► route:  quick → quick_reply (small model)       → END
+                                        full  → full_agent (THE loop)           → END
+                                        hard  → hard_agent (THE loop, strong model) → END
 
 "thanks!" never wakes the big model. "schedule a swim Saturday" runs the exact
 same loop as always — as one node. The user never chooses a mode; this graph
 IS the choice. And every seam fails open: a broken classifier, a broken
 engine, anything → the plain loop answers, same as if the flag were off.
+
+`hard` is the same loop as `full` with a different brain: TINI_HARD_MODEL
+(any provider, "provider:model"). Left unset, hard_agent runs on TINI_MODEL, so
+the third route costs nothing until you opt in. Routing UP by mistake only costs
+money; routing DOWN costs quality — so the prompt breaks ties upward.
 """
 
 from __future__ import annotations
@@ -32,12 +38,16 @@ You are a triage gate for a personal assistant. Given the user's message,
 decide which brain should answer it.
 
 Reply with ONLY this JSON, nothing else:
-{{"route": "quick" or "full", "reason": "<5 words>"}}
+{{"route": "quick" or "full" or "hard", "reason": "<5 words>"}}
 
 quick — greetings, thanks, acknowledgements, pure small talk: nothing to do,
         nothing to look up.
-full  — anything mentioning tasks, schedules, people, notes, memory, or that
-        needs a tool. When unsure, choose full.
+full  — everyday work: one task, a schedule change, a note, a lookup, a
+        question about people or memory. When unsure between quick and full,
+        choose full.
+hard  — needs real reasoning: multi-step plans, comparing options, analysis,
+        writing or debugging code, long or technical documents. When unsure
+        between full and hard, choose hard.
 
 User message: {message}"""
 
@@ -57,13 +67,20 @@ JEV_TRIAGE_QUESTIONS = {
         "instructions": "Choose the safest route for this user message.",
         "criteria": {
             "quick": "Greeting, thanks, acknowledgement, or small talk with no action.",
-            "full": "Needs a tool, memory, schedule, or any substantive action.",
+            "full": "Everyday work: one task, schedule change, note, lookup, or memory question.",
+            "hard": "Multi-step planning, comparing options, analysis, or writing/debugging code.",
         },
     },
     # The retrieval gate's question rides along in the SAME request: a full
     # turn then skips the gate's own small-model call (one round trip saved).
     "memory": JEV_MEMORY_QUESTION,
 }
+
+
+# The three routes, and which graph node answers each. Dashboards and turn meta
+# read a finished run's route back from the node it reached.
+ROUTES = ("quick", "full", "hard")
+NODE_ROUTE = {"quick_reply": "quick", "full_agent": "full", "hard_agent": "hard"}
 
 
 def classify_message(
@@ -82,7 +99,7 @@ def classify_message(
             result = evaluate_system_one(message, JEV_TRIAGE_QUESTIONS)
             answers = result.get("answers", {})
             route = answers.get("route", {}).get("value")
-            if route not in ("quick", "full"):
+            if route not in ROUTES:
                 raise JEVError("JEV response has an invalid triage route")
             if on_jev_answers:
                 on_jev_answers(answers)
@@ -103,7 +120,7 @@ def classify_message(
             return "full", f"{fallback_reason}; {reason}" if fallback_reason else reason
         decision = json.loads(text[text.index("{") : text.rindex("}") + 1])
         route = decision.get("route")
-        if route not in ("quick", "full"):
+        if route not in ROUTES:
             reason = f"bad route '{route}' — failing open"
             return "full", f"{fallback_reason}; {reason}" if fallback_reason else reason
         reason = decision.get("reason", "")
@@ -132,9 +149,12 @@ def todays_events(home: Path) -> str:
 def build_triage_graph(*, classify_fn: Callable[[str], tuple[str, str]],
                        calendar_fn: Callable[[], str],
                        quick_fn: Callable[[dict], str],
-                       full_fn: Callable[[dict], object]) -> Graph:
+                       full_fn: Callable[[dict], object],
+                       hard_fn: Callable[[dict], object] | None = None) -> Graph:
     """Callables injected so evals script them, the dashboard builds it with
-    stubs just to describe(), and app.py binds the real client/loop."""
+    stubs just to describe(), and app.py binds the real client/loop.
+    `hard_fn` defaults to `full_fn`: same loop, and app.py swaps the model."""
+    hard_fn = hard_fn or full_fn
     g = Graph("triage")
 
     def classify(state: dict) -> dict:
@@ -148,6 +168,7 @@ def build_triage_graph(*, classify_fn: Callable[[str], tuple[str, str]],
     g.add_node(Node("check_calendar", lambda s: {"calendar": calendar_fn()}, kind="tool"))
     g.add_node(Node("quick_reply", lambda s: {"reply": quick_fn(s)}, kind="llm"))
     g.add_node(Node("full_agent", lambda s: {"result": full_fn(s)}, kind="agent"))
+    g.add_node(Node("hard_agent", lambda s: {"result": hard_fn(s)}, kind="agent"))
     g.add_edge(START, "classify")
     g.add_edge(START, "check_calendar")
     # the router waits on BOTH parallel branches before deciding
@@ -155,9 +176,10 @@ def build_triage_graph(*, classify_fn: Callable[[str], tuple[str, str]],
     g.add_edge("classify", "gather")
     g.add_edge("check_calendar", "gather")
     g.add_router("gather", key_router("route", default="full"),
-                 {"quick": "quick_reply", "full": "full_agent"})
+                 {"quick": "quick_reply", "full": "full_agent", "hard": "hard_agent"})
     g.add_edge("quick_reply", END)
     g.add_edge("full_agent", END)
+    g.add_edge("hard_agent", END)
     return g
 
 

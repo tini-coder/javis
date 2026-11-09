@@ -273,6 +273,14 @@ is the retrieval-gate idea generalized from one gate to a structure. (A graph is
 a swarm of chatting agents: the edges decide everything, deterministically — which is
 why it can be traced and eval'd like everything else here.)
 
+**Three brains, one loop.** Triage answers `quick`, `full` or `hard`. `hard` (multi-step
+plans, comparisons, code) runs the same loop as `full` on `TINI_HARD_MODEL` — any
+provider, written `provider:model` (e.g. `anthropic:claude-opus-4-8`). Unset, it is the
+main model, so nothing changes until you opt in; a missing key for it falls back to the
+main model too. The prompt breaks ties upward: routing up costs money, routing down
+costs quality. `evals/judge/test_triage_route_accuracy.py` measures how often it agrees
+with hand labels.
+
 **How to show it on camera:**
 1. Switch the flag on, then send *"thanks!"* — on **Overview**, the graph panel lights
    the quick path while the LOOP boxes stay dark: proof the big model never woke.

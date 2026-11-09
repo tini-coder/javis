@@ -36,6 +36,7 @@ from tini import db
 from tini.config import load_settings
 from tini.db import connect
 from tini.ops import signal_intelligence, social_leads
+from tini.graph.workflows.triage import NODE_ROUTE
 from tini.memory.graph import admin as kg_admin
 from tini.memory import lessons
 from tini.memory.graph import proposals as kg_proposals
@@ -185,12 +186,14 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None,
     cons = next((e for e in events if e["kind"] == "consolidation"), None)
     route = next((e for e in events if e["kind"] == "route"), None)
     triage = next((e for e in events if e["kind"] == "triage"), None)
-    quick = bool(route) and route.get("target") == "quick_reply"
+    graph_route = NODE_ROUTE.get((route or {}).get("target"), "full")
+    brain = {"quick": agent.settings.small_model,
+             "hard": agent._hard_brain()[1]}.get(graph_route, agent.settings.model)
     emit("done", {
         "reply": result.reply,
         "gate": {"decision": gate["decision"], "reason": gate.get("reason")} if gate else None,
         "graph": ({"workflow": route.get("workflow", "triage"),
-                   "route": "quick" if quick else "full",
+                   "route": graph_route,
                    "reason": (triage or {}).get("reason", "")} if route else None),
         "tools": [{"tool": c["tool"], "args": c["args"], "output": c["output"],
                    "status": _tool_status(c["output"]),
@@ -201,8 +204,8 @@ def chat_stream(message: str, emit, permissions: set[str] | None = None,
         "iterations": result.iterations,
         "usage": result.usage,
         "latency_ms": latency_ms,
-        # which brain answered — shown per card; a quick graph turn was the small model
-        "model": agent.settings.small_model if quick else agent.settings.model,
+        # which brain answered — shown per card (quick = small, hard = TINI_HARD_MODEL)
+        "model": brain,
     })
     with agent_lock:
         agent.consolidate(notify=lambda kind, ev: emit(kind, ev))
@@ -410,7 +413,7 @@ def collect(permissions: set[str] | None = None) -> dict:
                 current["gate"] = ev
             elif kind == "route":
                 current["graph"] = {"workflow": ev.get("workflow"),
-                                    "route": "quick" if ev.get("target") == "quick_reply" else "full",
+                                    "route": NODE_ROUTE.get(ev.get("target"), "full"),
                                     "reason": (current.get("graph") or {}).get("reason", "")}
             elif kind == "triage":
                 current.setdefault("graph", {})["reason"] = ev.get("reason", "")
@@ -643,7 +646,8 @@ def collect(permissions: set[str] | None = None) -> dict:
             "workflows": [triage_topology(), gather_topology()],
             "runs": graph_runs,
             "stats": {"quick": sum(1 for t in graph_routes if t == "quick_reply"),
-                      "full": sum(1 for t in graph_routes if t == "full_agent")},
+                      "full": sum(1 for t in graph_routes if t == "full_agent"),
+                      "hard": sum(1 for t in graph_routes if t == "hard_agent")},
         },
         "db": db_info,
         "settings": info,

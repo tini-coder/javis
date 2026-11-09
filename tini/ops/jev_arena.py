@@ -20,6 +20,7 @@ from tini.config import Settings, load_settings
 from tini.graph import run_graph
 from tini.graph.workflows.triage import (
     JEV_TRIAGE_QUESTIONS,
+    ROUTES,
     build_triage_graph,
     classify_message,
 )
@@ -314,7 +315,7 @@ def _run_app_scenario(scenario: dict, mode: str, settings, client) -> dict:
                 reason = "JEV"
             else:
                 route, reason = classify_message(client, settings.small_model, message)
-            if route not in ("quick", "full"):
+            if route not in ROUTES:
                 measured["error_kind"] = "invalid_route"
                 measured["error"] = f"{mode.title()} classifier returned an invalid route"
             elif mode == "current" and isinstance(reason, str) and "bad route" in reason.lower():

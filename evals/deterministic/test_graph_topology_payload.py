@@ -29,13 +29,14 @@ def test_topology_payload_matches_the_real_graph():
 
 def test_topology_has_the_shape_the_readme_promises():
     """classify and check_calendar fan out from START in parallel; the router
-    (a conditional edge) picks quick_reply or full_agent; both reach END."""
+    (a conditional edge) picks quick_reply, full_agent or hard_agent; all reach END."""
     payload = triage_topology()
     static = {(e["src"], e["dst"]) for e in payload["edges"] if not e["conditional"]}
     conditional = {(e["src"], e["dst"]) for e in payload["edges"] if e["conditional"]}
     assert ("START", "classify") in static and ("START", "check_calendar") in static
-    assert conditional == {("gather", "quick_reply"), ("gather", "full_agent")}
-    assert ("quick_reply", "END") in static and ("full_agent", "END") in static
+    assert conditional == {("gather", "quick_reply"), ("gather", "full_agent"),
+                           ("gather", "hard_agent")}
+    assert {("quick_reply", "END"), ("full_agent", "END"), ("hard_agent", "END")} <= static
 
 
 def test_node_kinds_are_labelled_for_the_chart():
@@ -43,3 +44,4 @@ def test_node_kinds_are_labelled_for_the_chart():
     assert kinds["classify"] == "llm"
     assert kinds["check_calendar"] == "tool"
     assert kinds["full_agent"] == "agent"      # THE loop, as a node — the story
+    assert kinds["hard_agent"] == "agent"      # the same loop, a stronger brain

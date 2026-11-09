@@ -243,7 +243,7 @@ function applyStreamEvent(pending, ev){
   }
   if (ev.kind === "gate") pending.gate = {decision: ev.decision, reason: ev.reason};
   else if (ev.kind === "route")
-    pending.graph = {route: ev.target === "quick_reply" ? "quick" : "full",
+    pending.graph = {route: ({quick_reply: "quick", hard_agent: "hard"})[ev.target] || "full",
                      reason: (pending.graph || {}).reason};
   else if (ev.kind === "triage") (pending.graph = pending.graph || {}).reason = ev.reason;
   else if (ev.kind === "llm") {

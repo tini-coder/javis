@@ -17,6 +17,7 @@ spend at all (rate-limited). The dashboard Settings tab lists the live catalog.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 from dataclasses import dataclass
@@ -291,6 +292,33 @@ def get_client(settings: Settings):
             kwargs["base_url"] = base_url
         return anthropic.Anthropic(**kwargs)
     return OpenAICompatClient(api_key=api_key, base_url=base_url, timeout=timeout)
+
+
+def parse_model_ref(ref: str, default_provider: str) -> tuple[str, str]:
+    """"provider:model" -> (provider, model); a bare "model" stays on default_provider.
+
+    Only a KNOWN provider name counts as a prefix, so ids that contain a colon
+    of their own (openrouter's "vendor/model:free") are left whole."""
+    prefix, sep, rest = ref.strip().partition(":")
+    if sep and rest and prefix in PROVIDERS:
+        return prefix, rest
+    return default_provider, ref.strip()
+
+
+def client_for_model_ref(settings: Settings, ref: str):
+    """(client, model, provider) for a model reference such as TINI_HARD_MODEL.
+
+    client is None when the ref lives on the active provider: the caller reuses
+    the client it already has. Another provider gets its own client built from
+    ITS key env var — the global TINI_API_KEY / TINI_BASE_URL overrides belong to
+    the active provider and are never carried across. A missing key raises
+    SystemExit, same as get_client; callers that must fail open catch it."""
+    provider, model = parse_model_ref(ref, settings.provider)
+    if provider == settings.provider:
+        return None, model, provider
+    other = dataclasses.replace(settings, provider=provider, api_key="", base_url=None,
+                                model=model, small_model="", hard_model="")
+    return get_client(other), model, provider
 
 
 class OpenAICompatClient:

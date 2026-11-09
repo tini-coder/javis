@@ -103,14 +103,17 @@ function graphPanel(d){
   const last = (g.runs || [])[0];
   const wf = (g.workflows || []).find(w => w && w.name === showing)
              || (g.workflows || [])[0];
-  const tot = g.stats.quick + g.stats.full;
+  const hard = g.stats.hard || 0;
+  const tot = g.stats.quick + g.stats.full + hard;
+  const pct = n => Math.round(n / tot * 100);
   const seg = (cls, n, label, pct) =>
     `<div class="${cls}" style="width:${pct}%">${pct >= 14 ? `${n} ${label}` : ""}</div>`;
   const split = !tot
     ? `<div class="meta" style="margin:6px 0 10px">no graph turns yet — every message will route here once it's on</div>`
     : `<div class="splitbar">
-        ${seg("seg-skip", g.stats.quick, "quick", Math.round(g.stats.quick / tot * 100))}
-        ${seg("seg-ret", g.stats.full, "full", 100 - Math.round(g.stats.quick / tot * 100))}
+        ${seg("seg-skip", g.stats.quick, "quick", pct(g.stats.quick))}
+        ${seg("seg-ret", g.stats.full, "full", 100 - pct(g.stats.quick) - pct(hard))}
+        ${hard ? seg("seg-hard", hard, "hard", pct(hard)) : ""}
       </div><div class="meta" style="margin:6px 0 10px">${g.stats.quick} answered by the small model alone — the loop never woke</div>`;
   // The flag gates TRIAGE — the per-message door — and nothing else. `tini
   // gather` is a routine you start yourself and runs regardless, so the old
