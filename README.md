@@ -378,12 +378,23 @@ Set `TINI_TENANTS_DIR` and the dashboard serves one organisation per subdomain:
 their own `state.db` (users, roles, permissions, memory, chat, records),
 `SOUL.md`, skills and inbox. Create one with `tini tenant create acme alice`
 (password on stdin); the first admin always comes from the CLI, never from the
-web. A login only works in the organisation that issued it. The `.env` stays the
-platform's: model keys serve everyone, and the dashboard refuses the endpoints
-that read or write it. Keep integrations that hold someone's data (Notion,
-Gmail, ...) out of a shared `.env`. Not per-organisation yet: the background
-agents, watchers and chat gateways (Telegram, ...), which run on `TINI_HOME`
-only. See [tini/tenancy.py](tini/tenancy.py).
+web. A login only works in the organisation that issued it.
+
+Two ways to run it:
+
+- `tini dashboard` — one process, data separated per request. The `.env`, the
+  background agents, watchers and chat gateways stay the platform's
+  (`TINI_HOME`), so the dashboard refuses the endpoints that write `.env`.
+- `tini tenant serve` — one dashboard process per organisation behind one
+  port. Each runs in its own directory with its own `<tenant>/.env`, so its
+  Telegram/Discord/WhatsApp bot, Gmail, Notion and other integrations, its
+  background agents and watchers are its own, and its admin configures them
+  from its own dashboard. The platform `.env` keeps only what everyone shares
+  (model keys); integration settings in it are not passed to organisations.
+  Crashed processes restart.
+
+See [tini/tenancy.py](tini/tenancy.py) and
+[tini/ops/tenant_server.py](tini/ops/tenant_server.py).
 
 ## It manages its own memory
 

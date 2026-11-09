@@ -8,8 +8,9 @@
     tini connect facebook      log the social scanner's browser profile in to Facebook
     tini connect google-calendar  authorize Google Calendar (writes .tini/token.json)
     tini connect linkedin      log the social scanner's browser profile in to LinkedIn
-  tini tenant list|create    organisations, one home each (TINI_TENANTS_DIR set):
-                             `tini tenant create acme alice` (password on stdin)
+  tini tenant list|create|serve  organisations, one home each (TINI_TENANTS_DIR set):
+                             `tini tenant create acme alice` (password on stdin);
+                             `serve` runs one dashboard process per organisation
   tini inbox [files...]      copy files into .tini/inbox/ for the records tools
                              (TINI_RECORDS=1): invoice photos, PDFs, CSV, .xlsx
   tini voice                 talk to it (needs the [voice] extra)

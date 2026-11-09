@@ -16,9 +16,12 @@ TINI_TENANT_HEADER=1 (only behind a proxy that sets it). The dashboard puts the
 slug in a context variable for the request; `config.load_settings()` reads it,
 so every `load_settings().home` already points at the right directory.
 
-What stays shared, on purpose: the process environment (.env). Model keys and
-anything else configured there are the PLATFORM's and serve every tenant, which
-is why the dashboard refuses the endpoints that write .env while tenancy is on.
+What one process cannot separate: its environment (.env keys, integrations)
+and what it runs in the background (tickers, watchers, chat gateways). Under
+`tini dashboard` those stay the platform's, so the dashboard refuses the
+endpoints that write .env while tenancy is on. `tini tenant serve`
+(ops/tenant_server.py) separates them too: one dashboard process per tenant,
+each with its own `<tenant>/.env`, behind one port.
 """
 
 from __future__ import annotations
@@ -118,11 +121,14 @@ def create(slug: str) -> Path:
     if home.exists():
         raise ValueError(f"tenant '{slug}' already exists")
     home.mkdir(parents=True)
+    (home / ".env").write_text("# this organisation's own keys and integrations "
+                               "(used by `tini tenant serve`)\n")
     return home
 
 
 def cli_main(args: list[str]) -> int:
-    """`tini tenant list` | `tini tenant create <name> <admin-username>`.
+    """`tini tenant list` | `tini tenant create <name> <admin-username>` |
+    `tini tenant serve` (one process per tenant, see ops/tenant_server.py).
 
     The admin password is read from stdin (piped) or prompted, never taken as
     an argument, so it stays out of shell history and `ps`."""
@@ -135,6 +141,11 @@ def cli_main(args: list[str]) -> int:
     if args[:1] == ["list"]:
         names = list_tenants()
         print("\n".join(names) if names else f"no tenants in {tenants_dir()}")
+        return 0
+    if args == ["serve"]:
+        from tini.ops.tenant_server import serve
+
+        serve()
         return 0
     if len(args) == 3 and args[0] == "create":
         slug, username = args[1], args[2]
@@ -160,5 +171,5 @@ def cli_main(args: list[str]) -> int:
         print(f"created tenant '{slug}' at {home}, admin '{username}'. "
               f"Open http://{slug}.localhost:9000 (or {slug}.<your domain>).")
         return 0
-    print("usage: tini tenant list | tini tenant create <name> <admin-username>")
+    print("usage: tini tenant list | tini tenant create <name> <admin-username> | tini tenant serve")
     return 2
