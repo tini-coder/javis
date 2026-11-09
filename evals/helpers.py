@@ -83,6 +83,10 @@ def make_tini(home: Path, client=None, **settings_overrides):
     ):
         if switch in known:
             settings_overrides.setdefault(switch, False)
+    # TINI_HARD_MODEL in a developer's .env would point hard turns at a real
+    # provider; a scripted test picks its hard brain explicitly or gets none.
+    if "hard_model" in known:
+        settings_overrides.setdefault("hard_model", "")
     settings = Settings(home=home, **settings_overrides)
     if client is not None and not settings.api_key:
         settings.api_key = "offline"  # never read the real key for scripted runs

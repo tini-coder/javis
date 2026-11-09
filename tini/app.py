@@ -34,6 +34,7 @@ class Tini:
         self.mcp_bridge = getattr(self.tools, "mcp_bridge", None)
         self.session = Session(self.settings, memory=self.memory)
         self.tracer = Tracer(self.settings)
+        self._hard: tuple | None = None  # (client, model, provider), built on first hard turn
 
     def close(self) -> None:
         """Release external resources (MCP subprocesses). Called when the
@@ -96,7 +97,13 @@ class Tini:
             if result is None:
                 result = self._run_full_turn(user_message, notify, stream)
 
-            quick = captured.get("graph_route", {}).get("target") == "quick_reply"
+            from tini.graph.workflows.triage import NODE_ROUTE
+            target = captured.get("graph_route", {}).get("target")
+            route = NODE_ROUTE.get(target, "full")
+            # which brain answered: quick → small model, hard → the hard brain
+            _, model, provider = (self._hard_brain() if route == "hard" else
+                                  (None, self.settings.small_model if route == "quick"
+                                   else self.settings.model, self.settings.provider))
 
             def _status(out: str) -> str:
                 low = (out or "").lower()
@@ -105,7 +112,7 @@ class Tini:
             meta = {
                 "gate": captured.get("gate"),
                 "graph": ({"workflow": "triage",
-                           "route": "quick" if quick else "full",
+                           "route": route,
                            "reason": captured.get("triage_reason", ""),
                            "path": captured.get("graph_path")}
                           if "graph_route" in captured else None),
@@ -121,8 +128,8 @@ class Tini:
                 # which brain answered this turn — so a reopened thread (or a
                 # thread you switched models mid-way) shows it per card. A quick
                 # graph turn was answered by the small model; say so honestly.
-                "model": self.settings.small_model if quick else self.settings.model,
-                "provider": self.settings.provider,
+                "model": model,
+                "provider": provider,
                 "specialist_route": captured.get("specialist_route"),
                 "knowledge_citations": getattr(self.memory, "last_knowledge_results", []),
             }
@@ -141,12 +148,37 @@ class Tini:
             self.memory.maybe_consolidate(notify=notify)
             self.memory.export_markdown()
 
+    def _hard_brain(self, notify=None) -> tuple:
+        """(client, model, provider) for a turn triage called hard.
+
+        TINI_HARD_MODEL unset → the main brain, so the hard route is free until
+        you opt in. A configured model whose provider has no key (or any other
+        build error) also falls back to the main brain — once, visibly — because
+        a missing key for the stronger model must never cost the user a reply."""
+        main = (self.client, self.settings.model, self.settings.provider)
+        ref = self.settings.hard_model.strip()
+        if not ref:
+            return main
+        if self._hard is None:
+            from tini.loop.models import client_for_model_ref
+            try:
+                client, model, provider = client_for_model_ref(self.settings, ref)
+                self._hard = (client or self.client, model, provider)
+            except (SystemExit, Exception) as exc:  # get_client signals a missing key with SystemExit
+                if notify:
+                    notify("hard_model", {"model": ref, "error": type(exc).__name__,
+                                          "fallback": self.settings.model})
+                self._hard = main
+        return self._hard
+
     def _run_full_turn(self, user_message: str, notify, stream: bool,
-                       gate_decision: tuple[bool, str, str] | None = None) -> LoopResult:
+                       gate_decision: tuple[bool, str, str] | None = None,
+                       brain: tuple | None = None) -> LoopResult:
         """The classic turn: assemble working memory, run THE loop. Extracted
         verbatim so the graph's full_agent node calls the SAME code as the
         flag-off default — loop-as-a-node can never drift from loop-as-default.
-        `gate_decision` is a retrieval-gate answer triage already obtained."""
+        `gate_decision` is a retrieval-gate answer triage already obtained.
+        `brain` is (client, model, provider) for the hard route; None = main."""
         system = self.session.build_system(user_message, notify=notify,
                                            gate_decision=gate_decision)
         system += self._automatic_specialist_context(user_message, notify)
@@ -157,9 +189,10 @@ class Tini:
         window = self.settings.history_turns * 2
         messages = self.session.history[-window:] + [{"role": "user", "content": user_message}]
 
+        client, model, _ = brain or (self.client, self.settings.model, None)
         return run_loop(
-            client=self.client,
-            model=self.settings.model,
+            client=client,
+            model=model,
             system=system,
             messages=messages,
             tools=self.tools,
@@ -261,6 +294,11 @@ class Tini:
             full_fn=lambda state: self._run_full_turn(
                 state["message"], state.get("_notify", notify), stream,
                 gate_decision=gate_from_triage(state["message"])),
+            # same loop, stronger brain (TINI_HARD_MODEL; unset = the main model)
+            hard_fn=lambda state: self._run_full_turn(
+                state["message"], state.get("_notify", notify), stream,
+                gate_decision=gate_from_triage(state["message"]),
+                brain=self._hard_brain(state.get("_notify", notify))),
         )
         state = run_graph(graph, {"message": user_message}, observer=notify)
         if isinstance(state.get("result"), LoopResult):

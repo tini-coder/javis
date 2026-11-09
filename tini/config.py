@@ -52,6 +52,11 @@ class Settings:
     model: str = field(default_factory=lambda: os.getenv("TINI_MODEL", ""))
     # Cheap model used by the retrieval gate and the consolidation summarizer.
     small_model: str = field(default_factory=lambda: os.getenv("TINI_SMALL_MODEL", ""))
+    # Strong model for turns the triage graph reads as HARD (multi-step plans,
+    # analysis, code). "model-id" stays on the active provider; "provider:model-id"
+    # (e.g. "anthropic:claude-opus-4-8") uses that provider with its own key.
+    # Empty: hard turns run on `model`, exactly as before. See graph/workflows/triage.py.
+    hard_model: str = field(default_factory=lambda: os.getenv("TINI_HARD_MODEL", ""))
     # Providers the user turned off in the dashboard (comma-separated ids).
     # Disabled providers are hidden from pickers/switchers; the ACTIVE provider
     # can't be disabled (guarded in integrations.apply_provider_disabled).
