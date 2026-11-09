@@ -12,6 +12,7 @@ from tini.config import Settings, load_settings
 from tini.db import connect
 from tini.loop.agent import LoopResult, Observer, run_loop
 from tini.loop.models import get_client
+from tini.memory.knowledge.citations import cited
 from tini.ops.tracing import Tracer, compose
 from tini.runtime.session import Session
 from tini.tools import build_registry
@@ -124,7 +125,9 @@ class Tini:
                 "model": self.settings.small_model if quick else self.settings.model,
                 "provider": self.settings.provider,
                 "specialist_route": captured.get("specialist_route"),
-                "knowledge_citations": getattr(self.memory, "last_knowledge_results", []),
+                # only the passages the reply labelled, not everything retrieval returned
+                "knowledge_citations": cited(getattr(self.memory, "last_knowledge_results", []),
+                                             result.reply),
             }
             self.session.add_exchange(user_message, result.reply, tool_calls=result.tool_calls,
                                       source=source, meta=meta)

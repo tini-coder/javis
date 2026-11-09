@@ -18,6 +18,8 @@
   tini radar                 content ideas for a YouTube creator: youtube,
                              hacker news, github, your channel -> .tini/radar/*.md
   tini skill install <url>   install a community skill
+  tini brain init            create the marketing brain (brand, products,
+                             audience, history) in TINI_HOME/skills/
 """
 
 from __future__ import annotations
@@ -115,6 +117,10 @@ def main() -> None:
         from tini.ops.radar import main as radar_main
 
         radar_main()
+    elif args[0] == "brain":
+        from tini.memory.brain import main as brain_main
+
+        sys.exit(brain_main(args[1:]))
     elif args[0] == "skill" and len(args) >= 3 and args[1] == "install":
         from tini.memory.procedural.installer import install
 

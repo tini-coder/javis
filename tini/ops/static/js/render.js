@@ -99,7 +99,7 @@ const usageFooter = t => t.usage
 
 const knowledgeCitations = t => (t.knowledge_citations || []).length
   ? `<div class="meta" style="margin-top:8px"><b>Sources</b>${t.knowledge_citations.map(c =>
-      `<div style="margin-top:4px"><a class="reveal" href="#knowledge" title="Open knowledge sources">${esc(c.source_title)}</a>`
+      `<div style="margin-top:4px">${c.label ? `[${esc(c.label)}] ` : ""}<a class="reveal" href="#knowledge" title="Open knowledge sources">${esc(c.source_title)}</a>`
       + ` · ${esc(c.location || "supporting passage")}: ${esc(c.passage_text)}</div>`).join("")}</div>`
   : "";
 

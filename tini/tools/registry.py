@@ -41,6 +41,10 @@ class ToolRegistry:
         # sets this to the authenticated role's permission set per request.
         self.permissions: set[str] | None = None
         self.actor_id: int | None = None
+        # Called after every executed call as journal(name, args, output): the action log
+        # (memory/actions.py) that answers "what did I do?". None for registries that keep
+        # no history, e.g. a subagent's.
+        self.journal: Callable[[str, dict[str, Any], str], None] | None = None
 
     def register(self, tool: Tool) -> None:
         self._tools[tool.name] = tool
@@ -66,7 +70,14 @@ class ToolRegistry:
             return f"Permission denied: role cannot use {name}"
         try:
             if tool.wants_notify:
-                return tool.fn(**args, _notify=notify or (lambda kind, ev: None))
-            return tool.fn(**args)
+                output = tool.fn(**args, _notify=notify or (lambda kind, ev: None))
+            else:
+                output = tool.fn(**args)
         except Exception as exc:  # surface, don't crash — the model can retry
-            return f"Error running {name}: {exc}"
+            output = f"Error running {name}: {exc}"
+        if self.journal is not None:
+            try:
+                self.journal(name, args, output)
+            except Exception:  # noqa: BLE001 — a logging problem must never cost the tool's result
+                pass
+        return output

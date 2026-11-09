@@ -5,6 +5,11 @@ import sqlite3
 from tini.memory.knowledge.models import SourceStatus
 from tini.memory.semantic.store import _fts_query
 
+# The query ORs every word, so weak hits that share one common word ("với", "the")
+# trail far behind the real match. Keep passages at least this fraction as strong as
+# the best one (bm25 is negative: lower is better).
+MIN_RELATIVE = 0.5
+
 
 def search_sources(conn: sqlite3.Connection, query: str, top_k: int = 8,
                    visible_group_ids: set[str] | None = None) -> list[dict]:
@@ -29,4 +34,7 @@ def search_sources(conn: sqlite3.Connection, query: str, top_k: int = 8,
            ORDER BY relevance LIMIT ?""",
           (fts, *(visible_group_ids or set()), max(1, min(top_k, 50))),
     ).fetchall()
-    return [dict(row) for row in rows]
+    if not rows:
+        return []
+    best = rows[0]["relevance"]
+    return [dict(row) for row in rows if best >= 0 or row["relevance"] <= best * MIN_RELATIVE]
