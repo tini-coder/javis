@@ -33,6 +33,8 @@ PERMISSIONS: dict[str, str] = {
     "users.delete": "Disable users",
     "feedback.read": "View feedback reports and analytics",
     "feedback.write": "Submit feedback on agent responses",
+    "records.read": "Read records in connected systems",
+    "records.write": "Create records in connected systems",
 }
 
 TOOL_PERMISSIONS: dict[str, str] = {
@@ -53,6 +55,10 @@ TOOL_PERMISSIONS: dict[str, str] = {
     "create_user": "users.create",
     "update_user_role": "users.update_role",
     "delete_user": "users.delete",
+    "list_record_objects": "records.read",
+    "find_records": "records.read",
+    "draft_records": "records.write",
+    "commit_records": "records.write",
     "recall_actions": "memory.read",   # the action log spans every user's turns
 }
 

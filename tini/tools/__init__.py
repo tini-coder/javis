@@ -67,6 +67,12 @@ def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None, cl
 
         registry.register(contract.make_tool(conn, settings.home))
 
+    if getattr(settings, "records", False):
+        from tini.tools import records
+
+        for tool in records.make_tools(conn, settings, client):
+            registry.register(tool)
+
     if getattr(settings, "affiliate", False):
         from tini.tools import affiliate
 

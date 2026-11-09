@@ -661,6 +661,31 @@ CREATE TABLE IF NOT EXISTS signal_content_opportunities (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Records written into an organisation's system by tini/records. The local
+-- connector keeps them here; `key` is the idempotency key (no double invoices).
+CREATE TABLE IF NOT EXISTS ext_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    connector TEXT NOT NULL,
+    object TEXT NOT NULL,
+    key TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(connector, object, key)
+);
+
+-- What a file WOULD write, waiting for a human's yes (tini/records/pipeline.py).
+CREATE TABLE IF NOT EXISTS ext_drafts (
+    id TEXT PRIMARY KEY,
+    connector TEXT NOT NULL,
+    object TEXT NOT NULL,
+    source TEXT NOT NULL,
+    rows TEXT NOT NULL,
+    info TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    committed_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS signal_crm_handoffs (
     id TEXT PRIMARY KEY,
     opportunity_id TEXT NOT NULL UNIQUE REFERENCES signal_opportunities(id),

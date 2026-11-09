@@ -79,7 +79,8 @@ def make_tini(home: Path, client=None, **settings_overrides):
     # that costs nothing when an entry is absent.
     known = {f.name for f in dataclasses.fields(Settings)}
     for switch in (
-        "apple_calendar", "google_calendar", "apple_tools", "graph_workflows", "jev_enabled"
+        "apple_calendar", "google_calendar", "apple_tools", "graph_workflows", "jev_enabled",
+        "records",
     ):
         if switch in known:
             settings_overrides.setdefault(switch, False)

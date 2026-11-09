@@ -114,6 +114,12 @@ class Settings:
     youtube: bool = field(
         default_factory=lambda: os.getenv("TINI_YOUTUBE", "") in ("1", "true", "yes")
     )
+    # Records: fill the organisation's own systems from files in .tini/inbox/
+    # (invoice photo -> invoice record, CSV -> many records), with a confirm step.
+    # See tini/records/.
+    records: bool = field(
+        default_factory=lambda: os.getenv("TINI_RECORDS", "") in ("1", "true", "yes")
+    )
     # Affiliate tracker: programs, links (tied to content and leads), per-link results.
     affiliate: bool = field(
         default_factory=lambda: os.getenv("TINI_AFFILIATE", "") in ("1", "true", "yes")

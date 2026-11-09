@@ -1723,6 +1723,27 @@ class Handler(BaseHTTPRequestHandler):
         user = self._guard()
         if self.path.startswith("/api/") and user is None:
             return
+        if self.path.startswith("/api/records/inbox"):
+            # Raw file body, name in the query: the chat's attach button. The
+            # records tools then read it from .tini/inbox/ (tini/records/).
+            if not self._require(user, "records.write"):
+                return
+            from urllib.parse import parse_qs, urlparse
+
+            from tini.records.pipeline import save_to_inbox
+
+            name = (parse_qs(urlparse(self.path).query).get("name") or [""])[0]
+            data = self.rfile.read(length) if length <= 10 * 1024 * 1024 else b""
+            try:
+                if not load_settings().records:
+                    raise ValueError("records are off - set TINI_RECORDS=1")
+                if length > 10 * 1024 * 1024:
+                    raise ValueError("file is larger than 10 MB")
+                saved = save_to_inbox(load_settings().home, name, data)
+                self._send_json({"ok": True, "name": saved.name})
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, 400)
+            return
         if self.path.startswith("/api/knowledge/groups") and not self._require(user, "admin.roles"):
             return
         if self.path.startswith("/api/knowledge") and not self._require(user, "memory.write"):
