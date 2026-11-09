@@ -9,7 +9,7 @@
     tini connect google-calendar  authorize Google Calendar (writes .tini/token.json)
     tini connect linkedin      log the social scanner's browser profile in to LinkedIn
   tini inbox [files...]      copy files into .tini/inbox/ for the records tools
-                             (TINI_RECORDS=1): invoice photos, PDFs, CSVs
+                             (TINI_RECORDS=1): invoice photos, PDFs, CSV, .xlsx
   tini voice                 talk to it (needs the [voice] extra)
   tini telegram              phone → laptop (needs TELEGRAM_BOT_TOKEN)
   tini discord               Discord → laptop (needs DISCORD_BOT_TOKEN)

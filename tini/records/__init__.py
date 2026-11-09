@@ -5,7 +5,7 @@ three), and the useful job is to fill them: an invoice photo becomes an invoice
 record, a 300-row spreadsheet becomes 300 customer records, and a person
 confirms before anything is written. Every source goes through one pipeline:
 
-    file ──► extract (vision model, or CSV rows) ──► map to the target object
+    file ──► extract (vision model, or CSV/xlsx rows) ──► map to the target object
          ──► validate ──► DRAFT (shown to the human) ──► commit ──► connector
 
   schema.py      what objects the organisation has, and their fields
@@ -13,7 +13,7 @@ confirms before anything is written. Every source goes through one pipeline:
   connectors.py  where records go: the Connector protocol, and LocalConnector
                  (SQLite) as the stand-in until a real system is connected
   extract.py     one document → one record, by a vision-capable model
-  bulk.py        one CSV → many records, with a column mapping
+  bulk.py        one CSV or .xlsx → many records, with a column mapping
   pipeline.py    drafts and commit: validation, idempotency, the confirm step
 
 The tools that expose this to the loop live in tini/tools/records.py, behind

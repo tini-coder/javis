@@ -361,7 +361,8 @@ for all of them: **[specs/004-multichannel-gateway-layer/spec.md](specs/004-mult
 ### Fill the systems an organisation already runs
 
 `TINI_RECORDS=1` turns files into records: an invoice photo or PDF becomes one
-invoice, a CSV becomes one record per row. Drop files with `tini inbox <files>`
+invoice, a CSV or Excel sheet becomes one record per row (`.xlsx` needs the
+`[records]` extra). Drop files with `tini inbox <files>`
 or the paperclip in the dashboard chat, then ask *"create records from the file
 hoadon.jpg"*. Every source goes through one pipeline: extract (a vision model, or
 the CSV rows) → map to the target object → validate → **draft** (nothing written,

@@ -36,7 +36,8 @@ def inbox_file(home: Path, name: str) -> Path:
     return path
 
 
-INBOX_TYPES = (".csv", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif")
+TABLE_TYPES = (".csv", ".xlsx")
+INBOX_TYPES = (*TABLE_TYPES, ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif")
 
 
 def save_to_inbox(home: Path, name: str, data: bytes) -> Path:
@@ -84,8 +85,8 @@ def draft_from_file(conn: sqlite3.Connection, home: Path, connector: Connector,
     spec = objects[obj]
     path = inbox_file(home, filename)
     info: dict = {}
-    if path.suffix.lower() == ".csv":
-        headers, rows = bulk.read_csv(path)
+    if path.suffix.lower() in TABLE_TYPES:
+        headers, rows = bulk.read_table(path)
         used = {**bulk.auto_mapping(headers, spec["fields"]), **(mapping or {})}
         used = {c: f for c, f in used.items() if c in headers and f in spec["fields"]}
         info = {"mapping": used, "unmapped_columns": [h for h in headers if h not in used]}
