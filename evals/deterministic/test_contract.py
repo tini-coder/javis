@@ -136,3 +136,25 @@ def test_the_value_takes_the_place_of_the_dots_not_of_the_label():
     out, _ = contract.fill_docx(docx(para("Bên sử dụng"), para("Đại diện: ", "........")), LAN)
     xml = zipfile.ZipFile(io.BytesIO(out)).read("word/document.xml").decode()
     assert contract._texts(contract.PARAGRAPH.findall(xml)[1]) == ["Đại diện:", " Nguyễn Lan"]
+
+
+def test_a_drive_failure_is_reported_and_says_not_to_write_a_contract_instead(conn, tmp_path):
+    class ReadOnlyDrive(FakeDrive):
+        def upload_docx(self, home, filename, content, parents=None):
+            raise RuntimeError("<HttpError 403 ... Request had insufficient authentication scopes.>")
+    drive = ReadOnlyDrive({"Contract.docx": {"id": "t", "name": "Contract.docx"}})
+    reply = contract.create_contract(conn, tmp_path, "Nguyễn Lan", drive=drive)
+    assert "tini connect google-drive" in reply and "KHÔNG tự soạn" in reply
+
+
+def test_a_read_only_drive_login_is_caught_before_any_upload(tmp_path):
+    import json
+
+    from tini.memory.knowledge import google_drive
+
+    pytest.importorskip("google.oauth2.credentials")
+    (tmp_path / "google-drive-token.json").write_text(json.dumps({
+        "token": "t", "refresh_token": "r", "client_id": "c", "client_secret": "s",
+        "scopes": [google_drive.DRIVE_READONLY_SCOPE]}), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="read-only"):
+        google_drive._credentials(tmp_path, [google_drive.DRIVE_READONLY_SCOPE, google_drive.DRIVE_FILE_SCOPE])

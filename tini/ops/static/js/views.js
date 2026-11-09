@@ -1061,6 +1061,8 @@ function feedGather(jobId){
 let crmLeadStatsData = { total: 0, new: 0, contacted: 0, responded: 0, won: 0 };
 // Overview loading state (js/overview_fx.js plays it): skeleton until the stats arrive,
 // count-up on the first visit only.
+// #crm/leads: the stat numbers count up from 0 once per visit, on the first load with data.
+let crmLeadsCountPending = false;
 let crmStatsLoaded = false, crmOverviewPlayed = false, crmOverviewShownAt = 0;
 let crmLeadsList = [];
 let crmSearchQuery = "";
@@ -1220,7 +1222,13 @@ async function loadCrmLeadsData() {
     if (ldata.leads) crmLeadsList = ldata.leads;
 
     const container = document.getElementById("crm-leads-container");
-    if (container) container.innerHTML = renderCrmLeadsHTML();
+    if (container) {
+      container.innerHTML = renderCrmLeadsHTML();
+      if (crmLeadsCountPending) {
+        crmLeadsCountPending = false;
+        container.querySelectorAll(".fx-num[data-to]").forEach(el => fxCountUp(el, {plain: true, format: crmFormatNum}));
+      }
+    }
 
     // Do not wipe crm-overview-container here, as it contains the live Vault Graph;
     // repaint only the cards that depend on the leads: stats, funnel and the trend card.
@@ -1601,29 +1609,32 @@ async function deleteCrmLead(leadId, button) {
   }
 }
 
+const crmFormatNum = (n) => String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+
 function renderCrmLeadsHTML() {
-  const formatNum = (n) => String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  // While a count-up is pending the tiles show 0, so the numbers never flash their final value first.
+  const formatNum = (n) => crmLeadsCountPending ? "0" : crmFormatNum(n);
 
   const tilesHtml = `
     <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(140px, 1fr));gap:16px;margin-bottom:24px">
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
-        <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.total)}</div>
+        <div class="fx-num" data-to="${Number(crmLeadStatsData.total) || 0}" style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.total)}</div>
            <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("contact")} Tổng Lead</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
-        <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.new)}</div>
+        <div class="fx-num" data-to="${Number(crmLeadStatsData.new) || 0}" style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.new)}</div>
          <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("sparkles")} Vừa quét</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
-        <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.contacted)}</div>
+        <div class="fx-num" data-to="${Number(crmLeadStatsData.contacted) || 0}" style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.contacted)}</div>
            <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("phone")} Đã liên hệ</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
-        <div style="font-size: 19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.responded)}</div>
+        <div class="fx-num" data-to="${Number(crmLeadStatsData.responded) || 0}" style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.responded)}</div>
          <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("reply")} Phản hồi</div>
       </div>
       <div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
-        <div style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.won)}</div>
+        <div class="fx-num" data-to="${Number(crmLeadStatsData.won) || 0}" style="font-size:19px;font-weight:600;color:var(--ink);margin-bottom:6px">${formatNum(crmLeadStatsData.won)}</div>
            <div style="font-size:11.5px;color:var(--ink2);display:flex;align-items:center;gap:6px">${icon("trophy")} Thành công</div>
       </div>
     </div>
@@ -1790,6 +1801,7 @@ function renderCrmLeadsHTML() {
 
       <div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${crmViewToggleHTML()}
           <button class="filter-pill" style="font-weight:600;background:var(--panel)" onclick="exportCrmLeadsToDrive()" title="Lưu file lên Google Drive">
             ☁️ Lưu vào Drive
           </button>
@@ -1797,7 +1809,7 @@ function renderCrmLeadsHTML() {
       </div>
     </div>
 
-    <div class="scrolly" style="max-height:65vh">
+    ${crmLeadsView === "board" ? kanbanBoardHTML(filtered) : `<div class="scrolly" style="max-height:65vh">
       <table>
         <thead>
           <tr>
@@ -1812,7 +1824,7 @@ function renderCrmLeadsHTML() {
         </thead>
         <tbody>${tableRows}</tbody>
       </table>
-    </div>
+    </div>`}
   `;
 }
 
@@ -2958,7 +2970,7 @@ function renderCrmOverviewHTML() {
         </div>
         
         <section style="background:transparent;border:none;padding:12px 0;display:flex; flex-direction:column;">
-          <div style="font-size:12px;color:var(--ink2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:16px;">Summary</div>
+          
           <div id="crm-ov-summary" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">${crmOverviewSummaryHTML()}</div>
         </section>
 
@@ -3042,6 +3054,7 @@ const VIEWS = {
       return `<div id="gmail-inbox-container">${renderGmailInboxHTML()}</div>`;
     }
     if (activeSub === "leads") {
+      crmLeadsCountPending = true;
       setTimeout(loadCrmLeadsData, 50);
       return `<div id="crm-leads-container">${renderCrmLeadsHTML()}</div>`;
     }

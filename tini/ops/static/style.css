@@ -2495,3 +2495,16 @@ nav .nav-status.fail{color:var(--bad)}
 .crm-page:disabled{opacity:.4;cursor:default}
 .crm-page .ui-icon,.crm-page svg{width:14px;height:14px}
 .crm-page-gap{color:var(--ink3);font-size:12px;padding:0 2px}
+
+/* lead board (js/kanban.js) */
+.kb-board{display:grid;grid-template-columns:repeat(5,minmax(220px,1fr));gap:12px;overflow-x:auto;max-height:65vh}
+.kb-col{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;min-height:160px}
+.kb-col.over{border-color:var(--accent);background:var(--accent-soft)}
+.kb-col header{display:flex;justify-content:space-between;margin-bottom:8px;font-size:12.5px}
+.kb-cards{display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+.kb-card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;cursor:grab}
+.kb-card.dragging{opacity:.4}
+.kb-card-name{font-weight:600;font-size:13px;color:var(--ink)}
+.kb-card-text{font-size:12px;color:var(--ink2);margin:6px 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.kb-card-foot{font-size:11.5px}
+.kb-empty{text-align:center;padding:12px 0}

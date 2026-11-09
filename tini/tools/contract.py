@@ -186,6 +186,17 @@ def contact_values(contact: dict, today: date | None = None) -> dict[str, str]:
             "date": (today or date.today()).strftime("%d/%m/%Y")}
 
 
+def _failed(step: str, exc: Exception) -> str:
+    """A failure the model must relay as-is. Without the last sentence a model was seen writing
+    a whole contract of its own in chat, which looks like success and is not the template."""
+    reason = str(exc)
+    if "insufficient authentication scopes" in reason or "insufficientPermissions" in reason:
+        reason = ("Google Drive đang chỉ được cấp quyền đọc. Chạy `tini connect google-drive` "
+                  "và cho phép quyền tạo file, rồi thử lại.")
+    return (f"Không tạo được hợp đồng: lỗi khi {step}. {reason[:300]}\n"
+            "Chưa có file nào được tạo. Báo lỗi này cho người dùng; KHÔNG tự soạn nội dung hợp đồng thay thế.")
+
+
 def create_contract(conn: sqlite3.Connection, home: Path, contact: str, drive=None) -> str:
     """The tool body. `drive` is the google_drive module (a fake in tests)."""
     if drive is None:
@@ -205,12 +216,18 @@ def create_contract(conn: sqlite3.Connection, home: Path, contact: str, drive=No
     if template is None:
         return f"Không thấy file mẫu '{template_name}' trong Google Drive."
     values = contact_values(person)
-    filled_doc, filled = fill_docx(drive.download_docx(home, template), values)
+    try:
+        filled_doc, filled = fill_docx(drive.download_docx(home, template), values)
+    except Exception as exc:  # noqa: BLE001 — Drive/auth errors become a reply the model can relay
+        return _failed("tải file mẫu", exc)
     if not filled:
         return (f"Không tìm thấy chỗ điền thông tin khách trong '{template['name']}': không có placeholder "
                 "như {{ten}} và không có mục 'Bên sử dụng'. Chưa tạo file nào.")
     filename = f"Hợp đồng - {person['name']} - {date.today().isoformat()}.docx"
-    made = drive.upload_docx(home, filename, filled_doc, template.get("parents"))
+    try:
+        made = drive.upload_docx(home, filename, filled_doc, template.get("parents"))
+    except Exception as exc:  # noqa: BLE001
+        return _failed("lưu hợp đồng lên Google Drive", exc)
     missing = [FIELD_VI[f] for f in ("phone", "email") if not values[f]]
     lines = [f"Đã tạo [{filename}]({made['url']}) từ '{template['name']}' cho {person['name']}.",
              "Đã điền: " + ", ".join(FIELD_VI.get(f, f) for f in sorted(filled) if f in FIELD_VI) + "."]

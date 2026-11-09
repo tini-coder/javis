@@ -59,22 +59,24 @@ const FX_REDUCED = window.matchMedia && window.matchMedia("(prefers-reduced-moti
 
 // Count one element up to its data-to. Digits step through integers, fast at first and
 // settling, so small numbers visibly go 0,1,2,... and large ones blur upward.
-function fxCountUp(el){
+// `plain` keeps the element's own color (no accent glow); `format` overrides toLocaleString.
+function fxCountUp(el, {plain = false, format = n => n.toLocaleString()} = {}){
   const to = Number(el.dataset.to) || 0;
   const prefix = el.dataset.prefix || "";
   const delay = Number(el.dataset.delay) || 0;
-  const show = n => { el.textContent = prefix + n.toLocaleString(); };
+  const show = n => { el.textContent = prefix + format(n); };
   show(0);
   if (FX_REDUCED || !to){ show(to); return; }
   const duration = Math.min(1700, 750 + Math.log10(to + 1) * 380);
   const norm = 1 - Math.pow(2, -10);
   setTimeout(() => {
-    el.classList.add("fx-counting");
+    if (!plain) el.classList.add("fx-counting");
     const t0 = performance.now();
     const tick = now => {
       const t = Math.min(1, (now - t0) / duration);
       show(t >= 1 ? to : Math.floor(to * (1 - Math.pow(2, -10 * t)) / norm));
       if (t < 1) return requestAnimationFrame(tick);
+      if (plain) return;
       el.classList.remove("fx-counting");
       el.classList.add("fx-settle");
       setTimeout(() => el.classList.remove("fx-settle"), 950);

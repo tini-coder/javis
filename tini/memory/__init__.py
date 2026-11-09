@@ -7,6 +7,7 @@
 Plus the two agents that manage them:
     retrieval_gate   decides IF a turn needs memory   (hero moment #1)
     consolidation    distills chats into facts, every N exchanges
+    lessons          turns feedback + lead outcomes into lessons to approve
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pathlib import Path
 import anthropic
 
 from tini.config import Settings
-from tini.memory import consolidation, retrieval_gate
+from tini.memory import consolidation, lessons, retrieval_gate
 from tini.memory.episodic.store import SqliteEpisodeStore
 from tini.memory.procedural.loader import SkillLoader
 from tini.memory.semantic.store import SqliteFactStore
@@ -109,6 +110,7 @@ class Memory:
         found += self.episodes.search(query, top_k=3)
         self.last_knowledge_results = []
         try:
+            from tini.memory.knowledge import citations
             from tini.memory.knowledge.search import search_sources
 
             from tini.ops.auth import visible_group_ids
@@ -118,10 +120,12 @@ class Memory:
                 visible_group_ids=visible_group_ids(self.conn, user),
             )
             self.last_knowledge_results = knowledge
+            if knowledge:   # labelled, so the reply's Sources list only what it used (knowledge/citations.py)
+                found.append(citations.INSTRUCTION)
             found += [
-                (f"[source: {item['source_title']} ({item['source_id']})] {item['passage_text']} "
-                 f"(version {item['source_version_id']}; {item['location']})")
-                for item in knowledge
+                (f"[{citations.label(i)}] [source: {item['source_title']} ({item['source_id']})] "
+                 f"{item['passage_text']} (version {item['source_version_id']}; {item['location']})")
+                for i, item in enumerate(knowledge, 1)
             ]
         except Exception as exc:
             if notify:
@@ -289,3 +293,11 @@ class Memory:
                 "graph_edges": self.last_consolidation.graph_edges,
                 "graph_proposed": self.last_consolidation.graph_proposed,
             })
+        # The learning loop rides the same beat: feedback and lead outcomes since the last
+        # run become lesson proposals for a human to approve (memory/lessons.py).
+        try:
+            outcome = lessons.propose_if_due(self.conn, self.client, self.settings.small_model)
+            if notify and outcome.proposed:
+                notify("lessons", {"proposed": outcome.proposed})
+        except Exception:  # noqa: BLE001 — optional layer: never costs the turn or the consolidation
+            pass

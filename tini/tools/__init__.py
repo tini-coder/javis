@@ -25,6 +25,15 @@ from tini.tools.registry import ToolRegistry
 def build_registry(conn: sqlite3.Connection, settings: Settings, memory=None, client=None) -> ToolRegistry:
     registry = ToolRegistry()
     registry.registered_actor = lambda: registry.actor_id
+    # Every call is journaled, and recall_actions reads it back (memory/actions.py).
+    from tini.memory import actions
+
+    try:
+        actions.backfill_from_chat(conn)
+    except sqlite3.Error:   # a bare connection without Tini's schema (tests, tools-only use)
+        pass
+    registry.journal = lambda name, args, output: actions.record(conn, name, args, output)
+    registry.register(actions.make_tool(conn))
     for tool in user_management.make_tools(conn, lambda: registry.actor_id):
         registry.register(tool)
     for tool in leads.make_tools(conn):

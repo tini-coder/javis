@@ -100,9 +100,18 @@ def _credentials(home: Path, scopes: list[str] | None = None):
     token_path = home / "google-drive-token.json"
     if not token_path.exists():
         return None
-    creds = Credentials.from_authorized_user_file(str(token_path), scopes=scopes)
-    if DRIVE_FILE_SCOPE in scopes and hasattr(creds, "has_scopes") and not creds.has_scopes([DRIVE_FILE_SCOPE]):
-        raise RuntimeError("Google Drive upload requires reauthorization with Drive file access; run `tini connect google-drive`")
+    # What the user actually granted is the "scopes" saved in the token file. Passing our wish
+    # list to from_authorized_user_file would overwrite it, so has_scopes() then always said yes
+    # and a read-only login only failed later, at upload, with a bare 403.
+    try:
+        granted = json.loads(token_path.read_text(encoding="utf-8")).get("scopes") or scopes
+    except (OSError, ValueError, AttributeError):
+        granted = scopes
+    granted = granted.split() if isinstance(granted, str) else list(granted)
+    if DRIVE_FILE_SCOPE in scopes and DRIVE_FILE_SCOPE not in granted:
+        raise RuntimeError("Google Drive is connected read-only, so Tini cannot create files there. "
+                           "Run `tini connect google-drive` and allow file access, then try again.")
+    creds = Credentials.from_authorized_user_file(str(token_path), scopes=granted)
     if creds.expired and creds.refresh_token:
         from google.auth.exceptions import RefreshError
 
