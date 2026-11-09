@@ -55,16 +55,16 @@ def make_tools(conn: sqlite3.Connection, settings: Settings, client=None,
             name="draft_records",
             description=(
                 "Read a file from the inbox into a DRAFT of records. Writes NOTHING. An image or "
-                "PDF (invoice, receipt) becomes one record; a CSV becomes one record per row. "
+                "PDF (invoice, receipt) becomes one record; a CSV or .xlsx becomes one record per row. "
                 "Show the user the preview, the row count, duplicates and every problem, and ask "
-                "them to confirm before commit_records. For a CSV whose headers do not match the "
-                "field names, pass mapping {csv column: field}."),
+                "them to confirm before commit_records. For a sheet whose headers do not match the "
+                "field names, pass mapping {column: field}."),
             input_schema={
                 "type": "object",
                 "properties": {
                     "file": {"type": "string", "description": "file name in the inbox"},
                     "object": {"type": "string", "description": "target object, e.g. 'invoice'"},
-                    "mapping": {"type": "object", "description": "optional {csv column: field}",
+                    "mapping": {"type": "object", "description": "optional {column: field}",
                                 "additionalProperties": {"type": "string"}},
                 },
                 "required": ["file", "object"],

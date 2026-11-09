@@ -227,3 +227,45 @@ def test_agent_drafts_then_commits_after_the_user_confirms(home):
                                response([text_block("Created 2 customers.")])])
     assert app.respond("yes").reply == "Created 2 customers."
     assert count(app.conn) == 2
+
+
+# ── Excel: same pipeline, typed cells ──────────────────────────────────
+
+def test_xlsx_rows_become_records_with_typed_cells(home, db):
+    openpyxl = pytest.importorskip("openpyxl")
+    from datetime import datetime
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append([])                                   # a blank first row is skipped
+    sheet.append(["Số HĐ", "Ngày", "Người bán", "MST người bán", "Tổng tiền"])
+    sheet.append(["0001", datetime(2026, 10, 15), "Cty Sao Mai", "0312345678", 1250000])
+    sheet.append(["0002", "16/10/2026", "Cty Sao Mai", "0312345678", "2.500.000"])
+    sheet.append(["0001", datetime(2026, 10, 15), "Cty Sao Mai", "0312345678", 1250000])
+    inbox = pipeline.inbox(home)
+    book.save(inbox / "hoadon.xlsx")
+
+    target = LocalConnector(db, home)
+    draft = pipeline.draft_from_file(db, home, target, "hoadon.xlsx", "invoice", mapping={
+        "Số HĐ": "number", "Ngày": "date", "Người bán": "seller_name",
+        "MST người bán": "seller_tax_code", "Tổng tiền": "total"})
+    assert (draft["rows"], draft["ready"], draft["duplicates"]) == (3, 2, 1)
+    assert draft["preview"][0]["date"] == "2026-10-15" and draft["preview"][0]["total"] == 1250000
+    assert draft["preview"][1]["total"] == 2500000
+    assert pipeline.commit(db, target, draft["draft_id"])["created"] == 2
+
+
+def test_xlsx_without_the_extra_says_how_to_get_it(home, db, monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_openpyxl(name, *args, **kwargs):
+        if name == "openpyxl":
+            raise ImportError("no openpyxl")
+        return real_import(name, *args, **kwargs)
+
+    put(home, "a.xlsx", b"PK not really a workbook")
+    monkeypatch.setattr(builtins, "__import__", no_openpyxl)
+    with pytest.raises(ValueError, match=r"tini-agent\[records\]"):
+        pipeline.draft_from_file(db, home, LocalConnector(db, home), "a.xlsx", "customer")

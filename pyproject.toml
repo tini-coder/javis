@@ -44,6 +44,10 @@ tracing = [
     "opentelemetry-sdk>=1.27",
     "opentelemetry-exporter-otlp>=1.27",
 ]
+# Records: read .xlsx spreadsheets (CSV, images and PDFs need nothing extra)
+records = [
+    "openpyxl>=3.1",
+]
 # Optional gateway: message your laptop from your phone
 telegram = [
     "python-telegram-bot>=21.0",
@@ -131,7 +135,7 @@ dev = [
 # (`uv pip install -e '.[youtube]'`) vanished on the next sync. Every extra the dashboard's
 # integrations and gateways ask for lives here instead. Heavy or niche ones stay out
 # (voice, voice-neural ~2GB, arena, tracing, eval, supabase): add them with `uv sync --extra <name>`.
-dev = ["tini-agent[social-scan,youtube,gcal,mcp,telegram,discord,whatsapp,notion]"]
+dev = ["tini-agent[social-scan,youtube,gcal,mcp,telegram,discord,whatsapp,notion,records]"]
 
 [build-system]
 requires = ["hatchling"]
