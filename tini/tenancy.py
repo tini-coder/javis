@@ -135,6 +135,8 @@ def cli_main(args: list[str]) -> int:
     import getpass
     import sys
 
+    import tini.config  # noqa: F401  -- loads .env, which is where TINI_TENANTS_DIR usually lives
+
     if not enabled():
         print("Tenancy is off. Set TINI_TENANTS_DIR=/path/to/tenants to turn it on.")
         return 1
