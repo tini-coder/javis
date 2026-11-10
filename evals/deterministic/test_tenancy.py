@@ -230,3 +230,21 @@ def test_the_cli_reads_tini_tenants_dir_from_dotenv(tmp_path):
                             env=env, capture_output=True, text=True, timeout=60, check=False)
     assert "Tenancy is off" not in result.stdout
     assert result.returncode == 0
+
+
+def test_a_relative_tenants_dir_becomes_absolute(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TINI_TENANTS_DIR", "tenants")
+    assert tenancy.tenants_dir() == tmp_path.resolve() / "tenants"
+
+
+def test_an_unwritable_tenants_dir_is_a_message_not_a_traceback(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("TINI_TENANTS_DIR", "/srv/tini/tenants")
+    monkeypatch.setattr("sys.stdin", io.StringIO("long-enough-password\n"))
+
+    def denied(slug):
+        raise PermissionError(13, "Permission denied", "/srv/tini")
+
+    monkeypatch.setattr(tenancy, "create", denied)
+    assert tenancy.cli_main(["create", "acme", "alice"]) == 1
+    assert "permission denied" in capsys.readouterr().out

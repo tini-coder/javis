@@ -40,7 +40,9 @@ _current: contextvars.ContextVar[str | None] = contextvars.ContextVar("tini_tena
 
 def tenants_dir() -> Path | None:
     value = os.getenv("TINI_TENANTS_DIR", "").strip()
-    return Path(value) if value else None
+    # Absolute, so a tenant process started with cwd=<tenant> (tenant_server)
+    # still gets a TINI_HOME that points at its own directory.
+    return Path(value).expanduser().resolve() if value else None
 
 
 def enabled() -> bool:
@@ -161,6 +163,10 @@ def cli_main(args: list[str]) -> int:
 
         try:
             home = create(slug)
+        except PermissionError:
+            print(f"cannot create {tenants_dir() / slug}: permission denied. Point "
+                  "TINI_TENANTS_DIR at a folder you can write (e.g. ~/tini-tenants).")
+            return 1
         except ValueError as exc:
             print(exc)
             return 1
