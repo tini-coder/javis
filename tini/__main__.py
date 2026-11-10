@@ -8,6 +8,9 @@
     tini connect facebook      log the social scanner's browser profile in to Facebook
     tini connect google-calendar  authorize Google Calendar (writes .tini/token.json)
     tini connect linkedin      log the social scanner's browser profile in to LinkedIn
+  tini tenant list|create|serve  organisations, one home each (TINI_TENANTS_DIR set):
+                             `tini tenant create acme alice` (password on stdin);
+                             `serve` runs one dashboard process per organisation
   tini inbox [files...]      copy files into .tini/inbox/ for the records tools
                              (TINI_RECORDS=1): invoice photos, PDFs, CSV, .xlsx
   tini voice                 talk to it (needs the [voice] extra)
@@ -92,6 +95,10 @@ def main() -> None:
         except (RuntimeError, OSError) as exc:
             print(f"Facebook connection failed: {exc}")
             sys.exit(1)
+    elif args[0] == "tenant":
+        from tini.tenancy import cli_main as tenant_main
+
+        sys.exit(tenant_main(args[1:]))
     elif args[0] == "inbox":
         # Drop files where the records tools can read them: `tini inbox a.jpg b.csv`.
         import shutil

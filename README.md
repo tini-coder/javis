@@ -371,6 +371,31 @@ never created twice. Records go through a `Connector`; until a real ERP/CRM is
 connected, `LocalConnector` keeps them in `state.db`, and the objects live in
 `.tini/records/schema.json` for you to edit. See [tini/records/](tini/records).
 
+### Many organisations, one server
+
+Set `TINI_TENANTS_DIR` and the dashboard serves one organisation per subdomain:
+`acme.localhost:9000` and `globex.localhost:9000` each get their own home —
+their own `state.db` (users, roles, permissions, memory, chat, records),
+`SOUL.md`, skills and inbox. Create one with `tini tenant create acme alice`
+(password on stdin); the first admin always comes from the CLI, never from the
+web. A login only works in the organisation that issued it.
+
+Two ways to run it:
+
+- `tini dashboard` — one process, data separated per request. The `.env`, the
+  background agents, watchers and chat gateways stay the platform's
+  (`TINI_HOME`), so the dashboard refuses the endpoints that write `.env`.
+- `tini tenant serve` — one dashboard process per organisation behind one
+  port. Each runs in its own directory with its own `<tenant>/.env`, so its
+  Telegram/Discord/WhatsApp bot, Gmail, Notion and other integrations, its
+  background agents and watchers are its own, and its admin configures them
+  from its own dashboard. The platform `.env` keeps only what everyone shares
+  (model keys); integration settings in it are not passed to organisations.
+  Crashed processes restart.
+
+See [tini/tenancy.py](tini/tenancy.py) and
+[tini/ops/tenant_server.py](tini/ops/tenant_server.py).
+
 ## It manages its own memory
 
 The agent has tools to keep itself useful — no black box:

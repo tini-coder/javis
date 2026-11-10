@@ -35,7 +35,7 @@ def test_settings_rebuild_carries_the_existing_dashboard_session(monkeypatch):
     old.close = lambda: setattr(old, "closed", True)
     fresh_agent = SimpleNamespace(session=SimpleNamespace(session_id="default"))
     connection = object()
-    monkeypatch.setattr(browser_agent, "_agent", old)
+    monkeypatch.setattr(browser_agent, "_agents", type(browser_agent._agents)({None: old}))
     monkeypatch.setattr(browser_agent, "connect", lambda *args, **kwargs: connection)
     monkeypatch.setattr(
         browser_agent, "load_settings",

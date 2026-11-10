@@ -32,7 +32,7 @@ from datetime import UTC, date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from tini import db
+from tini import db, tenancy
 from tini.config import load_settings
 from tini.db import connect
 from tini.ops import signal_intelligence, social_leads
@@ -1157,6 +1157,12 @@ def events_since(cursor):
     return {"events": out, "cursor": len(lines)}
 
 
+# With tenancy on, these read or write the platform's shared .env / process
+# environment (keys, providers, integrations) or broadcast platform-wide events.
+PLATFORM_ONLY = ("/api/settings", "/api/pin", "/api/providers", "/api/connections",
+                 "/api/crm/gmail/connect", "/api/memory-arena", "/api/alerts/stream")
+
+
 class Handler(BaseHTTPRequestHandler):
     def _db_user(self):
         settings = load_settings()
@@ -1202,6 +1208,37 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        self._as_tenant(self._do_GET)
+
+    def do_POST(self):
+        self._as_tenant(self._do_POST)
+
+    def _as_tenant(self, handler) -> None:
+        """Run one request as its tenant (tini/tenancy.py). Off: unchanged.
+        On: an unknown tenant is a 404, and endpoints that read or write the
+        platform's shared .env are refused, so one organisation's admin can
+        never change (or see) another's keys and integrations."""
+        if not tenancy.enabled():
+            handler()
+            return
+        slug = tenancy.resolve(self.headers.get("Host", ""), self.headers.get("X-Tini-Tenant", ""))
+        try:
+            tenancy.home_for(slug or "")
+        except LookupError:
+            self._send_json({"error": "unknown_tenant"}, 404)
+            return
+        if self.path.split("?", 1)[0].startswith(PLATFORM_ONLY):
+            if self.path.startswith("/api/alerts/stream"):
+                self.send_response(204)  # EventSource stops reconnecting on 204
+                self.end_headers()
+                return
+            self._send_json({"error": "platform_only", "detail": "configured by the platform "
+                             "operator in .env, shared by every organisation"}, 403)
+            return
+        with tenancy.use(slug):
+            handler()
+
+    def _do_GET(self):
         if self.path == "/api/alerts/stream":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -1680,7 +1717,7 @@ class Handler(BaseHTTPRequestHandler):
                  ".html": "text/html; charset=utf-8"}.get(target.suffix, "application/octet-stream")
         self._send(target.read_bytes(), ctype, no_cache=True)
 
-    def do_POST(self):
+    def _do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
         if self.path.startswith("/api/webhooks/") or self.path == "/api/webhook":
             if not verify_webhook_auth(dict(self.headers)):
@@ -1698,7 +1735,11 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length) or "{}")
             conn, user = self._db_user()
             action = payload.get("action")
-            if action == "setup":
+            if action == "setup" and tenancy.enabled():
+                # a new organisation's first admin comes from `tini tenant create`,
+                # never from whoever reaches its URL first
+                self._send_json({"error": "setup is done with `tini tenant create`"}, 403)
+            elif action == "setup":
                 result = auth.setup_admin(conn, payload.get("username", ""), payload.get("password", ""))
                 if result is None:
                     self._send_json({"error": "first admin requires a username and a password of at least 12 characters"}, 400)

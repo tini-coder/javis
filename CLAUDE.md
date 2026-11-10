@@ -19,6 +19,9 @@ for its own sake is not.
 - `tini/tools/` — create_event / save_note / send_message (flagship task only)
 - `tini/memory/` — semantic (FTS5) / episodic / procedural (SKILL.md) +
   `retrieval_gate.py` (hero 1) + `consolidation.py` (every N exchanges)
+- `tini/tenancy.py` — one home per organisation (`TINI_TENANTS_DIR`), chosen per
+  request from the Host; `load_settings()` follows it. Off by default.
+  `ops/tenant_server.py` (`tini tenant serve`): one process per org behind a proxy
 - `tini/records/` — files → records in the org's own systems (extract → map →
   validate → draft → confirm → commit, via a `Connector`); tools behind `TINI_RECORDS=1`
 - `tini/ops/` — tracing (JSONL + OTel), dashboard (localhost:9000), release_gate,
