@@ -15,6 +15,7 @@ import threading
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -214,3 +215,18 @@ def test_tenant_admins_cannot_touch_the_platform_env(server, path):
     cookie = login(server, "acme", "alice")
     status, body, _ = call(server, "acme", path, {}, cookie=cookie)
     assert (status, body["error"]) == (403, "platform_only")
+
+
+def test_the_cli_reads_tini_tenants_dir_from_dotenv(tmp_path):
+    """`tini tenant ...` must see a TINI_TENANTS_DIR that is only in .env."""
+    import os
+    import subprocess
+    import sys
+
+    (tmp_path / ".env").write_text(f"TINI_TENANTS_DIR={tmp_path / 'tenants'}\n")
+    env = {k: v for k, v in os.environ.items() if k != "TINI_TENANTS_DIR"}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+    result = subprocess.run([sys.executable, "-m", "tini", "tenant", "list"], cwd=tmp_path,
+                            env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert "Tenancy is off" not in result.stdout
+    assert result.returncode == 0
