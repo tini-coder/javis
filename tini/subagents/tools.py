@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tini.config import Settings
 from tini.loop.agent import run_loop
+from tini.ops.auth import permission_for_tool
 from tini.runtime.session import Session
 from tini.subagents.manager import SubAgentManager
 from tini.subagents.models import SubAgentSpec
@@ -17,20 +18,31 @@ from tini.subagents.specialists import default_specialists
 from tini.tools.registry import Tool, ToolRegistry
 
 
+def _permitted(name: str, permissions: set[str] | None) -> bool:
+    required = permission_for_tool(name)
+    return permissions is None or required is None or required in permissions
+
+
 def make_tools(settings: Settings, parent_tools: ToolRegistry, client) -> tuple[list[Tool], SubAgentManager]:
     """Build native child tools and a manager sharing the parent's model client."""
     def run_child(spec: SubAgentSpec, cancel: threading.Event) -> tuple[str, dict[str, int]]:
         if spec.cwd and not Path(spec.cwd).expanduser().is_dir():
             raise ValueError(f"working directory '{spec.cwd}' doesn't exist")
         child = ToolRegistry()
+        child.permissions = None if spec.permissions is None else set(spec.permissions)
         allowed = set(spec.tool_names)
         if not allowed and spec.inherit_tools:
             subagent_tool_names = {"spawn_subagent", "spawn_subagents", "list_subagents", "get_subagent_result", "cancel_subagent"}
-            allowed = set(parent_tools._tools.keys()) - subagent_tool_names
+            # inherit only what the requesting role could call itself
+            allowed = {name for name in set(parent_tools._tools) - subagent_tool_names
+                       if _permitted(name, child.permissions)}
         else:
             unknown = allowed - set(parent_tools._tools)
             if unknown:
                 raise ValueError(f"unknown or unavailable tools: {', '.join(sorted(unknown))}")
+            denied = {name for name in allowed if not _permitted(name, child.permissions)}
+            if denied:
+                raise ValueError(f"forbidden tools for this role: {', '.join(sorted(denied))}")
         for name in sorted(allowed):
             child.register(parent_tools._tools[name])
         child_session = Session(settings, memory=None, session_id=f"subagent:{spec.label}")
@@ -66,7 +78,8 @@ def make_tools(settings: Settings, parent_tools: ToolRegistry, client) -> tuple[
             run = manager.spawn(SubAgentSpec(
                 task=task, label=label, model=model, system=system,
                 tool_names=tuple(tool_names or ()), cwd=cwd,
-                timeout_seconds=timeout_seconds), observer=_notify)
+                timeout_seconds=timeout_seconds,
+                permissions=parent_tools.frozen_permissions()), observer=_notify)
             if background:
                 return json.dumps({"run_id": run.run_id, "status": run.status, "label": label})
             result = manager.wait(run.run_id)
@@ -87,6 +100,7 @@ def make_tools(settings: Settings, parent_tools: ToolRegistry, client) -> tuple[
                 model=str(task.get("model", "")), system=str(task.get("system", "")),
                 tool_names=tuple(task.get("tool_names") or ()), cwd=str(task.get("cwd", "")),
                 timeout_seconds=int(task.get("timeout_seconds", 300)),
+                permissions=parent_tools.frozen_permissions(),
             ))
         try:
             runs = manager.spawn_many(specs, observer=_notify)

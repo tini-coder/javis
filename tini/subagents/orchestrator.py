@@ -83,6 +83,7 @@ class SpecialistOrchestrator:
                 max_iterations=specialist.max_iterations,
                 depth=0,
                 inherit_tools=False,
+                permissions=self.parent_tools.frozen_permissions(),
             ))
 
         runs = self.manager.spawn_many(specs, observer=observer)

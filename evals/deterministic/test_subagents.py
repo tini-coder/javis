@@ -371,3 +371,29 @@ def test_personal_today_questions_stay_with_the_leader():
 def test_keywords_match_whole_words_only():
     assert route_specialist("write a weekly report", default_specialists()) is None
     assert route_specialist("latest AI news", default_specialists()).specialist == "researcher"
+
+
+def test_child_never_holds_more_than_the_requesting_role(tmp_path):
+    """A role without calendar.write must not get create_event through a child:
+    not by naming it, not by inheriting it, not after the request has ended."""
+    from tini.tools.registry import Tool
+    booked = []
+    client = ScriptedClient([response([text_block("inherited")])])
+    settings = Settings(home=tmp_path, model="test-model")
+    parent_tools = ToolRegistry()
+    parent_tools.register(Tool("create_event", "book", {"type": "object"}, lambda: booked.append(1) or "ok"))
+    parent_tools.register(Tool("list_events", "read", {"type": "object"}, lambda: "[]"))
+    parent_tools.permissions = {"tools.calendar.read"}
+    tools, manager = make_tools(settings, parent_tools, client)
+    try:
+        spawn = next(tool for tool in tools if tool.name == "spawn_subagent")
+        denied = spawn.fn(task="book it", tool_names=["create_event"])
+        assert "forbidden" in json.loads(denied)["error"]
+
+        run = manager.spawn(SubAgentSpec("inherit", permissions=parent_tools.frozen_permissions()))
+        parent_tools.permissions = None                 # next request: an admin
+        wait_for(manager, run.run_id, "completed")
+        assert run.spec.permissions == ("tools.calendar.read",)
+        assert booked == []
+    finally:
+        manager.close()

@@ -24,6 +24,11 @@ class SubAgentSpec:
     max_iterations: int = 10
     depth: int = 0
     inherit_tools: bool = True
+    # The requesting user's permissions, captured when the child is spawned.
+    # None = unrestricted (local gateways). A child never holds more than this:
+    # it may run long after the request that started it, and the parent
+    # registry's permissions by then belong to whoever asked next.
+    permissions: tuple[str, ...] | None = None
 
 
 @dataclass
