@@ -46,6 +46,11 @@ class ToolRegistry:
         # no history, e.g. a subagent's.
         self.journal: Callable[[str, dict[str, Any], str], None] | None = None
 
+    def frozen_permissions(self) -> tuple[str, ...] | None:
+        """The current role's permissions as a value a child agent can keep:
+        the live set is swapped per request, a snapshot is not."""
+        return None if self.permissions is None else tuple(sorted(self.permissions))
+
     def register(self, tool: Tool) -> None:
         self._tools[tool.name] = tool
 

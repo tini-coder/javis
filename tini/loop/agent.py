@@ -23,6 +23,7 @@ from typing import Any
 
 import anthropic
 
+from tini.loop.caching import mark_last_message
 from tini.tools.registry import ToolRegistry
 
 # Observers let the gateway show tool calls live and let ops/tracing record
@@ -36,19 +37,23 @@ class LoopResult:
     reply: str
     tool_calls: list[LoopEvent] = field(default_factory=list)
     iterations: int = 0
-    usage: dict[str, int] = field(default_factory=lambda: {"in": 0, "out": 0, "calls": 0})
+    # cache_read / cache_write: input tokens served from / written to the prompt
+    # cache. Anthropic counts them OUTSIDE "in", so cost needs all three.
+    usage: dict[str, int] = field(default_factory=lambda: {"in": 0, "out": 0, "calls": 0,
+                                                           "cache_read": 0, "cache_write": 0})
 
 
 def run_loop(
     client: anthropic.Anthropic,
     model: str,
-    system: str,
+    system: str | list[dict],
     messages: list[dict],
     tools: ToolRegistry,
     max_iterations: int = 10,
     max_tokens: int = 2048,
     observer: Observer | None = None,
     stream: bool = False,
+    cache: bool = False,
 ) -> LoopResult:
     """Run one agent turn. `messages` is mutated in place — after the call it
     contains the full working memory of the turn (assistant thoughts, tool
@@ -56,7 +61,10 @@ def run_loop(
 
     stream=True emits the assistant's text as it's generated (notify("text",
     {"delta": ...})) so a gateway can show it appear token by token — used by
-    the dashboard. Falls back to a single call for clients without streaming."""
+    the dashboard. Falls back to a single call for clients without streaming.
+
+    cache=True marks the request for prompt caching (see loop/caching.py);
+    `system` may then be blocks with a cache mark after its stable part."""
     notify = observer or (lambda kind, ev: None)
     result = LoopResult(reply="")
     can_stream = stream and hasattr(client.messages, "stream")
@@ -65,11 +73,12 @@ def run_loop(
         result.iterations = iteration
 
         # ---- reason: one LLM call with the current working memory
+        request = mark_last_message(messages) if cache else messages
         response = None
         if can_stream:
             try:
                 with client.messages.stream(
-                    model=model, system=system, messages=messages,
+                    model=model, system=system, messages=request,
                     tools=tools.schemas(), max_tokens=max_tokens,
                 ) as s:
                     for delta in s.text_stream:
@@ -81,14 +90,16 @@ def run_loop(
             response = client.messages.create(
                 model=model,
                 system=system,
-                messages=messages,
+                messages=request,
                 tools=tools.schemas(),
                 max_tokens=max_tokens,
             )
-        notify("llm", {"iteration": iteration, "stop_reason": response.stop_reason,
-                       "usage": {"in": response.usage.input_tokens, "out": response.usage.output_tokens}})
-        result.usage["in"] += response.usage.input_tokens
-        result.usage["out"] += response.usage.output_tokens
+        usage = {"in": response.usage.input_tokens, "out": response.usage.output_tokens,
+                 "cache_read": getattr(response.usage, "cache_read_input_tokens", 0) or 0,
+                 "cache_write": getattr(response.usage, "cache_creation_input_tokens", 0) or 0}
+        notify("llm", {"iteration": iteration, "stop_reason": response.stop_reason, "usage": usage})
+        for key, value in usage.items():
+            result.usage[key] = result.usage.get(key, 0) + value
         result.usage["calls"] += 1
 
         # the assistant's turn (text and/or tool requests) joins working memory

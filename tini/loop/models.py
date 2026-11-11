@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 from tini.config import Settings
+from tini.loop.caching import system_text
 
 
 @dataclass(frozen=True)
@@ -336,7 +337,9 @@ class OpenAICompatClient:
     def _to_openai(self, *, model, messages, max_tokens, system=None, tools=None) -> dict:
         oai_messages = []
         if system:
-            oai_messages.append({"role": "system", "content": system})
+            # block-form system (prompt caching) is an anthropic-wire shape;
+            # OpenAI-style endpoints cache a repeated prefix on their own
+            oai_messages.append({"role": "system", "content": system_text(system)})
         for message in messages:
             content = message["content"]
             if isinstance(content, str):

@@ -138,6 +138,20 @@ def price_for(provider: str, model: str) -> tuple[float, float]:
     return PRICING.get(provider, (3.0, 15.0))
 
 
+# Prompt-cache multipliers on the input price (Anthropic, 5-minute cache):
+# reading a cached prefix costs a tenth, writing it a quarter more.
+CACHE_READ_RATE = 0.1
+CACHE_WRITE_RATE = 1.25
+
+
+def row_cost(r: dict) -> float:
+    """Dollar estimate for one usage.jsonl row, cache tokens included."""
+    pin, pout = price_for(r.get("provider", ""), r.get("model", ""))
+    cached = (r.get("cache_read", 0) * CACHE_READ_RATE
+              + r.get("cache_write", 0) * CACHE_WRITE_RATE)
+    return (r.get("in", 0) + cached) / 1e6 * pin + r.get("out", 0) / 1e6 * pout
+
+
 def usage_summary(home) -> dict:
     """Read the PERMANENT spend ledger (usage.jsonl) → all-time tokens + dollar
     cost, plus per-day and per-provider breakdowns. Cost is derived from tokens
@@ -152,17 +166,12 @@ def usage_summary(home) -> dict:
             except json.JSONDecodeError:
                 pass
 
-    def cost(r) -> float:
-        # the ledger stores tokens + provider/model, so old rows reprice too
-        pin, pout = price_for(r.get("provider", ""), r.get("model", ""))
-        return r.get("in", 0) / 1e6 * pin + r.get("out", 0) / 1e6 * pout
-
     def add(bucket, key, extra):
         b = bucket.setdefault(key, {**extra, "calls": 0, "in": 0, "out": 0, "cost": 0.0})
         b["calls"] += 1
         b["in"] += r.get("in", 0)
         b["out"] += r.get("out", 0)
-        b["cost"] += cost(r)
+        b["cost"] += row_cost(r)
 
     by_day, by_provider = {}, {}
     for r in recs:
@@ -174,7 +183,9 @@ def usage_summary(home) -> dict:
         "calls": len(recs),
         "total_in": sum(r.get("in", 0) for r in recs),
         "total_out": sum(r.get("out", 0) for r in recs),
-        "total_cost": round(sum(cost(r) for r in recs), 4),
+        # the ledger stores tokens + provider/model, so old rows reprice too
+        "total_cost": round(sum(row_cost(r) for r in recs), 4),
+        "total_cache_read": sum(r.get("cache_read", 0) for r in recs),
         "by_day": sorted(by_day.values(), key=lambda x: x["date"], reverse=True)[:30],
         "by_provider": sorted(by_provider.values(), key=lambda x: -x["cost"]),
     }

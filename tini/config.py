@@ -82,6 +82,16 @@ class Settings:
     # gate when relevant. Without this cap a long thread (esp. the always-on
     # Telegram session) resends its whole history every turn until it explodes.
     history_turns: int = field(default_factory=lambda: int(os.getenv("TINI_HISTORY_TURNS", "12")))
+    # Inside that window, the newest N turns are sent verbatim and older ones are
+    # clipped to TINI_HISTORY_TRIM_CHARS per reply / tools line (runtime/compaction.py).
+    # 0 chars turns compaction off.
+    history_keep_full: int = field(default_factory=lambda: int(os.getenv("TINI_HISTORY_KEEP_FULL", "4")))
+    history_trim_chars: int = field(default_factory=lambda: int(os.getenv("TINI_HISTORY_TRIM_CHARS", "600")))
+    # Prompt caching for the anthropic provider (loop/caching.py): same answers,
+    # the stable prefix billed at ~0.1x on repeat calls. Set 0 to turn it off.
+    prompt_cache: bool = field(
+        default_factory=lambda: os.getenv("TINI_PROMPT_CACHE", "1") not in ("0", "false", "no", "off")
+    )
 
     # --- Memory
     # Consolidate (distill chats into durable facts) only after N new exchanges.

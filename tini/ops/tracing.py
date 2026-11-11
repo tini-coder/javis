@@ -110,6 +110,10 @@ class Tracer:
         record = {"ts": _now(), "provider": self.settings.provider,
                   "model": self.settings.model or "", "kind": "loop",
                   "in": usage.get("in", 0), "out": usage.get("out", 0)}
+        # prompt-cache tokens are billed apart from "in" (loop/caching.py)
+        for key in ("cache_read", "cache_write"):
+            if usage.get(key):
+                record[key] = usage[key]
         with (self.settings.home / "usage.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
 
