@@ -11,9 +11,11 @@ import os
 from tini.config import Settings, load_settings
 from tini.db import connect
 from tini.loop.agent import LoopResult, Observer, run_loop
+from tini.loop.caching import system_blocks
 from tini.loop.models import get_client
 from tini.memory.knowledge.citations import cited
 from tini.ops.tracing import Tracer, compose
+from tini.runtime.compaction import compact_history
 from tini.runtime.session import Session
 from tini.tools import build_registry
 
@@ -182,21 +184,29 @@ class Tini:
         flag-off default — loop-as-a-node can never drift from loop-as-default.
         `gate_decision` is a retrieval-gate answer triage already obtained.
         `brain` is (client, model, provider) for the hard route; None = main."""
-        system = self.session.build_system(user_message, notify=notify,
-                                           gate_decision=gate_decision)
-        system += self._automatic_specialist_context(user_message, notify)
+        stable, dynamic = self.session.build_system_parts(user_message, notify=notify,
+                                                          gate_decision=gate_decision)
+        dynamic += self._automatic_specialist_context(user_message, notify)
         # Working memory is a bounded window: only the last N turns (2 rows
         # each) enter the prompt, so context/cost/latency stay flat no matter
         # how long the conversation runs. Older turns live in state.db and
         # come back via the retrieval gate + episodic memory when relevant.
+        # Inside the window, older turns are clipped (runtime/compaction.py).
         window = self.settings.history_turns * 2
-        messages = self.session.history[-window:] + [{"role": "user", "content": user_message}]
+        history = compact_history(self.session.history[-window:],
+                                  keep_full=self.settings.history_keep_full,
+                                  max_chars=self.settings.history_trim_chars)
+        messages = history + [{"role": "user", "content": user_message}]
 
-        client, model, _ = brain or (self.client, self.settings.model, None)
+        client, model, provider = brain or (self.client, self.settings.model, self.settings.provider)
+        # Only Anthropic's own API: other anthropic-wire hosts (kimi, glm,
+        # minimax) differ in what they do with cache marks.
+        cache = self.settings.prompt_cache and provider == "anthropic"
         return run_loop(
             client=client,
             model=model,
-            system=system,
+            system=system_blocks(stable, dynamic) if cache else f"{stable}\n{dynamic}",
+            cache=cache,
             messages=messages,
             tools=self.tools,
             max_iterations=self.settings.max_iterations,

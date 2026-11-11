@@ -88,18 +88,30 @@ class Session:
 
     def build_system(self, user_message: str, notify=None,
                      gate_decision: tuple[bool, str, str] | None = None) -> str:
+        stable, dynamic = self.build_system_parts(user_message, notify=notify,
+                                                  gate_decision=gate_decision)
+        return f"{stable}\n{dynamic}"
+
+    def build_system_parts(self, user_message: str, notify=None,
+                           gate_decision: tuple[bool, str, str] | None = None) -> tuple[str, str]:
+        """(stable, dynamic): the persona and model line stay identical turn
+        after turn, so they come first and can be prompt-cached; the clock and
+        whatever memory this message retrieved change every turn, so they follow."""
         from datetime import datetime
+
+        stable = "\n".join([
+            load_soul(self.settings),
+            # the agent should know its own brain — "what model are you?"
+            # is the first question every curious user asks
+            (f"Your model: you are running on '{self.settings.model}' via the "
+             f"'{self.settings.provider}' provider, inside Tini, a local-first "
+             f"open-source agent harness (github.com/ShenSeanChen/tini-agent)."),
+        ])
 
         # The agent runs on your laptop, so it should know your laptop's clock.
         # Local time WITH the timezone name — enough to resolve "in 30 minutes".
         now = datetime.now().astimezone()
-        parts = [load_soul(self.settings),
-                 f"\nRight now it is {now:%A, %Y-%m-%d %H:%M} ({now:%Z}, UTC{now:%z}).",
-                 # the agent should know its own brain — "what model are you?"
-                 # is the first question every curious user asks
-                 (f"Your model: you are running on '{self.settings.model}' via the "
-                 f"'{self.settings.provider}' provider, inside Tini, a local-first "
-                 f"open-source agent harness (github.com/ShenSeanChen/tini-agent).")]
+        parts = [f"Right now it is {now:%A, %Y-%m-%d %H:%M} ({now:%Z}, UTC{now:%z})."]
 
         if self.memory is not None:
             # Hero moment #1: a cheap judge decides IF we retrieve at all —
@@ -116,7 +128,7 @@ class Session:
             if skills:
                 parts.append("\nRelevant skill instructions:\n" + skills)
 
-        return "\n".join(parts)
+        return stable, "\n".join(parts)
 
     def add_exchange(self, user_message: str, reply: str, tool_calls: list | None = None,
                      source: str = "cli", meta: dict | None = None) -> None:
