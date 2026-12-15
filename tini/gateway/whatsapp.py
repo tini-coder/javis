@@ -134,6 +134,12 @@ def _build_handler(
     ``check_same_thread=False`` and use a lock to serialise turns through
     the same Tini instance."""
 
+    # Both entry points already refuse an empty secret; this guard keeps any
+    # future caller from building a handler whose HMAC key is "" (which
+    # anyone could use to forge a valid signature).
+    if not app_secret:
+        raise ValueError("WHATSAPP_APP_SECRET is required to verify webhook signatures")
+
     from tini.config import load_settings
     from tini.db import connect
 

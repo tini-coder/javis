@@ -29,3 +29,10 @@ credentials.json
 client_secret*.json
 *token*.json
 .gcp/
+
+# Per-machine editor settings, tool telemetry IDs and crawler scratch state —
+# none of it belongs in a public repo.
+.vscode/
+.deepeval/
+storage/
+*.deb

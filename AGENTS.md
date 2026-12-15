@@ -10,4 +10,4 @@
 ---
 
 ## Working Conventions
-Refer to [CLAUDE.md](file:///home/kane/ProJECTS/tini-agent/CLAUDE.md) for additional repository conventions, testing gates, and commit rules.
+Refer to [CLAUDE.md](CLAUDE.md) for additional repository conventions, testing gates, and commit rules.
