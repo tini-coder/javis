@@ -1,7 +1,7 @@
 # Technical Implementation Plan: Markdown Knowledge Dashboard & Vault Graph
 
 **Feature Branch**: `030-markdown-knowledge-dashboard`  
-**Spec Document**: [spec.md](file:///home/kane/ProJECTS/tini-agent/specs/030-markdown-knowledge-dashboard/spec.md)  
+**Spec Document**: [spec.md](spec.md)  
 **Status**: Pending Review  
 
 ---
